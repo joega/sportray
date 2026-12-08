@@ -20,13 +20,12 @@ Item {
     ? root.imageStore.sourceFor(root.game.homeTeam.logoUrl) : ""
   property double currentTime: Date.now()
   property bool stale: false
-  property bool featured: false
   property bool selected: false
+  property string preferredTeamId: ""
   // Calendar rows pass an explicit bounded local-time label; the scoreboard
   // route keeps its own computed local start text.
   property string startTimeTextOverride: ""
-  readonly property bool childActionPressed: gameActions.pointerPressed || featureDetails.pointerPressed
-    || (root.featured ? featuredScoreboard.childActionPressed : awayLink.pointerPressed || homeLink.pointerPressed)
+  readonly property bool childActionPressed: gameActions.pointerPressed || awayLink.pointerPressed || homeLink.pointerPressed
   readonly property bool popupOpen: gameActions.popupOpen
   readonly property bool inputActive: gameActions.inputActive
   property real awayScoreHighlight: 0
@@ -113,14 +112,14 @@ Item {
   signal focusReturnRequested()
 
   width: parent ? parent.width : implicitWidth
-  implicitHeight: root.featured ? featureColumn.implicitHeight : card.height
+  implicitHeight: card.height
   height: implicitHeight
 
   function localStartDateTime(value) {
     if (typeof value !== "string") return ""
     var date = new Date(value)
     if (isNaN(date.getTime())) return ""
-    return Qt.formatDateTime(date, "MMM d, h:mm AP")
+    return Qt.formatDateTime(date, "h:mm AP")
   }
 
   function resolvedStartTimeText(value) {
@@ -178,7 +177,6 @@ Item {
   function closeActions() { gameActions.close() }
   function focusActions() { return gameActions.focusTrigger() }
   function focusTeam(teamId) {
-    if (root.featured) return featuredScoreboard.focusTeam(teamId)
     var target = root.game.awayTeam && root.game.awayTeam.id === teamId ? awayLink
       : root.game.homeTeam && root.game.homeTeam.id === teamId ? homeLink : null
     if (!target || !target.available) return false
@@ -193,327 +191,202 @@ Item {
   // local-detail route as the existing TapHandler/keyboard path; the nested
   // source button remains the only external-page route.
   Accessible.onPressAction: root.activatePrimaryAction()
-  readonly property real logoSize: Commons.Style.space(20)
-  readonly property real scoreColumnWidth: Commons.Style.space(44)
+  readonly property bool leadAway: root.preferredTeamId && root.game.awayTeam
+    && root.game.awayTeam.id === root.preferredTeamId ? true
+    : root.preferredTeamId && root.game.homeTeam && root.game.homeTeam.id === root.preferredTeamId ? false
+    : root.awayIsFavorite && !root.homeIsFavorite
+  readonly property var leadTeam: root.leadAway ? root.game.awayTeam : root.game.homeTeam
+  readonly property string leadLogoSource: root.leadAway ? root.awayLogoSource : root.homeLogoSource
+  readonly property bool stacked: root.width < Commons.Style.space(280)
+  readonly property string startLabel: root.resolvedStartTimeText(root.game.startTime) || "Time TBD"
+  readonly property string resultLabel: root.game.status === "scheduled" ? root.startLabel
+    : root.leadAway ? root.awayScoreLabel + " – " + root.homeScoreLabel
+    : root.homeScoreLabel + " – " + root.awayScoreLabel
+  readonly property string cardStateLabel: Formatters.formatGameStateLabel(root.game, {
+    includeStartTime: false, stale: root.stale, now: root.currentTime
+  }) + root.oddsSuffix + (gameActions.alertsActive ? " · Alerts on" : "")
+  readonly property real logoSize: Commons.Style.space(34)
   PresentationTokens { id: visual }
 
   Rectangle {
-    anchors.fill: featureColumn
-    visible: root.featured
-    radius: visual.featureRadius
-    color: visual.feature
-    border.width: root.selected ? Math.max(1, Commons.Style.space(2)) : 0
-    border.color: visual.accent
-  }
-  Column {
-    id: featureColumn
-    width: parent.width
-    visible: root.featured
-    spacing: 0
-    MatchupScoreboard {
-      id: featuredScoreboard
-      width: parent.width
-      game: root.game
-      imageStore: root.imageStore
-      currentTime: root.currentTime
-      stale: root.stale
-      selected: false
-      awayScoreHighlight: root.awayScoreHighlight
-      homeScoreHighlight: root.homeScoreHighlight
-      onTeamScheduleRequested: function(teamId) { root.teamScheduleRequested(teamId) }
-    }
-    Rectangle { x: Commons.Style.space(14); width: parent.width-x*2; height: 1; color: visual.line }
-    Item {
-      id: featureFooter
-      width: parent.width
-      height: Math.max(featureDetails.implicitHeight, gameActions.implicitHeight) + Commons.Style.space(8)
-      SemanticActionButton {
-        id: featureDetails
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.rightMargin: gameActions.width + Commons.Style.spacing.sm
-        anchors.verticalCenter: parent.verticalCenter
-        text: "Game details  →"
-        textBold: true
-        textFontSize: Commons.Style.font.bodySmall
-        foreground: visual.accent
-        focusable: true
-        tooltipText: root.game.isValid === true ? "View game details" : "Game details unavailable"
-        enabled: root.game.isValid === true
-        onClicked: root.activatePrimaryAction()
-        Accessible.name: "View game details"
-      }
-    }
-  }
-
-  BorderSurface {
     id: card
-    visible: !root.featured
     width: parent.width
-    clip: true
-    height: row.implicitHeight + Commons.Style.space(12)
+    height: cardContents.implicitHeight + Commons.Style.space(20)
     color: visual.surface
-    borderSpec: root.selected
-      ? Commons.Border.controlSpec("focus", Commons.Color.popups.text, Commons.Color.accent)
-      : Commons.Border.none()
-    radius: visual.radius
+    radius: Commons.Style.cornerRadius > 0 ? Commons.Style.space(8) : 0
+    border.width: root.selected ? Math.max(1, Commons.Style.space(2)) : 1
+    border.color: root.selected ? visual.accent : visual.line
 
     Column {
-      id: row
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.top: parent.top
-      anchors.margins: Commons.Style.spacing.sm
-      anchors.topMargin: Commons.Style.space(6)
-      spacing: Commons.Style.spacing.xs
-
-      Row {
-        width: parent.width - gameActions.width - Commons.Style.spacing.xs
-        height: Math.max(Commons.Style.space(24), awayLink.implicitHeight)
-        spacing: Commons.Style.spacing.sm
-
+      id: cardContents
+      x: Commons.Style.space(10)
+      y: Commons.Style.space(10)
+      width: parent.width - x * 2
+      spacing: Commons.Style.space(4)
+      Item {
+        id: matchup
+        width: parent.width
+        height: Math.max(root.logoSize, names.height, root.stacked ? 0 : result.implicitHeight)
+        Rectangle {
+          anchors.centerIn: logo
+          width: logo.width + Commons.Style.space(4)
+          height: width
+          radius: width / 2
+          color: logo.visible ? "#f5f5f5" : Qt.alpha(visual.ink, 0.06)
+        }
+        Image {
+          id: logo
+          width: root.logoSize
+          height: width
+          anchors.left: parent.left
+          anchors.verticalCenter: parent.verticalCenter
+          source: root.leadLogoSource
+          sourceSize: Qt.size(width * 2, height * 2)
+          fillMode: Image.PreserveAspectFit
+          asynchronous: true
+          cache: true
+          visible: status === Image.Ready
+        }
+        Text {
+          anchors.fill: logo
+          textFormat: Text.PlainText
+          text: Formatters.teamLabel(root.leadTeam).slice(0, 3)
+          visible: !logo.visible
+          font.family: Typography.family
+          font.pixelSize: Commons.Style.font.caption
+          font.bold: true
+          color: visual.muted
+          horizontalAlignment: Text.AlignHCenter
+          verticalAlignment: Text.AlignVCenter
+        }
+        Text {
+          textFormat: Text.PlainText
+          anchors.right: logo.right
+          anchors.bottom: logo.bottom
+          text: root.favorite ? "★" : ""
+          color: visual.accent
+          font.family: Typography.family
+          font.pixelSize: Commons.Style.font.caption
+          font.bold: true
+        }
         Item {
-          width: parent.width - root.scoreColumnWidth - parent.spacing
-          height: parent.height
-
-          Rectangle {
-            anchors.fill: awayLogo
-            anchors.margins: -Commons.Style.space(2)
-            radius: Commons.Style.space(4)
-            color: awayLogo.visible ? "#f5f5f5" : Qt.alpha(Commons.Color.popups.text, 0.06)
-          }
-
-          Image {
-            id: awayLogo
-            width: root.logoSize
-            height: root.logoSize
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            source: root.awayLogoSource
-            sourceSize: Qt.size(root.logoSize * 2, root.logoSize * 2)
-            cache: true
-            fillMode: Image.PreserveAspectFit
-            asynchronous: true
-            visible: status === Image.Ready
-          }
-
-          Text {
-            textFormat: Text.PlainText
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            width: root.logoSize
-            text: root.awayLabel.slice(0, 1)
-            color: Qt.alpha(Commons.Color.popups.text, 0.85)
-            font.family: Typography.family
-            font.pixelSize: Commons.Style.font.caption
-            font.bold: true
-            horizontalAlignment: Text.AlignHCenter
-            visible: !awayLogo.visible
-          }
-
-          Text {
-            textFormat: Text.PlainText
-            id: awayFavoriteMarker
-            anchors.left: parent.left
-            anchors.leftMargin: root.logoSize + Commons.Style.spacing.xs
-            anchors.verticalCenter: parent.verticalCenter
-            width: root.awayIsFavorite ? Commons.Style.space(14) : 0
-            text: root.awayIsFavorite ? "★" : ""
-            color: Commons.Color.accent
-            font.family: Typography.family
-            font.pixelSize: Commons.Style.font.bodySmall
-            font.bold: true
-            horizontalAlignment: Text.AlignHCenter
-            visible: root.awayIsFavorite
-          }
-
+          id: names
+          anchors.left: logo.right
+          anchors.leftMargin: Commons.Style.space(10)
+          width: Math.max(1, matchup.width - root.logoSize - Commons.Style.space(10)
+            - (root.stacked ? 0 : result.width + Commons.Style.space(10)))
+          // Both canonical links retain their own identity even when the
+          // followed team's perspective changes the visual order.
           TeamScheduleLink {
             id: awayLink
-            anchors.left: parent.left
-            anchors.leftMargin: root.logoSize + Commons.Style.spacing.xs
-              + (root.awayIsFavorite ? Commons.Style.space(14) + Commons.Style.spacing.xs : 0)
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            height: parent.height
+            width: parent.width
             team: root.game.awayTeam
-            text: root.game.awayTeam ? root.game.awayTeam.shortName || root.game.awayTeam.name || root.awayLabel : root.awayLabel
-            foreground: visual.ink
-            fontSize: visual.body
-            bold: root.awayIsFavorite || Formatters.isWinningTeam(root.game, "away")
+            text: (root.leadAway ? "" : "vs ") + (team ? team.shortName || team.name || root.awayLabel : root.awayLabel)
+            bold: root.leadAway
+            fontSize: root.leadAway ? visual.body : Commons.Style.font.bodySmall
+            foreground: root.leadAway ? visual.ink : visual.muted
+            wrap: true
+            y: root.leadAway ? 0 : homeLink.height
             onRequested: function(teamId) { root.teamScheduleRequested(teamId) }
           }
-        }
-
-        Text {
-          id: awayScoreText
-          textFormat: Text.PlainText
-          width: root.scoreColumnWidth
-          text: root.awayScoreLabel
-          color: Commons.Color.popups.text
-          font.family: Typography.family
-            font.pixelSize: Commons.Style.font.heading
-          font.features: ({"tnum": 1})
-          font.bold: true
-          horizontalAlignment: Text.AlignRight
-          verticalAlignment: Text.AlignVCenter
-          Rectangle {
-            objectName: "awayScoreUpdateTint"
-            anchors.fill: parent
-            z: -1
-            radius: Commons.Style.space(3)
-            color: Qt.alpha(Commons.Color.accent, root.awayScoreHighlight * 0.12)
-          }
-        }
-      }
-
-      Row {
-        width: parent.width - gameActions.width - Commons.Style.spacing.xs
-        height: Math.max(Commons.Style.space(24), homeLink.implicitHeight)
-        spacing: Commons.Style.spacing.sm
-
-        Item {
-          width: parent.width - root.scoreColumnWidth - parent.spacing
-          height: parent.height
-
-          Rectangle {
-            anchors.fill: homeLogo
-            anchors.margins: -Commons.Style.space(2)
-            radius: Commons.Style.space(4)
-            color: homeLogo.visible ? "#f5f5f5" : Qt.alpha(Commons.Color.popups.text, 0.06)
-          }
-
-          Image {
-            id: homeLogo
-            width: root.logoSize
-            height: root.logoSize
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            source: root.homeLogoSource
-            sourceSize: Qt.size(root.logoSize * 2, root.logoSize * 2)
-            cache: true
-            fillMode: Image.PreserveAspectFit
-            asynchronous: true
-            visible: status === Image.Ready
-          }
-
-          Text {
-            textFormat: Text.PlainText
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            width: root.logoSize
-            text: root.homeLabel.slice(0, 1)
-            color: Qt.alpha(Commons.Color.popups.text, 0.85)
-            font.family: Typography.family
-            font.pixelSize: Commons.Style.font.caption
-            font.bold: true
-            horizontalAlignment: Text.AlignHCenter
-            visible: !homeLogo.visible
-          }
-
-          Text {
-            textFormat: Text.PlainText
-            id: homeFavoriteMarker
-            anchors.left: parent.left
-            anchors.leftMargin: root.logoSize + Commons.Style.spacing.xs
-            anchors.verticalCenter: parent.verticalCenter
-            width: root.homeIsFavorite ? Commons.Style.space(14) : 0
-            text: root.homeIsFavorite ? "★" : ""
-            color: Commons.Color.accent
-            font.family: Typography.family
-            font.pixelSize: Commons.Style.font.bodySmall
-            font.bold: true
-            horizontalAlignment: Text.AlignHCenter
-            visible: root.homeIsFavorite
-          }
-
           TeamScheduleLink {
             id: homeLink
-            anchors.left: parent.left
-            anchors.leftMargin: root.logoSize + Commons.Style.spacing.xs
-              + (root.homeIsFavorite ? Commons.Style.space(14) + Commons.Style.spacing.xs : 0)
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            height: parent.height
+            width: parent.width
             team: root.game.homeTeam
-            text: root.game.homeTeam ? root.game.homeTeam.shortName || root.game.homeTeam.name || root.homeLabel : root.homeLabel
-            foreground: visual.ink
-            fontSize: visual.body
-            bold: root.homeIsFavorite || Formatters.isWinningTeam(root.game, "home")
+            text: (root.leadAway ? "at " : "") + (team ? team.shortName || team.name || root.homeLabel : root.homeLabel)
+            bold: !root.leadAway
+            fontSize: root.leadAway ? Commons.Style.font.bodySmall : visual.body
+            foreground: root.leadAway ? visual.muted : visual.ink
+            wrap: true
+            y: root.leadAway ? awayLink.height : 0
             onRequested: function(teamId) { root.teamScheduleRequested(teamId) }
           }
+          // Explicit geometry allows the same links to swap order without
+          // destroying active focus during a score update.
+          height: awayLink.height + homeLink.height
         }
-
         Text {
-          id: homeScoreText
+          id: result
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          width: Math.min(Commons.Style.space(102), matchup.width * 0.31)
+          visible: !root.stacked
+          text: root.resultLabel
           textFormat: Text.PlainText
-          width: root.scoreColumnWidth
-          text: root.homeScoreLabel
-          color: Commons.Color.popups.text
+          color: visual.ink
           font.family: Typography.family
-            font.pixelSize: Commons.Style.font.heading
+          font.pixelSize: root.game.status === "scheduled" ? visual.body : Commons.Style.font.heading
           font.features: ({"tnum": 1})
           font.bold: true
           horizontalAlignment: Text.AlignRight
-          verticalAlignment: Text.AlignVCenter
+          wrapMode: Text.Wrap
           Rectangle {
-            objectName: "homeScoreUpdateTint"
             anchors.fill: parent
             z: -1
             radius: Commons.Style.space(3)
-            color: Qt.alpha(Commons.Color.accent, root.homeScoreHighlight * 0.12)
+            color: Qt.alpha(Commons.Color.accent, Math.max(root.awayScoreHighlight, root.homeScoreHighlight) * 0.12)
           }
         }
       }
-
-      Column {
-        id: footer
+      Item {
         width: parent.width
-        spacing: Commons.Style.spacing.xxs
-
-        Text {
-          id: detailText
-          width: parent.width
-          text: (root.showLeagueContext && root.leagueLabel !== ""
-            ? root.leagueLabel + " · " : "") + root.detailLabel
-            + (gameActions.alertsActive ? " · Alerts on" : "")
-          textFormat: Text.PlainText
-          color: root.unavailable || root.stale || root.game.status === "postponed"
-            || root.game.status === "canceled" ? Commons.Color.urgent
-            : root.live ? UiContrast.foreground(Commons.Color.accent, Commons.Color.popups.text, Commons.Color.popups.background)
-            : Qt.alpha(Commons.Color.popups.text, 0.85)
-          font.family: Typography.family
-          font.pixelSize: Commons.Style.font.bodySmall
-          font.weight: root.live ? Font.DemiBold : Font.Normal
-          wrapMode: Text.WordWrap
+        height: Math.max(meta.implicitHeight, gameActions.implicitHeight)
+        Column {
+          id: meta
+          width: parent.width - gameActions.width - Commons.Style.spacing.sm
+          spacing: Commons.Style.space(2)
+          Text {
+            visible: root.stacked
+            width: parent.width
+            text: root.resultLabel
+            textFormat: Text.PlainText
+            font.family: Typography.family
+            font.pixelSize: visual.body
+            font.features: ({"tnum": 1})
+            font.bold: true
+            color: visual.ink
+            wrapMode: Text.Wrap
+            Rectangle {
+              anchors.fill: parent
+              z: -1
+              radius: Commons.Style.space(3)
+              color: Qt.alpha(Commons.Color.accent, Math.max(root.awayScoreHighlight, root.homeScoreHighlight) * 0.12)
+            }
+          }
+          Text {
+            id: detailText
+            width: parent.width
+            text: (root.leagueLabel ? root.leagueLabel + " · " : "")
+              + (root.leadAway ? "Away" : "Home") + " · " + root.cardStateLabel
+            textFormat: Text.PlainText
+            font.family: Typography.family
+            font.pixelSize: Commons.Style.font.caption
+            color: root.unavailable || root.stale || root.game.status === "postponed" || root.game.status === "canceled"
+              ? Commons.Color.urgent : root.live ? visual.accent : visual.muted
+            wrapMode: Text.Wrap
+          }
+          Text {
+            visible: root.venueName !== ""
+            width: parent.width
+            text: root.venueName
+            textFormat: Text.PlainText
+            font.family: Typography.family
+            font.pixelSize: Commons.Style.font.caption
+            color: visual.muted
+            wrapMode: Text.Wrap
+          }
         }
-
-
+        GameActions {
+          id: gameActions
+          anchors.right: parent.right
+          anchors.bottom: parent.bottom
+          game: root.game
+          settingsStore: root.settingsStore
+          currentTime: root.currentTime
+          onTeamScheduleRequested: function(teamId) { root.teamScheduleRequested(teamId) }
+          onFocusReturnRequested: root.focusReturnRequested()
+        }
       }
-    }
-
-    GameActions {
-      id: gameActions
-      parent: root.featured ? featureFooter : card
-      anchors.right: parent.right
-      anchors.rightMargin: Commons.Style.spacing.sm
-      y: root.featured ? (featureFooter.height-height)/2
-        : Commons.Style.space(6) + Math.max(0, (Commons.Style.space(48) + Commons.Style.spacing.xs - height) / 2)
-      width: implicitWidth
-      height: implicitHeight
-      game: root.game
-      settingsStore: root.settingsStore
-      currentTime: root.currentTime
-      onTeamScheduleRequested: function(teamId) { root.teamScheduleRequested(teamId) }
-      onFocusReturnRequested: root.focusReturnRequested()
-    }
-
-    Rectangle {
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.bottom: parent.bottom
-      height: 1
-      color: Commons.Color.popups.text
-      opacity: 0
     }
   }
 }

@@ -186,8 +186,8 @@ function flatten(view, destination, selectedDateLabel) {
     }));
     if (view.filteredEmpty) {
       rows.push(emptyRow(id + ":filter:" + view.followingFilterId,
-        view.followingFilterId === "live" ? "No live games are listed on this date." : "No favorite-team games are listed on this date.",
-        "show-all", {title: view.followingFilterId === "live" ? "No live games" : "No favorite-team games",
+        view.followingTeamId ? "No games for this team are loaded on this date." : view.followingFilterId === "live" ? "No live games are listed on this date." : "No favorite-team games are listed on this date.",
+        "show-all", {title: view.followingTeamId ? "No listed team games" : view.followingFilterId === "live" ? "No live games" : "No favorite-team games",
           supportingText: "Show all games in Following."}));
       return rows;
     }

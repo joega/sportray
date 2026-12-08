@@ -902,7 +902,7 @@ test("team logo URLs accept reviewed HTTPS hosts and preserve neutral fallbacks"
   const gameRow = readSource("components/GameRow.qml");
   const picker = readSource("components/TeamPicker.qml");
   assert.match(gameRow, /root\.imageStore\.sourceFor\(root\.game\.awayTeam\.logoUrl\)/);
-  assert.match(gameRow, /visible: !awayLogo\.visible/);
+  assert.match(gameRow, /visible: !logo\.visible/);
   assert.match(picker, /root\.imageStore\.sourceFor\(modelData\.logoUrl\)/);
   assert.match(picker, /visible: !logo\.visible \|\| logo\.status !== Image\.Ready/);
 });
@@ -1583,7 +1583,7 @@ test("U2.4 keeps semantic icons local and maps every active league", () => {
   assert.equal(hub.includes('text: "Settings"'), false);
   assert.equal(hub.includes('text: "Choose a settings area, then use Back or Escape to return to scores."'), false);
   assert.equal(picker.includes('iconName: root.isFavorite(modelData) ? "star" : "starOutline"'), true);
-  assert.equal(gameRow.includes('text: root.awayIsFavorite ? "★" : ""'), true);
+  assert.equal(gameRow.includes('text: root.favorite ? "★" : ""'), true);
   assert.equal(icon.includes("Iconography.displayText"), true);
   assert.equal(action.includes("Accessible.name: root.tooltipText"), true);
   assert.equal(action.includes('property string text: ""'), true);
@@ -1680,7 +1680,7 @@ test("panel presentation keeps canonical favorites when its QML import has no re
 
 test("score rows reserve theme focus chrome while keeping scores calm", () => {
   const source = readSource("components/GameRow.qml");
-  assert.match(source, /Commons\.Border\.controlSpec\("focus", Commons\.Color\.popups\.text, Commons\.Color\.accent\)/);
+  assert.match(source, /border\.color: root\.selected \? visual\.accent : visual\.line/);
   assert.match(source, /color: visual\.surface/);
   assert.doesNotMatch(source, /color: root\.live \? Color\.urgent/);
   assert.match(source, /font\.features: \(\{"tnum": 1\}\)/);
@@ -1690,17 +1690,17 @@ test("score context has its own wrapping row above reachable actions", () => {
   const source = readSource("components/GameRow.qml");
   assert.match(source, /readonly property string venueLabel: root\.venueName \? "At " \+ root\.venueName : ""/);
   assert.match(source, /root\.venueName \? "At " \+ root\.venueName/);
-  assert.match(source, /Column \{\s+id: footer/);
+  assert.match(source, /Column \{\s+id: meta/);
   assert.match(source, /GameActions \{/);
   assert.match(readSource("components/GameActions.qml"), /QQC\.Popup/);
-  assert.match(source, /id: detailText[\s\S]*?width: parent\.width[\s\S]*?wrapMode: Text\.WordWrap/);
+  assert.match(source, /id: detailText[\s\S]*?width: parent\.width[\s\S]*?wrapMode: Text\.Wrap/);
   assert.match(source, /GameActions \{[\s\S]*?anchors\.right: parent\.right/);
   assert.doesNotMatch(source, /anchors\.right: actionsRow\.left/);
 });
 
 test("score rows prioritize live context and retain scheduled local start times", () => {
   const source = readSource("components/GameRow.qml");
-  assert.match(source, /Qt\.formatDateTime\(date, "MMM d, h:mm AP"\)/);
+  assert.match(source, /Qt\.formatDateTime\(date, "h:mm AP"\)/);
   assert.match(source, /includeStartTime: root\.game\.status === "scheduled"/);
   assert.match(source, /startTimeText: root\.resolvedStartTimeText\(root\.game\.startTime\)/);
   assert.match(source, /property string startTimeTextOverride: ""/);
@@ -4360,8 +4360,7 @@ test("nested pointer actions keep their tap out of the enclosing result row", ()
   assert.match(panel, /if \(!PointerInteractionPolicy\.allowsRowActivation\(parent\.nestedActionPressed\)\) return/);
   assert.match(action, /readonly property bool pointerPressed: actionMouse\.pressed/);
   assert.match(source, /readonly property bool pointerPressed: action\.pointerPressed/);
-  assert.match(gameRow, /readonly property bool childActionPressed: gameActions\.pointerPressed \|\| featureDetails\.pointerPressed/);
-  assert.match(gameRow, /root\.featured \? featuredScoreboard\.childActionPressed : awayLink\.pointerPressed \|\| homeLink\.pointerPressed/);
+  assert.match(gameRow, /readonly property bool childActionPressed: gameActions\.pointerPressed \|\| awayLink\.pointerPressed \|\| homeLink\.pointerPressed/);
   assert.match(readSource("components/MatchupScoreboard.qml"),
     /readonly property bool childActionPressed: awayTeamLink\.pointerPressed \|\| homeTeamLink\.pointerPressed/);
   assert.match(status, /readonly property bool pointerPressed: noticeView\.pointerPressed/);
@@ -4382,7 +4381,7 @@ test("active editors own catcher shortcuts while Escape and navigation stay rout
   const panel = readSource("Panel.qml");
   const hub = readSource("components/SettingsHub.qml");
   const picker = readSource("components/TeamPicker.qml");
-  assert.match(panel, /blocked: root\.helpOpen \|\| root\.scheduleOpen \|\| root\.gameActionsOpen \|\| KeyboardRoutingPolicy\.catcherBlocked\(/);
+  assert.match(panel, /blocked: root\.helpOpen \|\| root\.scheduleOpen \|\| root\.gameActionsOpen \|\| teamTabs\.inputActive \|\| KeyboardRoutingPolicy\.catcherBlocked\(/);
   assert.match(panel, /property bool scheduleOpen: false/);
   assert.match(panel, /id: upcomingPage/);
   assert.doesNotMatch(panel, /id: upcomingPopup/);
@@ -4545,9 +4544,7 @@ test("U2.1 result row identity stays canonical and Panel uses one virtualized re
   assert.equal(resultRows.gameIdentity({providerGameId: "GAME-9"}), "game-9");
   assert.equal(resultRows.gameIdentity({}), "");
   const panel = readSource("Panel.qml");
-  assert.equal(panel.includes("readonly property var unfeaturedRows: ResultRows.flatten"), true);
-  assert.equal(panel.includes('readonly property var resultRows: root.activeDestination === "following"'), true);
-  assert.equal(panel.includes("FeaturePresentation.rows(root.unfeaturedRows, root.featuredGameId) : root.unfeaturedRows"), true);
+  assert.equal(panel.includes("readonly property var resultRows: ResultRows.flatten"), true);
   assert.equal(panel.includes("ListView {\n                id: resultList"), true);
   assert.equal(panel.includes("Repeater {\n            model: root.activeDestination"), false);
   assert.equal(panel.includes("ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }"), true);
@@ -4802,14 +4799,12 @@ test("U2.2 scoreboard formatters avoid pregame scores and mark stale state", () 
   assert.equal(formatters.isWinningTeam({status: "final", awayScore: 1, homeScore: 1}, "away"), false);
 });
 
-test("U2.2 GameRow keeps logos optional while reserving stable team and score columns", () => {
+test("U2.2 GameRow keeps logos optional and readable team and result regions", () => {
   const source = readSource("components/GameRow.qml");
-  assert.equal(source.includes("readonly property real scoreColumnWidth"), true);
+  assert.equal(source.includes("readonly property string resultLabel"), true);
   assert.equal(source.includes("horizontalAlignment: Text.AlignRight"), true);
   assert.equal(source.includes("Formatters.formatScoreboardTeamScore"), true);
-  assert.equal(source.includes("visible: !awayLogo.visible"), true);
-  assert.equal(source.includes("visible: !homeLogo.visible"), true);
-  assert.equal(source.includes("Formatters.isWinningTeam"), true);
+  assert.equal(source.includes("visible: !logo.visible"), true);
   assert.equal(source.includes("STALE"), false);
   assert.equal(source.includes("game.provider"), false);
 });
@@ -4892,11 +4887,11 @@ test("U3.4 reserves a reachable trailing source action in mixed Following rows",
     });
   });
 
-  assert.match(source, /Column \{\s+id: footer/);
+  assert.match(source, /Column \{\s+id: meta/);
   assert.match(source, /GameActions \{/);
   assert.match(readSource("components/GameActions.qml"), /QQC\.Popup/);
   assert.match(source, /anchors\.right: parent\.right/);
-  assert.match(source, /id: detailText[\s\S]*?width: parent\.width[\s\S]*?wrapMode: Text\.WordWrap/);
+  assert.match(source, /id: detailText[\s\S]*?width: parent\.width[\s\S]*?wrapMode: Text\.Wrap/);
   assert.match(sourceButton, /focusable: true/);
 });
 
@@ -4917,10 +4912,9 @@ test("U3.2 keeps every scoreboard state textual and separates stale age from sta
   const source = readSource("components/GameRow.qml");
   assert.equal(source.includes("awayIsFavorite"), true);
   assert.equal(source.includes("homeIsFavorite"), true);
-  assert.equal(source.includes('text: root.awayIsFavorite ? "★" : ""'), true);
-  assert.equal(source.includes('text: root.homeIsFavorite ? "★" : ""'), true);
+  assert.equal(source.includes('text: root.favorite ? "★" : ""'), true);
   assert.equal(source.includes("font.underline: root.awayIsFavorite"), false);
-  assert.equal(source.includes("bold: root.awayIsFavorite"), true);
+  assert.equal(source.includes("bold: root.leadAway"), true);
   assert.equal(source.includes("showLeagueContext"), true);
   assert.equal(source.includes("root.stateLabel"), true);
 });
@@ -5016,13 +5010,13 @@ test("U3.5 release assets and visitor README describe the current candidate", ()
     return [bytes.readUInt32BE(16), bytes.readUInt32BE(20)];
   }
 
-  assert.deepEqual(pngSize("preview.png"), [1280, 720]);
+  assert.deepEqual(pngSize("preview.png"), [1340, 820]);
   const readme = readSource("README.md");
   const manifest = JSON.parse(readSource("manifest.json"));
   const changelog = readSource("CHANGELOG.md");
   for (const name of ["following", "standings", "details", "favorites", "leagues", "notifications"]) {
     const image = "screenshots/sportray-" + name + ".png";
-    assert.deepEqual(pngSize(image), [800, 1280]);
+    assert.deepEqual(pngSize(image), [840, 1480]);
     assert.ok(readme.includes(image), "feature capture must be linked: " + image);
   }
   const tickerSize = pngSize("screenshots/sportray-ticker.png");
@@ -7230,11 +7224,11 @@ test("source links, logos, aggregate updates, and favorite checks stay bounded",
   assert.match(espn, /function teamLink\(team\)[\s\S]*?safeGameUrl\(links\[i\]\.href\)/);
 
   const gameRow = readSource("components/GameRow.qml");
-  assert.equal((gameRow.match(/sourceSize:/g) || []).length >= 2, true);
-  assert.equal((gameRow.match(/cache: true/g) || []).length >= 2, true);
-  assert.match(gameRow, /TeamScheduleLink \{[\s\S]*text: root\.game\.awayTeam \? root\.game\.awayTeam\.shortName \|\| root\.game\.awayTeam\.name \|\| root\.awayLabel : root\.awayLabel/);
+  assert.equal((gameRow.match(/sourceSize:/g) || []).length >= 1, true);
+  assert.equal((gameRow.match(/cache: true/g) || []).length >= 1, true);
+  assert.match(gameRow, /team: root\.game\.awayTeam/);
   assert.match(readSource("components/TeamScheduleLink.qml"), /textFormat: Text\.PlainText/);
-  assert.match(gameRow, /TeamScheduleLink \{[\s\S]*text: root\.game\.homeTeam \? root\.game\.homeTeam\.shortName \|\| root\.game\.homeTeam\.name \|\| root\.homeLabel : root\.homeLabel/);
+  assert.match(gameRow, /team: root\.game\.homeTeam/);
   assert.match(gameRow, /id: detailText[\s\S]*?textFormat: Text\.PlainText/);
 
   const strip = readSource("components/TicketStrip.qml");
@@ -7301,7 +7295,7 @@ test("standings states retain tables and expose only available retry actions", (
 for (const suite of ["test-following-presentation.js", "test-navigation-context.js",
     "test-notice-presentation.js", "test-ticket-model.js", "test-ui-contrast.js", "test-agenda-presentation.js",
     "test-settings-preservation.js", "test-action-feedback.js", "test-score-change-presentation.js",
-    "test-shortcut-presentation.js", "test-feature-presentation.js"]) {
+    "test-shortcut-presentation.js"]) {
   require(path.join(__dirname, suite));
 }
 

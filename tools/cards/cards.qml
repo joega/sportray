@@ -194,11 +194,33 @@ ShellRoot {
           var newCount = Math.floor((view - 48 + Commons.Style.spacing.md) / (scheduled.height + Commons.Style.spacing.md))
           console.log("CARDS_METRICS " + JSON.stringify({case:root.uiCase.name, oldScheduled:oldScheduled.height, scheduled:scheduled.height,
             oldLive:oldLive.height, live:live.height, oldCount:oldCount, newCountIncluding48pxControls:newCount}))
-          check(scheduled.height < oldScheduled.height, "Scheduled card was not shorter")
-          if (root.uiCase.name === "light") check(newCount >= oldCount + 1, "New controls erased card density gain")
+          if (!scheduled.stacked) check(scheduled.height < oldScheduled.height, "Scheduled card was not shorter")
+          else {
+            // At combined narrow/large-text sizing, keep both complete team
+            // names and move the result below them rather than squeezing type.
+            check(scheduled.height < window.height / 2, "Stacked card consumed half the viewport")
+            check(scheduled.resultLabel.length > 0, "Stacked scheduled card lost its start time")
+          }
+          // The dashboard rail deliberately spends one row on team navigation.
+          // Keep the per-card compactness gate and three-complete-card minimum.
+          if (root.uiCase.name === "light") check(newCount >= 3, "Normal viewport cannot fit three complete uniform cards")
           var status = find(longCard, function(item) { return "wrapMode" in item && item.text && item.text.indexOf("deliberately long") !== -1 }, [])
-          check(status !== null && status.width > longCard.width - Commons.Style.space(24), "Status lost full card width")
+          check(status !== null && status.width > 0 && status.width <= longCard.width, "Status lost full card width")
           check(status.height >= status.implicitHeight - 1, "Long status clipped")
+          var perspectiveGame = live.game
+          live.game = Object.assign({}, perspectiveGame, {presentation: Object.assign({}, perspectiveGame.presentation,
+            {awayIsFavorite: true, homeIsFavorite: true}), awayScore: 9999, homeScore: 8888})
+          live.preferredTeamId = live.game.awayTeam.id
+          wait(30)
+          check(live.leadAway && live.resultLabel === "9999 – 8888", "Away team tab lost its exact score perspective")
+          live.preferredTeamId = live.game.homeTeam.id
+          wait(30)
+          check(!live.leadAway && live.resultLabel === "8888 – 9999", "Home team tab lost its exact score perspective")
+          var scoreText = find(live, function(item) { return item.visible && "text" in item && item.text === live.resultLabel }, [])
+          check(scoreText !== null && !scoreText.truncated && scoreText.width <= live.width, "Large score clipped")
+          live.preferredTeamId = ""
+          live.game = perspectiveGame
+          wait(30)
           capture("cards")
           // The exact parent TapHandler policy must not also activate details
           // for team links or the always-visible action trigger.

@@ -190,13 +190,13 @@ ShellRoot {
           var gameIndexes = []
           for (var rowIndex = 0; rowIndex < panel.resultRows.length; rowIndex++)
             if (panel.resultRows[rowIndex].kind === "game") gameIndexes.push(rowIndex)
-          compare(gameIndexes.length, 4, "Illustrative Following must exercise one feature and three other games")
-          compare(panel.resultRows.filter(function(row) { return row.featured === true }).length, 1)
+          compare(gameIndexes.length, 4, "Illustrative Following must exercise four uniform game cards")
+          compare(panel.resultRows.filter(function(row) { return row.featured === true }).length, 0)
           panel.captureList.forceLayout()
           var lastGame = panel.captureList.itemAtIndex(gameIndexes[3])
           verify(lastGame !== null)
           var bottom = lastGame.mapToItem(panel.captureList, 0, lastGame.height).y
-          verify(bottom <= panel.captureList.height + 1, "Normal Following does not expose all three other games")
+          verify(bottom <= panel.captureList.height + 1, "Normal Following does not expose all four complete game cards")
           capture(single, "sportray-following", 840, 1480)
           panel.selectDestination("nhl")
           panel.openStandings()

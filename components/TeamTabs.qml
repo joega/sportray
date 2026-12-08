@@ -1,0 +1,158 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Controls as QQC
+import qs.Commons as Commons
+import "../model/UiTypography.js" as Typography
+
+// A view over canonical favorites. Selecting a tab filters loaded scores;
+// fetching and favorite mutations stay with their existing owners.
+FocusScope {
+  id: root
+  property var teams: []
+  property string selectedTeamId: ""
+  property var imageStore: null
+  property var teamLogos: ({})
+  readonly property var options: [{id: "", label: "All teams", logoUrl: "", enabled: true}].concat(root.teams)
+  readonly property bool inputActive: root.activeFocus && root.visible
+  signal teamSelected(string teamId)
+  signal exitRequested()
+  signal panelSwitchRequested(int direction)
+  signal helpRequested()
+  implicitHeight: Commons.Style.space(42)
+  clip: true
+  Accessible.role: Accessible.PageTabList
+  Accessible.name: "Favorite teams"
+  PresentationTokens { id: visual }
+
+  function reveal(item) {
+    if (!item) return
+    rail.contentX = Math.max(0, Math.min(Math.max(0, rail.contentWidth - rail.width),
+      item.x < rail.contentX ? item.x : item.x + item.width > rail.contentX + rail.width
+        ? item.x + item.width - rail.width : rail.contentX))
+  }
+  function focusSelected() {
+    for (var i = 0; i < tabs.count; i++) {
+      var item = tabs.itemAt(i)
+      if (item && item.teamId === root.selectedTeamId) {
+        item.forceActiveFocus()
+        root.reveal(item)
+        return
+      }
+    }
+  }
+  function moveSelection(delta) {
+    var index = root.options.findIndex(function(option) { return option.id === root.selectedTeamId })
+    index = Math.max(0, Math.min(root.options.length - 1, index + delta))
+    root.teamSelected(root.options[index].id)
+    root.focusSelected()
+  }
+  Keys.onLeftPressed: root.moveSelection(-1)
+  Keys.onRightPressed: root.moveSelection(1)
+  Keys.onDownPressed: root.exitRequested()
+  Keys.onUpPressed: root.exitRequested()
+  Keys.onEscapePressed: root.exitRequested()
+  Keys.onTabPressed: root.panelSwitchRequested(1)
+  Keys.onBacktabPressed: root.panelSwitchRequested(-1)
+  Keys.onPressed: function(event) {
+    if (event.text === "?") { root.helpRequested(); event.accepted = true }
+  }
+  onSelectedTeamIdChanged: {
+    for (var i = 0; i < tabs.count; i++) {
+      var item = tabs.itemAt(i)
+      if (item && item.teamId === root.selectedTeamId) root.reveal(item)
+    }
+  }
+
+  Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: visual.line }
+  Flickable {
+    id: rail
+    anchors.fill: parent
+    contentWidth: tabRow.width
+    contentHeight: height
+    boundsBehavior: Flickable.StopAtBounds
+    flickableDirection: Flickable.HorizontalFlick
+    QQC.ScrollBar.horizontal: QQC.ScrollBar { policy: QQC.ScrollBar.AsNeeded }
+    Row {
+      id: tabRow
+      height: rail.height
+      spacing: Commons.Style.space(8)
+      Repeater {
+        id: tabs
+        model: root.options
+        Item {
+          id: tab
+          required property var modelData
+          readonly property string teamId: modelData.id
+          readonly property bool current: teamId === root.selectedTeamId
+          width: Math.min(root.width, Math.max(Commons.Style.space(88), label.implicitWidth
+            + (teamId ? Commons.Style.space(22) + Commons.Style.space(6) : 0) + Commons.Style.space(16)))
+          height: tabRow.height
+          activeFocusOnTab: true
+          Accessible.role: Accessible.PageTab
+          Accessible.name: modelData.label
+          Accessible.selected: current
+          Accessible.onPressAction: root.teamSelected(tab.teamId)
+          Keys.onReturnPressed: root.teamSelected(tab.teamId)
+          Keys.onEnterPressed: root.teamSelected(tab.teamId)
+          Keys.onSpacePressed: root.teamSelected(tab.teamId)
+          Keys.onTabPressed: root.panelSwitchRequested(1)
+          Keys.onBacktabPressed: root.panelSwitchRequested(-1)
+          onActiveFocusChanged: if (activeFocus) root.reveal(tab)
+          Rectangle {
+            anchors.fill: parent
+            anchors.bottomMargin: Commons.Style.space(4)
+            radius: Commons.Style.cornerRadius
+            color: tab.activeFocus ? Qt.alpha(visual.accent, 0.12)
+              : pointer.containsMouse ? Qt.alpha(visual.ink, 0.05) : "transparent"
+            border.width: tab.activeFocus ? 1 : 0
+            border.color: visual.accent
+          }
+          Image {
+            id: logo
+            x: Commons.Style.space(8)
+            anchors.verticalCenter: parent.verticalCenter
+            width: tab.teamId ? Commons.Style.space(22) : 0
+            height: width
+            readonly property string logoUrl: tab.modelData.logoUrl || root.teamLogos[tab.teamId] || ""
+            source: root.imageStore && logoUrl ? root.imageStore.sourceFor(logoUrl) : ""
+            sourceSize: Qt.size(width * 2, height * 2)
+            fillMode: Image.PreserveAspectFit
+            asynchronous: true
+            visible: status === Image.Ready
+          }
+          Text {
+            id: label
+            x: tab.teamId ? logo.x + logo.width + Commons.Style.space(6) : Commons.Style.space(8)
+            width: parent.width - x - Commons.Style.space(8)
+            anchors.verticalCenter: parent.verticalCenter
+            text: tab.modelData.label
+            textFormat: Text.PlainText
+            font.family: Typography.family
+            font.pixelSize: Commons.Style.font.body
+            font.bold: tab.current
+            color: tab.current ? visual.ink : visual.muted
+            elide: Text.ElideRight
+          }
+          Rectangle {
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: Commons.Style.space(3)
+            color: visual.accent
+            visible: tab.current
+          }
+          MouseArea {
+            id: pointer
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+              tab.forceActiveFocus()
+              root.teamSelected(tab.teamId)
+            }
+          }
+        }
+      }
+    }
+  }
+}

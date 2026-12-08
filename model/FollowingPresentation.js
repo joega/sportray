@@ -3,13 +3,45 @@ var FILTERS = ["all", "live", "favorites"];
 
 function normalizeFilter(value) { return FILTERS.indexOf(value) !== -1 ? value : "all"; }
 function nextFilter(value) { return FILTERS[(FILTERS.indexOf(normalizeFilter(value)) + 1) % FILTERS.length]; }
-function project(view, filterId) {
+function teamTabs(favoriteIds, catalog, enabledLeagues) {
+  var teams = Object.create(null);
+  (Array.isArray(catalog) ? catalog : []).forEach(function(team) {
+    if (team && typeof team.id === "string") teams[team.id] = team;
+  });
+  var seen = Object.create(null);
+  return (Array.isArray(favoriteIds) ? favoriteIds : []).filter(function(id) {
+    if (!teams[id] || seen[id]) return false;
+    seen[id] = true;
+    return true;
+  }).map(function(id) {
+    var team = teams[id], enabled = Array.isArray(enabledLeagues) && enabledLeagues.indexOf(team.league) !== -1;
+    return {id: id, label: (team.shortName || team.name || team.abbreviation || id)
+      + (enabled ? "" : " · Scores disabled"), logoUrl: team.logoUrl || "", enabled: enabled};
+  });
+}
+
+function teamLogos(games) {
+  var logos = Object.create(null);
+  (Array.isArray(games) ? games : []).forEach(function(game) {
+    [game && game.awayTeam, game && game.homeTeam].forEach(function(team) {
+      if (team && team.id && team.logoUrl) logos[team.id] = team.logoUrl;
+    });
+  });
+  return logos;
+}
+
+function project(view, filterId, teamId) {
   var source = view && typeof view === "object" ? view : {};
   var filter = normalizeFilter(filterId), seen = Object.create(null);
   var games = (Array.isArray(source.games) ? source.games : []).filter(function(game) {
     if (!game || typeof game.id !== "string" || !game.id || seen[game.id]) return false;
     seen[game.id] = true;
     return true;
+  });
+  var selectedTeam = typeof teamId === "string" ? teamId : "";
+  games = games.filter(function(game) {
+    return !selectedTeam || (game.awayTeam && game.awayTeam.id === selectedTeam)
+      || (game.homeTeam && game.homeTeam.id === selectedTeam);
   });
   var counts = {all: games.length, live: 0, favorites: 0, upcoming: 0, final: 0, changes: 0};
   games.forEach(function(game) {
@@ -43,9 +75,10 @@ function project(view, filterId) {
     summary: summary + (limited && games.length ? " · loaded games" : ""),
     view: Object.assign({}, source, {games: filtered, hasGames: filtered.length > 0,
       compactNotices: true, interactiveNotice: true,
-      followingFilterId: filter, filteredEmpty: filter !== "all" && filtered.length === 0,
+      followingFilterId: filter, followingTeamId: selectedTeam,
+      filteredEmpty: (filter !== "all" || selectedTeam !== "") && filtered.length === 0,
       unfilteredHasGames: games.length > 0})};
 }
 
 if (typeof module !== "undefined" && module.exports)
-  module.exports = {FILTERS: FILTERS, normalizeFilter: normalizeFilter, nextFilter: nextFilter, project: project};
+  module.exports = {FILTERS: FILTERS, normalizeFilter: normalizeFilter, nextFilter: nextFilter, project: project, teamTabs: teamTabs, teamLogos: teamLogos};

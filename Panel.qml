@@ -17,7 +17,6 @@ import "model/GameDetailState.js" as GameDetailState
 import "model/LiveFavoriteRotationPolicy.js" as LiveFavoriteRotationPolicy
 import "model/PanelPresentation.js" as PanelPresentation
 import "model/FollowingPresentation.js" as FollowingPresentation
-import "model/FeaturePresentation.js" as FeaturePresentation
 import "model/NavigationContext.js" as NavigationContext
 import "model/TeamSchedulePolicy.js" as TeamSchedulePolicy
 import "model/ResultRows.js" as ResultRows
@@ -86,8 +85,7 @@ Panel {
   property string settingsDestination: "sports"
   property string activeDestination: "following"
   property string followingFilterId: "all"
-  property string featuredGameId: ""
-  property string featureContextKey: ""
+  property string followingTeamId: ""
   property var resultContextOrder: []
   property var navigationStack: []
   property var utilityReturnContext: null
@@ -167,33 +165,18 @@ Panel {
     scoreboard, root.favoriteTeamIds, FavoritePresentation.orderGames,
     FavoritePresentation.isFavoriteGame, root.followedLeagueIds, root.presentationRevision,
     root.settingsStore ? root.settingsStore.watchedGames : [], root.nowMs, WatchPolicy.normalizeWatches)
-  readonly property var followingProjection: FollowingPresentation.project(panelPresentation.following, root.followingFilterId)
+  readonly property var followingProjection: FollowingPresentation.project(panelPresentation.following, root.followingFilterId, root.followingTeamId)
   readonly property bool followingControlsVisible: root.activeDestination === "following"
     && !root.standingsOpen && !root.calendarOpen
   readonly property var tabItems: buildTabItems()
   readonly property var sportOptions: buildSportOptions()
   readonly property var sportsPicker: leaguePicker
   readonly property var activeView: viewForDestination(root.activeDestination)
-  readonly property var unfeaturedRows: ResultRows.flatten(
+  readonly property var resultRows: ResultRows.flatten(
     root.activeView, root.activeDestination, root.selectedDateLabel)
-  readonly property var resultRows: root.activeDestination === "following"
-    ? FeaturePresentation.rows(root.unfeaturedRows, root.featuredGameId) : root.unfeaturedRows
   readonly property var standingsService: root.service ? root.service.standingsService : null
   PresentationTokens { id: visual }
 
-  function syncFeaturedGame() {
-    if (!root.opened || root.activeDestination !== "following") return
-    var key = root.resultContextKey("following")
-    if (root.featureContextKey !== key) {
-      root.featureContextKey = key
-      root.featuredGameId = ""
-    }
-    // Retain the canonical choice across polling, score/favorite changes and
-    // detail/Settings roundtrips. First data may arrive after opening.
-    if (!root.featuredGameId) root.featuredGameId = FeaturePresentation.choose(root.activeView.games)
-  }
-  onActiveViewChanged: root.deferPanelCallback(root.syncFeaturedGame)
-  onFollowingFilterIdChanged: root.deferPanelCallback(root.syncFeaturedGame)
   readonly property var notificationService: root.service ? root.service.notificationService : null
   readonly property var standingsState: {
     root.standingsRevision
@@ -301,6 +284,12 @@ Panel {
     return league && league.displayName ? league.displayName : root.calendarLeagueId
   }
   readonly property var pickerTeams: buildPickerTeams()
+  readonly property var followingTeams: FollowingPresentation.teamTabs(root.favoriteTeamIds,
+    root.pickerTeams, root.enabledLeagues)
+  onFollowingTeamsChanged: {
+    if (root.followingTeamId && !root.followingTeams.some(function(team) { return team.id === root.followingTeamId }))
+      root.setFollowingTeam("")
+  }
   readonly property var upcomingTeamOptions: [{value: "", label: "All followed leagues"}].concat(root.pickerTeams.filter(function(team) {
     return (root.favoriteTeamIds.indexOf(team.id) !== -1 || team.id === root.upcomingTeamId)
       && root.enabledLeagues.indexOf(team.league) !== -1
@@ -448,7 +437,7 @@ Panel {
         : root.detailOpen ? "detail" : root.standingsOpen ? "standings" : "scores",
       destination: root.activeDestination, dateKey: root.selectedDateKey,
       baseSurface: root.detailOpen ? "detail" : root.standingsOpen ? "standings" : "scores",
-      followingFilterId: root.followingFilterId, selectedRowId: root.selectedRowId,
+      followingFilterId: root.followingFilterId, followingTeamId: root.followingTeamId, selectedRowId: root.selectedRowId,
       listScrollY: resultList.contentY - resultList.originY,
       rowViewportY: selectedItem ? selectedItem.mapToItem(resultList, 0, 0).y : null,
       tabStripFocused: root.tabStripFocused,
@@ -503,6 +492,8 @@ Panel {
     var destination = NavigationContext.destination(frame, root.enabledLeagues)
     root.settingsOpen = false
     root.followingFilterId = FollowingPresentation.normalizeFilter(frame.followingFilterId)
+    root.followingTeamId = root.followingTeams.some(function(team) { return team.id === frame.followingTeamId })
+      ? frame.followingTeamId : ""
     root.setSelectedDate(frame.dateKey)
     root.activeDestination = destination
     root.standingsOpen = (frame.surface === "standings" || frame.baseSurface === "standings") && destination !== "following"
@@ -971,7 +962,22 @@ Panel {
 
   function resultContextKey(destination) {
     return JSON.stringify([root.standingsOpen ? "standings" : "scores", destination,
-      root.selectedDateKey, destination === "following" ? root.followingFilterId : "all"])
+      root.selectedDateKey, destination === "following" ? root.followingFilterId : "all",
+      destination === "following" ? root.followingTeamId : ""])
+  }
+
+  function setFollowingTeam(teamId) {
+    var next = root.followingTeams.some(function(team) { return team.id === teamId }) ? teamId : ""
+    if (next === root.followingTeamId) return
+    root.closeGameActions()
+    root.saveResultPosition(root.activeDestination)
+    root.resultActionFocus = ""
+    root.pendingResultFocus = null
+    root.followingTeamId = next
+    root.selectedRowIndex = -1
+    root.selectedRowId = ""
+    root.restoreResultPosition()
+    root.recalculatePanelHeight()
   }
 
   function setFollowingFilter(filterId) {
@@ -1058,6 +1064,7 @@ Panel {
     } else if (row.action.type === "browse-leagues") {
       root.selectDestination(root.firstLeagueDestination())
     } else if (row.action.type === "show-all") {
+      root.setFollowingTeam("")
       root.setFollowingFilter("all")
     } else if (row.action.type === "notice-actions") {
       if (delegate && typeof delegate.activateNoticeCursor === "function") delegate.activateNoticeCursor()
@@ -1169,8 +1176,7 @@ Panel {
       return
     }
     root.nowMs = Date.now()
-    root.featureContextKey = ""
-    root.featuredGameId = ""
+    root.followingTeamId = ""
     root.followingFilterId = "all"
     root.standingsOpen = false
     root.calendarOpen = false
@@ -1183,7 +1189,6 @@ Panel {
     root.activeDestination = "following"
     root.tabCursor = 0
     root.tabStripFocused = true
-    root.syncFeaturedGame()
     root.deferPanelCallback(function() {
       root.restoreResultPosition()
       keyCatcher.forceActiveFocus()
@@ -1198,7 +1203,6 @@ Panel {
   }
 
   onSelectedDateKeyChanged: {
-    root.deferPanelCallback(root.syncFeaturedGame)
     root.resultActionFocus = ""
     root.selectedRowIndex = -1
     root.selectedRowId = ""
@@ -1207,7 +1211,6 @@ Panel {
   }
 
   onActiveDestinationChanged: {
-    root.deferPanelCallback(root.syncFeaturedGame)
     root.resultActionFocus = ""
     root.standingsOpen = false
     root.calendarOpen = false
@@ -1516,7 +1519,7 @@ Panel {
       // The installed catcher runs BeforeItem and otherwise consumes panel
       // navigation keys before an active editor can receive them. Let the
       // editor own all keys, including Escape, while it has focus.
-      blocked: root.helpOpen || root.scheduleOpen || root.gameActionsOpen || KeyboardRoutingPolicy.catcherBlocked(
+      blocked: root.helpOpen || root.scheduleOpen || root.gameActionsOpen || teamTabs.inputActive || KeyboardRoutingPolicy.catcherBlocked(
         settingsHub.inputActive, (sportsPicker && sportsPicker.popupOpen) || followingOverview.popupOpen)
       onCloseRequested: root.detailOpen ? root.closeDetail()
         : root.settingsOpen ? root.closeUtility()
@@ -1557,6 +1560,10 @@ Panel {
         if (root.detailOpen) return
         if (root.settingsOpen) {
           settingsHub.handleTextKey(text)
+          return
+        }
+        if (root.followingControlsVisible && (text === "b" || text === "B")) {
+          teamTabs.focusSelected()
           return
         }
         if (root.followingControlsVisible && (text === "f" || text === "F")) {
@@ -2082,6 +2089,25 @@ Panel {
               spacing: Style.spacing.md
               z: 1
 
+              TeamTabs {
+                id: teamTabs
+                width: parent.width
+                visible: root.followingControlsVisible
+                height: visible ? implicitHeight : 0
+                teams: root.followingTeams
+                teamLogos: FollowingPresentation.teamLogos(root.normalizedGames)
+                selectedTeamId: root.followingTeamId
+                imageStore: root.logoImageStore
+                onTeamSelected: function(teamId) { root.setFollowingTeam(teamId) }
+                onPanelSwitchRequested: function(direction) { root.switchPanel(direction) }
+                onHelpRequested: root.openShortcutHelp()
+                onExitRequested: {
+                  root.tabStripFocused = false
+                  root.moveResultCursor(1)
+                  keyCatcher.forceActiveFocus()
+                }
+              }
+
               Item {
                 id: dateNavigation
                 width: parent.width
@@ -2278,6 +2304,7 @@ Panel {
                       height: modelData && modelData.kind === "game" ? implicitHeight : 0
                       visible: modelData && modelData.kind === "game"
                       game: gameValue
+                      preferredTeamId: root.activeDestination === "following" ? root.followingTeamId : ""
                       settingsStore: root.settingsStore
                       imageStore: root.logoImageStore
                       currentTime: root.ambientNowMs
@@ -2286,7 +2313,6 @@ Panel {
                         && typeof modelData.timeLabel === "string"
                         ? modelData.timeLabel : ""
                       selected: root.selectedRowId === (modelData ? modelData.rowId : "")
-                      featured: modelData && modelData.featured === true
                       onPrimaryActionRequested: {
                         root.setSelectedRow(index)
                         root.resultActionFocus = ""

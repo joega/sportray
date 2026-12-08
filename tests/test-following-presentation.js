@@ -73,4 +73,37 @@ test("The QML require-free module produces the same projection", () => {
   const value = context.project(view, "live");
   assert.deepEqual(JSON.parse(JSON.stringify(value)), following.project(view, "live"));
 });
+test("Team tabs match either canonical side and intersect the state filter", () => {
+  const teamId = live.homeTeam.id;
+  const all = following.project(view, "all", teamId);
+  assert(all.view.games.length > 0);
+  assert(all.view.games.every(value => value.awayTeam.id === teamId || value.homeTeam.id === teamId));
+  assert.equal(all.counts.all, all.view.games.length);
+  assert.equal(all.view.followingTeamId, teamId);
+  assert(following.project(view, "live", teamId).view.games.every(value =>
+    value.status === "live" || value.status === "intermission"));
+  assert.equal(view.games.length, 7);
+});
+test("An empty team filter preserves retained-data notices and offers an escape", () => {
+  const filtered = following.project({...view, leagueStates: [{leagueId: "nhl", hasData: true,
+    stale: true, errorCode: "offline"}]}, "all", "nhl:missing");
+  assert.equal(filtered.view.filteredEmpty, true);
+  assert.equal(filtered.counts.all, 0);
+  const result = rows.flatten(filtered.view, "following", "Today");
+  assert(result.some(value => value.kind === "status"));
+  assert(result.some(value => value.kind === "empty" && value.action.type === "show-all"));
+  assert.equal(following.project(view, "all", "").counts.all, 6);
+});
+test("Favorite tabs retain settings order, empty-day teams, and disabled labels", () => {
+  const catalog = [{id:"nhl:6",league:"nhl",name:"Boston Bruins",logoUrl:null},
+    {id:"nba:13",league:"nba",name:"Los Angeles Lakers",logoUrl:null}];
+  const ids = ["nba:13","nhl:6","nba:13","unknown"];
+  const tabs = following.teamTabs(ids,catalog,["nhl"]);
+  assert.deepEqual(tabs.map(t=>t.id),["nba:13","nhl:6"]);
+  assert.equal(tabs[0].enabled,false);
+  assert(tabs[0].label.includes("Scores disabled"));
+  assert.equal(following.teamLogos([{homeTeam:{id:"nhl:6",logoUrl:"https://a.espncdn.com/bos.png"}}])["nhl:6"],"https://a.espncdn.com/bos.png");
+  assert.deepEqual(following.teamTabs(ids,catalog,["nhl"]).map(t=>t.id),["nba:13","nhl:6"]);
+  assert.equal(catalog[0].logoUrl,null);
+});
 process.stdout.write("Following presentation: " + checks + " checks passed\n");

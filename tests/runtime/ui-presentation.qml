@@ -271,10 +271,10 @@ ShellRoot {
         panel.testHost.contentHeight = 640
         wait(40)
       }
-      function naturalKey(panel, value) {
+      function naturalKey(panel, value, modifiers) {
         // Preserve the actual editor/popup/catcher focus owner. This is used
         // for handoff tests so forcing focus cannot hide an unreachable route.
-        keyClick(value)
+        keyClick(value, modifiers || Qt.NoModifier)
         settle(panel)
       }
       function key(panel, value) {
@@ -874,43 +874,214 @@ ShellRoot {
         same(JSON.stringify(store.settings), originalSettings, "Presentation navigation changed preferences")
         same(panel.navigationStack.length, 0, "Completed Back routes leaked history")
       }
+      function checkTeamTabs(panel) {
+        panel.selectDestination("following")
+        panel.setFollowingFilter("all")
+        panel.setFollowingTeam("")
+        panel.testCatcher.forceActiveFocus()
+        settle(panel)
+        var settings = store.settings
+        var preferences = JSON.stringify(settings)
+        var originalStates = fetch.leagueStates
+        var rail = panel.testTeamTabs
+        check(rail.visible && rail.height > 0, "Following lost its favorite-team tabs")
+        same(rail.options.length, panel.followingTeams.length + 1, "Team tabs differ from canonical favorites")
+        same(rail.options[0].id, "", "All teams must lead the favorite-team tabs")
+        check(rail.options.length > 2, "Team rail fixture needs multiple favorites")
+        var firstTeamId = rail.options[1].id
+        var secondTeamId = rail.options[2].id
+        var requestCounts = [fetch.refreshCalls, fetch.globalRequests.length, fetch.upcomingRequests.length]
+        naturalKey(panel, Qt.Key_B)
+        check(rail.inputActive && panel.testCatcher.blocked, "B did not transfer keyboard ownership to team tabs")
+        naturalKey(panel, Qt.Key_Right)
+        same(panel.followingTeamId, firstTeamId, "Right did not select the first favorite team")
+        check(rail.inputActive, "Selecting a team stole focus from the team rail")
+        var filteredGames = panel.resultRows.filter(function(row) { return row.kind === "game" })
+        check(filteredGames.length > 0 && filteredGames.every(function(row) {
+          return row.game.awayTeam.id === firstTeamId || row.game.homeTeam.id === firstTeamId
+        }), "Team tab admitted another team's game")
+        var focusedTab = find(rail, function(item) { return "teamId" in item && item.teamId === firstTeamId })
+        check(focusedTab && focusedTab.activeFocus, "Selected favorite tab has no active focus")
+        fetch.leagueStates = originalStates.map(function(state) {
+          return Object.assign({}, state, {games: state.games.map(function(game) {
+            return Object.assign({}, game, {clock: "00:01"})
+          })})
+        })
+        settle(panel)
+        same(find(rail, function(item) { return "teamId" in item && item.teamId === firstTeamId }), focusedTab,
+          "Score polling rebuilt the active team tab")
+        check(focusedTab.activeFocus && rail.inputActive, "Score polling stole team-tab keyboard focus")
+        fetch.leagueStates = originalStates
+        settle(panel)
+        naturalKey(panel, Qt.Key_Right)
+        same(panel.followingTeamId, secondTeamId, "Right did not advance between favorite teams")
+        naturalKey(panel, Qt.Key_Left)
+        same(panel.followingTeamId, firstTeamId, "Left did not restore the previous favorite team")
+        naturalKey(panel, Qt.Key_Down)
+        check(!rail.inputActive && panel.testCatcher.activeFocus && !panel.testCatcher.blocked,
+          "Down did not return keyboard ownership to scores")
+        naturalKey(panel, Qt.Key_B)
+        naturalKey(panel, Qt.Key_Escape)
+        check(panel.opened && !rail.inputActive && panel.testCatcher.activeFocus,
+          "Escape from team tabs closed the panel or lost score focus")
+        same(panel.followingTeamId, firstTeamId, "Leaving the rail cleared the chosen team")
+
+        // The team rail owns arrows but keeps shell Tab, help, and Undo routes.
+        naturalKey(panel, Qt.Key_B)
+        naturalKey(panel, Qt.Key_Question, Qt.ShiftModifier)
+        check(panel.helpOpen, "Team tabs lost contextual keyboard help")
+        naturalKey(panel, Qt.Key_Escape)
+        check(rail.inputActive && panel.opened, "Help did not return focus to the team rail")
+        var switchDirections = []
+        function recordSwitch(direction) { switchDirections.push(direction) }
+        rail.panelSwitchRequested.connect(recordSwitch)
+        naturalKey(panel, Qt.Key_Tab)
+        naturalKey(panel, Qt.Key_Backtab, Qt.ShiftModifier)
+        rail.panelSwitchRequested.disconnect(recordSwitch)
+        same(JSON.stringify(switchDirections), JSON.stringify([1, -1]), "Team tabs lost shell Tab/Backtab routes")
+        var oldFeedback = store.feedbackAction
+        var undoCount = store.successfulUndos
+        store.feedbackAction = {id: 909, summary: "Fixture team favorite changed", undone: false, severity: "info"}
+        naturalKey(panel, Qt.Key_Z, Qt.ControlModifier)
+        same(store.successfulUndos, undoCount + 1, "Team tabs swallowed global Undo")
+        store.feedbackAction = oldFeedback
+        naturalKey(panel, Qt.Key_Down)
+
+        // Pointer selection uses actual tab geometry after the rail reveals
+        // its active item; no direct signal or root-filter call substitutes.
+        panel.setFollowingTeam("")
+        settle(panel)
+        var tab = find(rail, function(item) { return "teamId" in item && item.teamId === firstTeamId })
+        check(tab !== null, "First favorite tab has no native pointer target")
+        mouseClick(tab, tab.width / 2, tab.height / 2)
+        settle(panel)
+        same(panel.followingTeamId, firstTeamId, "Pointer team tab did not filter scores")
+        naturalKey(panel, Qt.Key_Down)
+        var teamIndex = panel.displayRows.findIndex(function(row) { return row.kind === "game" })
+        check(teamIndex >= 0, "Selected team has no detail route")
+        panel.setSelectedRow(teamIndex)
+        settle(panel)
+        var selectedId = panel.selectedRowId
+        var beforeY = rowViewportY(panel, selectedId)
+        naturalKey(panel, Qt.Key_Return)
+        check(panel.detailOpen, "Team-filtered card did not open details")
+        naturalKey(panel, Qt.Key_B)
+        same(panel.followingTeamId, firstTeamId, "Detail B changed hidden team tabs")
+        check(!rail.inputActive, "Detail B focused the hidden team rail")
+        naturalKey(panel, Qt.Key_Escape)
+        same(panel.followingTeamId, firstTeamId, "Detail Back lost the chosen favorite team")
+        same(panel.selectedRowId, selectedId, "Detail Back lost the chosen team's game")
+        check(Math.abs(rowViewportY(panel, selectedId) - beforeY) < 1,
+          "Detail Back moved the team-filtered card")
+        panel.openUtility("notifications")
+        settle(panel)
+        naturalKey(panel, Qt.Key_B)
+        same(panel.followingTeamId, firstTeamId, "Settings B changed hidden team tabs")
+        check(!rail.inputActive, "Settings B focused hidden team tabs")
+        naturalKey(panel, Qt.Key_Escape)
+        same(panel.followingTeamId, firstTeamId, "Settings Back lost the chosen favorite team")
+        same(panel.selectedRowId, selectedId, "Settings Back lost the chosen team's game")
+        check(Math.abs(rowViewportY(panel, selectedId) - beforeY) < 1,
+          "Settings Back moved the team-filtered card")
+        panel.setFollowingTeam("")
+        settle(panel)
+        panel.setFollowingTeam(firstTeamId)
+        settle(panel)
+        same(panel.selectedRowId, selectedId, "Changing team tabs lost per-team selected game")
+        check(Math.abs(rowViewportY(panel, selectedId) - beforeY) < 1,
+          "Changing team tabs lost per-team viewport")
+
+        fetch.leagueStates = originalStates.map(function(state) {
+          return Object.assign({}, state, {games: [], stale: false, loading: false,
+            hasData: true, errorCode: "", errorSummary: ""})
+        })
+        settle(panel)
+        same(panel.followingTeamId, firstTeamId, "An empty loaded day discarded the chosen team")
+        same(rail.options.length, panel.followingTeams.length + 1, "Empty day removed favorite tabs")
+        check(panel.resultRows.some(function(row) { return row.kind === "empty" && row.action && row.action.type === "show-all" }),
+          "Team's empty loaded day lost its Show all recovery")
+        var showAll = find(panel.testList, function(item) {
+          return item.visible && "text" in item && item.text === "Show all games" && "clicked" in item
+        })
+        check(showAll !== null, "Empty team filter has no rendered Show all action")
+        mouseClick(showAll, showAll.width / 2, showAll.height / 2)
+        settle(panel)
+        same(panel.followingTeamId, "", "Show all did not clear the selected team")
+        same(panel.followingFilterId, "all", "Show all did not restore the All state filter")
+        fetch.leagueStates = originalStates
+        settle(panel)
+        panel.setFollowingTeam(firstTeamId)
+        var firstLeague = firstTeamId.split(":")[0]
+        store.settings = Object.assign({}, settings, {
+          enabledLeagues: settings.enabledLeagues.filter(function(id) { return id !== firstLeague }),
+          followedLeagueIds: settings.followedLeagueIds.filter(function(id) { return id !== firstLeague })})
+        settle(panel)
+        var disabledTeam = panel.followingTeams.filter(function(team) { return team.id === firstTeamId })[0]
+        check(disabledTeam && disabledTeam.enabled === false && disabledTeam.label.indexOf("Scores disabled") !== -1,
+          "Disabled favorite vanished or lost its explicit scores-disabled label")
+        same(panel.followingTeamId, firstTeamId, "Disabling a league discarded the chosen favorite team")
+        check(panel.resultRows.every(function(row) { return row.kind !== "game" || row.game.league !== firstLeague }),
+          "Disabled team's filter admitted disabled scores")
+        store.settings = Object.assign({}, settings, {
+          favoriteTeamIds: settings.favoriteTeamIds.filter(function(id) { return id !== firstTeamId })})
+        settle(panel)
+        same(panel.followingTeamId, "", "Removing the selected favorite left an orphaned team filter")
+        check(!panel.followingTeams.some(function(team) { return team.id === firstTeamId }),
+          "Removing a favorite left its old tab")
+        store.settings = settings
+        settle(panel)
+        panel.setFollowingTeam(firstTeamId)
+        panel.close(); panel.open(); settle(panel)
+        same(panel.followingTeamId, "", "Reopening the panel did not reset team filtering to All teams")
+        same(JSON.stringify(store.settings), preferences, "Team navigation changed saved preferences")
+        same(JSON.stringify([fetch.refreshCalls, fetch.globalRequests.length, fetch.upcomingRequests.length]),
+          JSON.stringify(requestCounts), "Team filtering started an extra provider or schedule request")
+        same(panel.navigationStack.length, 0, "Team-filtered Back routes leaked navigation history")
+      }
       function checkProductionDirection(panel) {
         panel.selectDestination("following")
         panel.setFollowingFilter("all")
         settle(panel)
         var originalStates = fetch.leagueStates
-        var featuredId = panel.featuredGameId
-        check(featuredId !== "", "Loaded favorites did not select a featured matchup")
-        var featured = panel.resultRows.filter(function(row) { return row.featured })
-        same(featured.length, 1, "Following must have exactly one featured matchup")
-        same(featured[0].game.id, featuredId)
-        // Reopening All with unchanged loaded data must choose its feature
-        // immediately, without waiting for a score/setting signal to arrive.
+        var originalRows = panel.resultRows.filter(function(row) { return row.kind === "game" })
+        check(originalRows.length > 0, "Loaded Following has no uniform game cards")
+        check(originalRows.every(function(row) { return row.featured !== true }),
+          "Following retained a featured card among uniform games")
+        var trackedId = originalRows[0].game.id
+        var canonicalId = originalRows[0].rowId
+        var originalIds = originalRows.map(function(row) { return row.rowId }).sort()
         panel.close(); panel.open(); settle(panel)
-        same(panel.featuredGameId, featuredId, "Reopening unchanged Following lost its featured matchup")
-        same(panel.resultRows.filter(function(row) { return row.featured }).length, 1)
-        var canonicalId = featured[0].rowId
-        var originalIds = panel.resultRows.filter(function(row) { return row.kind === "game" }).map(function(row) { return row.rowId }).sort()
+        same(JSON.stringify(panel.resultRows.filter(function(row) { return row.kind === "game" })
+          .map(function(row) { return row.rowId }).sort()), JSON.stringify(originalIds),
+          "Reopening unchanged Following dropped or duplicated a uniform card")
         fetch.leagueStates = originalStates.map(function(state) {
           return Object.assign({}, state, {games: state.games.map(function(game) {
-            return game.id === featuredId ? Object.assign({}, game, {status: "final", clock: null, awayScore: 9}) : game
+            return game.id === trackedId ? Object.assign({}, game, {status: "final", clock: null, awayScore: 9}) : game
           })})
         })
         wait(150)
-        same(panel.featuredGameId, featuredId, "Polling rotated the featured matchup")
-        featured = panel.resultRows.filter(function(row) { return row.featured })
-        same(featured.length, 1)
-        same(featured[0].rowId, canonicalId, "Score/state update replaced the canonical feature row")
-        same(featured[0].game.status, "final", "Feature retained an obsolete live state")
-        same(JSON.stringify(panel.resultRows.filter(function(row) { return row.kind === "game" }).map(function(row) { return row.rowId }).sort()), JSON.stringify(originalIds), "Featuring duplicated or dropped a game")
+        var tracked = panel.resultRows.filter(function(row) { return row.kind === "game" && row.game.id === trackedId })
+        same(tracked.length, 1, "Score update duplicated or dropped the canonical card")
+        same(tracked[0].rowId, canonicalId, "Score/state update replaced the canonical game identity")
+        same(tracked[0].game.status, "final", "Uniform card retained an obsolete live state")
+        same(tracked[0].game.awayScore, 9, "Uniform card retained an obsolete score")
+        same(JSON.stringify(panel.resultRows.filter(function(row) { return row.kind === "game" })
+          .map(function(row) { return row.rowId }).sort()), JSON.stringify(originalIds),
+          "Score update duplicated or dropped another game")
         fetch.leagueStates = originalStates.map(function(state) {
-          return Object.assign({}, state, {games: state.games.filter(function(game) { return game.id !== featuredId })})
+          return Object.assign({}, state, {games: state.games.filter(function(game) { return game.id !== trackedId })})
         })
         wait(150)
-        same(panel.featuredGameId, featuredId, "Missing feature silently promoted another game")
-        same(panel.resultRows.filter(function(row) { return row.featured }).length, 0)
+        same(panel.resultRows.filter(function(row) { return row.rowId === canonicalId }).length, 0,
+          "Removed game retained a stale card")
+        same(panel.resultRows.filter(function(row) { return row.kind === "game" }).length, originalRows.length - 1,
+          "Removing one game affected another card")
         fetch.leagueStates = originalStates
         wait(150)
+        same(panel.resultRows.filter(function(row) { return row.rowId === canonicalId }).length, 1,
+          "Recovered game did not reuse its canonical card identity")
+        check(panel.resultRows.every(function(row) { return row.featured !== true }),
+          "Recovered games reintroduced a featured card")
 
         var filter = find(panel.testFollowingOverview, function(item) { return "options" in item && "popupOpen" in item })
         check(filter !== null, "Following lost its native filter chooser")
@@ -1054,25 +1225,61 @@ ShellRoot {
             game: scheduledRow.game, settingsStore: store, imageStore: logos, currentTime: root.demoNow})
           check(baselineCard !== null, baselineComponent.errorString())
           wait(80)
-          var controlCost = panel.testFollowingOverview.height + panel.testChrome.spacing
+          var controlCost = panel.testFollowingOverview.height + panel.testTeamTabs.height
+            + panel.testChrome.spacing * 2
           var newRows = Math.floor((panel.testList.height + panel.testList.spacing)
             / (scheduledRow.height + panel.testList.spacing))
           var oldRows = Math.floor((panel.testList.height + controlCost + panel.testList.spacing)
             / (baselineCard.height + panel.testList.spacing))
           console.info("UI_DENSITY " + JSON.stringify({case: root.uiCase.name,
-            overviewHeight: panel.testFollowingOverview.height, controlCost: controlCost,
+            overviewHeight: panel.testFollowingOverview.height, teamTabsHeight: panel.testTeamTabs.height,
+            controlCost: controlCost,
             scoreChromeHeight: panel.testChrome.height, listHeight: panel.testList.height,
             viewportHeight: window.height, baselineScheduled: baselineCard.height,
             scheduled: scheduledRow.height, oldRows: oldRows, newRows: newRows}))
           if (root.uiCase.name === "light") {
-            check(controlCost <= 48, "Integrated Following controls exceed the native card density budget")
-            check(newRows >= oldRows + 1, "Actual Following controls erased the scheduled-card density gain")
+            check(panel.testFollowingOverview.height + panel.testChrome.spacing <= 48,
+              "The existing Following filter exceeds its native control budget")
+            check(panel.testTeamTabs.height <= 48,
+              "Favorite-team navigation grew beyond a single compact row")
+            check(scheduledRow.height < baselineCard.height,
+              "Uniform scheduled cards must remain shorter than the original legacy cards")
+            check(newRows >= 3, "Normal Following cannot fit three complete uniform scheduled cards")
+            // The new favorite-team rail intentionally spends vertical space on
+            // direct navigation. Compare individual card density above, and
+            // verify real complete cards below rather than claiming the old
+            // extra-row gain after adding another control row.
+            var densityStates = fetch.leagueStates
+            var densityGame = scheduledRow.game
+            fetch.leagueStates = densityStates.map(function(state) {
+              return Object.assign({}, state, {stale: false, errorCode: "", errorSummary: "",
+                games: state.leagueId === densityGame.league ? [0, 1, 2, 3].map(function(n) {
+                  return Object.assign({}, densityGame, {id: densityGame.league + ":density-" + n,
+                    providerGameId: "density-" + n})
+                }) : []})
+            })
+            settle(panel)
+            panel.testList.positionViewAtBeginning()
+            panel.testList.forceLayout()
+            wait(80)
+            var fullyVisible = 0
+            for (var densityIndex = 0; densityIndex < panel.displayRows.length; densityIndex++) {
+              if (panel.displayRows[densityIndex].kind !== "game") continue
+              var densityDelegate = panel.testList.itemAtIndex(densityIndex)
+              if (!densityDelegate) continue
+              var densityY = densityDelegate.mapToItem(panel.testList, 0, 0).y
+              if (densityY >= -1 && densityY + densityDelegate.height <= panel.testList.height + 1) fullyVisible++
+            }
+            check(fullyVisible >= 3, "Normal Following must expose three complete scheduled cards")
+            fetch.leagueStates = densityStates
+            settle(panel)
           }
           baselineCard.destroy()
           panel.testList.positionViewAtBeginning()
           wait(80)
           capture("following")
           checkProductionDirection(panel)
+          checkTeamTabs(panel)
           checkSchedulePage(panel)
           checkFollowingPolish(panel)
 
@@ -1163,7 +1370,8 @@ ShellRoot {
             lastSuccessAt: root.sample.now}]
           settle(panel)
           first = visibleGame(panel)
-          var state = textItem(first.row, first.row.detailLabel)
+          var state = find(first.row, function(item) { return "text" in item && item.text
+            && item.text.indexOf(first.row.cardStateLabel) !== -1 })
           check(state !== null, "Live status text not rendered")
           check(!state.truncated, "Live status was elided")
           check(state.wrapMode !== Text.NoWrap, "Live status does not allow wrapping")

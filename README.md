@@ -71,11 +71,18 @@ explains Enable and Follow; selected teams whose scores are disabled are labeled
 Picking a team never silently enables or follows its league.
 
 **Following** brings together favorite-team games, temporary game watches, and
-slates from leagues you follow. One favorite matchup leads with larger logos,
-scores, and game status. It prioritizes live, upcoming, then completed games when
-you open the view or change its date or filter, and stays in place as scores
-update. Each game appears once; other games remain in compact groups. Dates
-without favorite-team games use the compact slate throughout.
+slates from leagues you follow. **All teams** and favorite-team tabs narrow the
+selected day's games. Each matchup has the same compact card: team logo and
+opponent on the left, start time or score on the right, with league, game status,
+and venue below. Narrow panels place the time or score beneath the matchup.
+The selected team leads its card; each game appears once. Live, upcoming, and
+completed groups keep a busy day easy to scan.
+
+Team tabs filter already loaded scores; they do not request a multi-day schedule.
+Select either team name or use Game actions to open its longer schedule.
+Favorites stay in the tab rail on empty days; disabled leagues are labeled.
+Back restores your team tab, filter, selected game, and scroll position.
+Reopening the panel starts at All teams.
 
 The filter beside the league chooser counts loaded games; **All**, **Live**,
 and **Favorites** help narrow a busy day. Live includes intermissions;
@@ -164,9 +171,8 @@ Missing optional sections stay out of the way; long play descriptions wrap and
 long period tables scroll horizontally.
 Upcoming details emphasize the matchup, start time, venue, and available odds.
 Live details put the score and current situation first; completed games show
-the result before their scoring breakdown and stats. The shared scoreboard
-keeps team identity and scores consistent with featured games and upcoming
-matchups; scoring, situation, and stats use separate readable groups.
+the result before their scoring breakdown and stats. The shared detail scoreboard
+keeps team identity and scores consistent with upcoming matchups; scoring, situation, and stats use separate readable groups.
 
 Open details follow the existing score feed, preserving scroll and action focus
 as data updates. An update message identifies retained scores if a request fails
@@ -214,6 +220,7 @@ up to 2.5 seconds to finish.
 | `Menu` / `Shift+F10` | Open Game actions for the selected score row. |
 | `Ctrl+Z` | Undo the latest favorite or alert change outside editors and menus. |
 | `?` | Show shortcuts for the current view outside editors and menus. |
+| `B` | Focus favorite-team tabs in Following. Left/Right selects a team; Down or Escape returns to scores. |
 | `V` | Review leagues while browsing Favorite teams. |
 | `F` / `/` | Filter leagues / search while browsing Favorite teams. |
 | Arrow keys | Move through the active chooser, rows, or detail/settings actions. Left/Right scrolls a long scoring table in details. |
