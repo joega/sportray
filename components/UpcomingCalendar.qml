@@ -320,7 +320,7 @@ FocusScope {
       if (root.pendingContext !== context || !root.stateMatchesTeam || root.loading) return
       // Parent hiding temporarily removes positioner children. Rebuild their
       // geometry before clamping a saved viewport to the content extent.
-      scheduleViewTabs.forceLayout()
+      scheduleViewSegments.forceLayout()
       teamRangeControls.forceLayout()
       contentColumn.forceLayout()
       var target = root.globalMode ? calendarKeys : root.viewId === "results" ? resultsViewButton : upcomingViewButton
@@ -538,49 +538,83 @@ FocusScope {
       }
     }
 
-    Row {
+    Item {
       id: scheduleViewTabs
+      objectName: "scheduleViewSwitch"
+      readonly property real inset: Commons.Style.space(2)
+      readonly property real segmentGap: Commons.Style.space(2)
       y: scheduleTeamTabs.height + Commons.Style.spacing.md
-      width: parent.width
+      // Measure both labels at their selected weight so changing modes does
+      // not shift the group or its neighboring controls.
+      implicitWidth: (Math.ceil(Math.max(upcomingViewMetrics.advanceWidth, resultsViewMetrics.advanceWidth)) + 1) * 2
+        + upcomingViewButton.textHorizontalPadding * 4 + inset * 2 + segmentGap
+      width: Math.min(parent.width, implicitWidth)
       visible: !root.globalMode
       height: visible ? Commons.Style.space(36) : 0
-      spacing: Commons.Style.space(4)
       Accessible.role: Accessible.PageTabList
       Accessible.name: "Team schedule view"
-      SemanticActionButton {
-        id: upcomingViewButton
-        width: (parent.width - parent.spacing) / 2
-        height: parent.height
-        text: "Upcoming"
-        textFontSize: Commons.Style.font.bodySmall
-        textBold: root.viewId === "upcoming"
-        selected: root.viewId === "upcoming"
-        focusable: true
-        Accessible.name: "Upcoming games"
-        Accessible.role: Accessible.PageTab
-        Accessible.selected: root.viewId === "upcoming"
-        onClicked: root.viewSelected("upcoming")
-        Keys.onRightPressed: root.viewSelected("results")
-        Keys.onDownPressed: root.focusAgenda()
-        KeyNavigation.tab: resultsViewButton
-        Keys.onBacktabPressed: root.focusTeamTabs()
+      TextMetrics {
+        id: upcomingViewMetrics
+        text: upcomingViewButton.text
+        font.family: upcomingViewButton.fontFamily
+        font.pixelSize: upcomingViewButton.textFontSize
+        font.bold: true
       }
-      SemanticActionButton {
-        id: resultsViewButton
-        width: (parent.width - parent.spacing) / 2
-        height: parent.height
-        text: "Recent results"
-        textFontSize: Commons.Style.font.bodySmall
-        textBold: root.viewId === "results"
-        selected: root.viewId === "results"
-        focusable: true
-        Accessible.name: "Recent results"
-        Accessible.role: Accessible.PageTab
-        Accessible.selected: root.viewId === "results"
-        onClicked: root.viewSelected("results")
-        Keys.onLeftPressed: root.viewSelected("upcoming")
-        Keys.onDownPressed: root.focusAgenda()
-        KeyNavigation.tab: previousWindow
+      TextMetrics {
+        id: resultsViewMetrics
+        text: resultsViewButton.text
+        font.family: resultsViewButton.fontFamily
+        font.pixelSize: resultsViewButton.textFontSize
+        font.bold: true
+      }
+      Rectangle {
+        objectName: "scheduleViewTrack"
+        anchors.fill: parent
+        color: visual.surface
+        radius: Commons.Style.cornerRadius
+        border.width: 1
+        border.color: visual.line
+      }
+      Row {
+        id: scheduleViewSegments
+        anchors.fill: parent
+        anchors.margins: scheduleViewTabs.inset
+        spacing: scheduleViewTabs.segmentGap
+        SemanticActionButton {
+          id: upcomingViewButton
+          width: (parent.width - parent.spacing) / 2
+          height: parent.height
+          text: "Upcoming"
+          textFontSize: Commons.Style.font.bodySmall
+          textBold: root.viewId === "upcoming"
+          selected: root.viewId === "upcoming"
+          focusable: true
+          Accessible.name: "Upcoming games"
+          Accessible.role: Accessible.PageTab
+          Accessible.selected: root.viewId === "upcoming"
+          onClicked: root.viewSelected("upcoming")
+          Keys.onRightPressed: root.viewSelected("results")
+          Keys.onDownPressed: root.focusAgenda()
+          KeyNavigation.tab: resultsViewButton
+          Keys.onBacktabPressed: root.focusTeamTabs()
+        }
+        SemanticActionButton {
+          id: resultsViewButton
+          width: (parent.width - parent.spacing) / 2
+          height: parent.height
+          text: "Recent results"
+          textFontSize: Commons.Style.font.bodySmall
+          textBold: root.viewId === "results"
+          selected: root.viewId === "results"
+          focusable: true
+          Accessible.name: "Recent results"
+          Accessible.role: Accessible.PageTab
+          Accessible.selected: root.viewId === "results"
+          onClicked: root.viewSelected("results")
+          Keys.onLeftPressed: root.viewSelected("upcoming")
+          Keys.onDownPressed: root.focusAgenda()
+          KeyNavigation.tab: previousWindow
+        }
       }
     }
 

@@ -151,8 +151,10 @@ with the selected team's score first. Provider-supplied final details, including
 penalty finishes, stay visible; Sportray does not infer a win or draw from a tied
 score alone.
 
-The team tabs, view switch, and date range stay visible while games scroll. Switch
-views to restore each view's range and scroll position. **View day** opens the
+The team tabs, compact Upcoming / Recent results switch, and date range stay
+visible while games scroll. The grouped switch keeps its width when you change
+views and distinguishes the selected view from keyboard focus. Each view remembers
+its range and scroll position. **View day** opens the
 team's league on that game's local date; Back returns to the same view, game,
 and viewport. Range arrows browse 35 days at a time; Recent results stops at the
 current range ending today. There is no month grid in the team view.

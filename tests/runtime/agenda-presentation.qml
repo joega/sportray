@@ -164,6 +164,60 @@ ShellRoot {
         check(!probe.overflowing&&viewport.contentX===0,"Removing overflow left stale controls or offset")
         probe.destroy();calendar.visible=true;wait(20)
       }
+      function checkViewSwitch(){
+        var group=findChild(calendar,"scheduleViewSwitch"),track=findChild(group,"scheduleViewTrack")
+        var upcoming=items(group,function(item){return "clicked"in item&&item.text==="Upcoming"},[])[0]
+        var results=items(group,function(item){return "clicked"in item&&item.text==="Recent results"},[])[0]
+        check(group&&track&&upcoming&&results,"Grouped view switch lost its native segments")
+        check(group.Accessible.role===Accessible.PageTabList,"View switch lost its tab-list semantics")
+        check(upcoming.Accessible.name==="Upcoming games"&&results.Accessible.name==="Recent results",
+          "Grouped view switch lost accessible names")
+        function geometry(){
+          check(group.width<=calendar.width&&group.height===Commons.Style.space(36),"View switch exceeded its compact chrome bounds")
+          for(var button of [upcoming,results]){
+            var point=button.mapToItem(group,0,0)
+            check(point.x>=0&&point.y>=0&&point.x+button.width<=group.width+1&&point.y+button.height<=group.height+1,
+              "View segment escaped its group")
+            var label=items(button,function(item){return item.visible&&"paintedWidth"in item&&item.text===button.text},[])[0]
+            check(label&&label.paintedWidth<=button.width+1&&label.paintedHeight<=button.height+1,"View segment clipped its label")
+            var fill=button._showFocusRing?Commons.Style.focusFillFor(button.hoverColor,button.hoverColor)
+              :button._hot?Commons.Style.hoverFillFor(button.hoverColor,button.hoverColor)
+              :button.selected?Commons.Style.selectedFillFor(button.foreground,Commons.Color.accent):"#00000000"
+            check(UiContrast.contrastRatio(label.color,UiContrast.composite(fill,track.color))>=4.5,
+              "View segment lost readable contrast on its grouped surface")
+          }
+        }
+        geometry()
+        if(root.uiCase.name==="light")check(group.width<calendar.width*.8,"Default view switch still spans the team agenda")
+        var width=group.width,modes=[]
+        function changed(mode){modes.push(mode)}
+        calendar.viewSelected.connect(changed)
+        upcoming.forceActiveFocus();keyClick(Qt.Key_Tab);wait(20)
+        check(results.activeFocus&&upcoming.selected&&!results.selected,"Tab focus silently changed the selected view")
+        geometry();capture("agenda-switch-focus")
+        mouseClick(results,results.width/2,results.height/2);wait(30)
+        check(calendar.viewId==="results"&&results.selected&&!upcoming.selected,"Pointer did not select Recent results")
+        check(group.width===width,"Mode change shifted the view switch width")
+        geometry()
+        keyClick(Qt.Key_Backtab,Qt.ShiftModifier);wait(20)
+        check(upcoming.activeFocus&&results.selected&&!upcoming.selected,"Backtab focus silently changed Recent results")
+        geometry()
+        mouseClick(upcoming,upcoming.width/2,upcoming.height/2);wait(30)
+        check(calendar.viewId==="upcoming"&&upcoming.selected,"Pointer did not restore Upcoming")
+        check(group.width===width,"Returning to Upcoming shifted the group")
+        calendar.viewSelected.disconnect(changed)
+        check(JSON.stringify(modes)==='["results","upcoming"]',"Each pointer action must emit one existing mode intent")
+        var fontSize=Commons.Style.fontBaseSize
+        Commons.Style.fontBaseSize=fontSize+4;wait(30);geometry()
+        var largerWidth=group.width
+        results.forceActiveFocus();keyClick(Qt.Key_Return);wait(20)
+        check(calendar.viewId==="results"&&group.width===largerWidth,"Large text mode switch shifted or failed")
+        geometry()
+        keyClick(Qt.Key_Left);wait(20)
+        check(calendar.viewId==="upcoming"&&group.width===largerWidth,"Large text arrow route failed")
+        Commons.Style.fontBaseSize=fontSize;wait(30);geometry()
+        check(group.width===width,"View switch did not restore original font sizing")
+      }
       function run(){
         try{
           root.uiCase=JSON.parse(root.readText("ui-case.json"));root.fixture=JSON.parse(root.readText("agenda-fixture.json"))
@@ -171,6 +225,7 @@ ShellRoot {
           Commons.Style.fontFamily="JetBrainsMono Nerd Font";Commons.Style.fontBaseSize=root.uiCase.fontSize;Commons.Style.cornerRadius=8
           checkTeamRail()
           calendar.scheduleState=root.state(root.fixture.team,"nhl:6");wait(120)
+          checkViewSwitch()
           check(calendar.chooserOpen===false,"Closed chooser claimed ownership")
           var gameRows=rows()
           check(calendar.agendaEntries.length===root.fixture.team.length,"Uniform agenda lost or duplicated an upcoming game")
