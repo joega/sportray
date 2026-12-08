@@ -9,6 +9,7 @@ import qs.Ui as Ui
 import "../../components" as Components
 import "../../model/WatchPolicy.js" as WatchPolicy
 import "../../model/PointerInteractionPolicy.js" as PointerPolicy
+import "../../model/UiContrast.js" as Contrast
 
 ShellRoot {
   id: root
@@ -166,6 +167,18 @@ ShellRoot {
         }
         return null
       }
+      function badgeFor(card) { return findChild(card, card.stacked ? "gameOutcomeStacked" : "gameOutcome") }
+      function checkOutcome(card, kind, label) {
+        var badge=badgeFor(card)
+        check(card.outcome && card.outcome.kind===kind && badge && badge.visible, "Final result badge lost its team perspective")
+        same(findChild(badge,"outcomeBadgeText").text,label,"Wrong result badge label")
+        check(Contrast.contrastRatio(badge.labelColor,badge.color)>=4.5,"Result badge text lacks contrast")
+        check(!badge.activeFocusOnTab,"Passive result badge introduced a focus stop")
+        var point=badge.mapToItem(card,0,0)
+        check(point.x>=-1 && point.y>=-1 && point.x+badge.width<=card.width+1 && point.y+badge.height<=card.height+1,
+          "Result badge escaped its card")
+        check(card.accessibleLabel.indexOf(card.outcome.label+" for ")!==-1,"Accessible card omitted the named team's result")
+      }
       function capture(name) {
         var done = false, saved = false
         var target = name === "menu" ? window.contentItem : surface
@@ -221,6 +234,27 @@ ShellRoot {
           live.preferredTeamId = ""
           live.game = perspectiveGame
           wait(30)
+          var originalFinal=final.game
+          final.game=Object.assign({},originalFinal,{awayScore:3,homeScore:2,status:"final"})
+          final.preferredTeamId=final.game.awayTeam.id;wait(25)
+          checkOutcome(final,"win","W")
+          final.preferredTeamId=final.game.homeTeam.id;wait(25)
+          checkOutcome(final,"loss","L")
+          var badge=badgeFor(final), detailsBefore=root.details
+          mouseClick(badge,badge.width/2,badge.height/2,Qt.LeftButton,Qt.NoModifier,20);wait(20)
+          same(root.details,detailsBefore+1,"Badge click did not reuse the containing card action exactly once")
+          root.details=detailsBefore
+          final.stale=true;wait(25)
+          checkOutcome(final,"loss","L")
+          check(badgeFor(final).retained && final.cardStateLabel.indexOf("STALE")!==-1,"Retained result lost its freshness context")
+          final.stale=false
+          final.game=Object.assign({},final.game,{awayScore:2,homeScore:2,statusDetail:"FT-Pens"});wait(25)
+          check(final.outcome===null && !badgeFor(final).visible,"Tied penalty final invented an outcome")
+          final.game=Object.assign({},final.game,{awayScore:null});wait(25)
+          check(final.outcome===null && !badgeFor(final).visible,"Missing score invented an outcome")
+          final.game=Object.assign({},originalFinal,{status:"live",awayScore:3,homeScore:2});wait(25)
+          check(final.outcome===null && !badgeFor(final).visible,"Live score produced a final badge")
+          final.game=originalFinal;final.preferredTeamId="";wait(25)
           capture("cards")
           // The exact parent TapHandler policy must not also activate details
           // for team links or the always-visible action trigger.

@@ -6,6 +6,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "../model/Formatters.js" as Formatters
 import "../model/ScoreChangePresentation.js" as ScoreChangePresentation
+import "../model/GameOutcomePresentation.js" as GameOutcomePresentation
 import "../model/LifecyclePolicy.js" as LifecyclePolicy
 
 Item {
@@ -163,6 +164,7 @@ Item {
     + " at " + root.homeLabel + " " + root.homeScoreLabel + ". "
     + (root.awayIsFavorite ? "Favorite away team. " : "")
     + (root.homeIsFavorite ? "Favorite home team. " : "")
+    + (root.outcome ? root.outcome.label + " for " + Formatters.teamLabel(root.leadTeam) + ". " : "")
     + root.stateLabel + ". " + (root.venueName ? "At " + root.venueName + ". " : "")
     + (root.showLeagueContext ? root.leagueLabel + ". " : "")
     + (gameActions.alertsActive ? "Game alerts on. " : "")
@@ -201,6 +203,7 @@ Item {
     : root.preferredTeamId && root.game.homeTeam && root.game.homeTeam.id === root.preferredTeamId ? false
     : root.awayIsFavorite && !root.homeIsFavorite
   readonly property var leadTeam: root.leadAway ? root.game.awayTeam : root.game.homeTeam
+  readonly property var outcome: GameOutcomePresentation.forTeam(root.game, root.leadTeam ? root.leadTeam.id : "")
   readonly property string leadLogoSource: root.leadAway ? root.awayLogoSource : root.homeLogoSource
   readonly property bool stacked: root.width < Commons.Style.space(280)
   readonly property string startLabel: root.resolvedStartTimeText(root.game.startTime) || "Time TBD"
@@ -231,7 +234,7 @@ Item {
       Item {
         id: matchup
         width: parent.width
-        height: Math.max(root.logoSize, names.height, root.stacked ? 0 : result.implicitHeight)
+        height: Math.max(root.logoSize, names.height, root.stacked ? 0 : resultArea.height)
         Rectangle {
           anchors.centerIn: logo
           width: logo.width + Commons.Style.space(4)
@@ -280,7 +283,7 @@ Item {
           anchors.left: logo.right
           anchors.leftMargin: Commons.Style.space(10)
           width: Math.max(1, matchup.width - root.logoSize - Commons.Style.space(10)
-            - (root.stacked ? 0 : result.width + Commons.Style.space(10)))
+            - (root.stacked ? 0 : resultArea.width + Commons.Style.space(10)))
           // Both canonical links retain their own identity even when the
           // followed team's perspective changes the visual order.
           TeamScheduleLink {
@@ -313,27 +316,41 @@ Item {
           // destroying active focus during a score update.
           height: awayLink.height + homeLink.height
         }
-        Text {
-          id: result
-          objectName: "gameResult"
+        Item {
+          id: resultArea
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
           width: Math.min(Commons.Style.space(102), matchup.width * 0.31)
+          height: result.implicitHeight + (root.outcome ? outcomeBadge.implicitHeight + Commons.Style.space(2) : 0)
           visible: !root.stacked
-          text: root.resultLabel
-          textFormat: Text.PlainText
-          color: visual.ink
-          font.family: Typography.family
-          font.pixelSize: root.game.status === "scheduled" ? visual.body : Commons.Style.font.heading
-          font.features: ({"tnum": 1})
-          font.bold: true
-          horizontalAlignment: Text.AlignRight
-          wrapMode: Text.Wrap
-          Rectangle {
-            anchors.fill: parent
-            z: -1
-            radius: Commons.Style.space(3)
-            color: Qt.alpha(Commons.Color.accent, Math.max(root.awayScoreHighlight, root.homeScoreHighlight) * 0.12)
+          Text {
+            id: result
+            objectName: "gameResult"
+            width: parent.width
+            text: root.resultLabel
+            textFormat: Text.PlainText
+            color: visual.ink
+            font.family: Typography.family
+            font.pixelSize: root.game.status === "scheduled" ? visual.body : Commons.Style.font.heading
+            font.features: ({"tnum": 1})
+            font.bold: true
+            horizontalAlignment: Text.AlignRight
+            wrapMode: Text.Wrap
+            Rectangle {
+              anchors.fill: parent
+              z: -1
+              radius: Commons.Style.space(3)
+              color: Qt.alpha(Commons.Color.accent, Math.max(root.awayScoreHighlight, root.homeScoreHighlight) * 0.12)
+            }
+          }
+          OutcomeBadge {
+            id: outcomeBadge
+            objectName: "gameOutcome"
+            anchors.right: parent.right
+            y: result.implicitHeight + Commons.Style.space(2)
+            outcome: root.outcome
+            retained: root.stale
+            surface: visual.surface
           }
         }
       }
@@ -344,23 +361,37 @@ Item {
           id: meta
           width: parent.width - gameActions.width - Commons.Style.spacing.sm
           spacing: Commons.Style.space(2)
-          Text {
+          Item {
             visible: root.stacked
-            objectName: "gameResultStacked"
             width: parent.width
-            text: root.resultLabel
-            textFormat: Text.PlainText
-            font.family: Typography.family
-            font.pixelSize: visual.body
-            font.features: ({"tnum": 1})
-            font.bold: true
-            color: visual.ink
-            wrapMode: Text.Wrap
-            Rectangle {
-              anchors.fill: parent
-              z: -1
-              radius: Commons.Style.space(3)
-              color: Qt.alpha(Commons.Color.accent, Math.max(root.awayScoreHighlight, root.homeScoreHighlight) * 0.12)
+            height: Math.max(stackedScore.implicitHeight, root.outcome ? stackedOutcome.implicitHeight : 0)
+            Text {
+              id: stackedScore
+              objectName: "gameResultStacked"
+              width: Math.max(1, parent.width - (root.outcome ? stackedOutcome.implicitWidth + Commons.Style.spacing.sm : 0))
+              text: root.resultLabel
+              textFormat: Text.PlainText
+              font.family: Typography.family
+              font.pixelSize: visual.body
+              font.features: ({"tnum": 1})
+              font.bold: true
+              color: visual.ink
+              wrapMode: Text.Wrap
+              Rectangle {
+                anchors.fill: parent
+                z: -1
+                radius: Commons.Style.space(3)
+                color: Qt.alpha(Commons.Color.accent, Math.max(root.awayScoreHighlight, root.homeScoreHighlight) * 0.12)
+              }
+            }
+            OutcomeBadge {
+              id: stackedOutcome
+              objectName: "gameOutcomeStacked"
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              outcome: root.outcome
+              retained: root.stale
+              surface: visual.surface
             }
           }
           Text {

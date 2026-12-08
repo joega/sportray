@@ -154,6 +154,13 @@ ShellRoot {
           check(calendar.viewId==="results"&&calendar.agendaEntries.length===3,"Recent results lost finals")
           check(calendar.agendaEntries[0].dateKey==="2026-11-24"&&rows()[0].sectionLabel==="Today","Results are not newest-first/date-grouped")
           check(findChild(rows()[0],"scheduleMatchup").cardStateLabel.indexOf("FT-Pens")!==-1,"Penalty final lost its supplied status")
+          var resultCard=findChild(rows()[0],"scheduleMatchup")
+          check(resultCard.outcome && resultCard.outcome.kind==="loss","Selected home-team result lost its loss badge")
+          check(rows()[0].Accessible.name.indexOf("Loss for Boston Bruins")!==-1,"Schedule accessible name lost result perspective")
+          var tiedResults=JSON.parse(JSON.stringify(root.fixture.results));tiedResults[2].game.homeScore=3
+          calendar.scheduleState=root.state(tiedResults,"nhl:6",calendar.selectedDateKey);wait(25)
+          check(findChild(rows()[0],"scheduleMatchup").outcome===null,"Penalty result inferred a winner from tied scores")
+          calendar.scheduleState=root.state(root.fixture.results,"nhl:6",calendar.selectedDateKey);wait(25)
           checkColumns();capture("agenda-results")
           rows()[0].forceActiveFocus();before=root.activations;keyClick(Qt.Key_Return)
           check(root.activations===before+1&&root.selected==="2026-11-24","Results View day lost exact date")

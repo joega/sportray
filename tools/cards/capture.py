@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("sportray_ui_staging", ROOT / "tests/test-ui-presentation.py")
 staging = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(staging)
-COMPONENTS = ("GameRow.qml", "GameActions.qml", "TeamScheduleLink.qml", "GameDetailView.qml", "StandingsRow.qml")
+COMPONENTS = ("OutcomeBadge.qml", "GameRow.qml", "GameActions.qml", "TeamScheduleLink.qml", "GameDetailView.qml", "StandingsRow.qml")
 
 
 def fixture():

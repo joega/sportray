@@ -75,8 +75,11 @@ slates from leagues you follow. **All teams** and favorite-team tabs narrow the
 selected day's games. Each matchup has the same compact card: team logo and
 opponent on the left, start time or score on the right, with league, game status,
 and venue below. Narrow panels place the time or score beneath the matchup.
-The selected team leads its card; each game appears once. Live, upcoming, and
-completed groups keep a busy day easy to scan.
+The selected team leads its card; each game appears once. Completed cards show
+**W** or **L** beside the score for that leading team when the final match score
+establishes the result. Tied or unavailable scores stay neutral; a penalty winner
+is never guessed from a tied score. Retained results keep their stale label and a
+quieter badge. Live, upcoming, and completed groups keep a busy day easy to scan.
 
 Team tabs filter already loaded scores; they do not request a multi-day schedule.
 Select either team name or use Game actions to open its longer schedule.
