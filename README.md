@@ -334,7 +334,11 @@ results stay only for the shell session.
 - **A provider is unavailable:** healthy leagues keep working. Following shows
   league-specific failures and marks retained scores as stale; a failed request
   is not treated as a confirmed empty day. Standings also label retained data
-  and provide a retry action.
+  and provide a retry action. Update notices distinguish timeouts, connection
+  failures, and provider pauses. Scores, standings, and calendars share server
+  cooldowns: Refresh, Retry, and date changes respect the same pause. A rate
+  limit pauses that provider host for at least one minute; accepted server retry
+  delays are capped at 30 minutes. Other provider hosts remain available.
 - **Widget missing:** re-enable it and restart the shell.
 - **Preferences:** avoid deleting the state file unless you want to reset your setup.
 

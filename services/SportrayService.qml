@@ -1,6 +1,7 @@
 pragma Singleton
 
 import QtQuick
+import "../model/TransportOutcome.js" as TransportOutcome
 import "../model/DateModel.js" as DateModel
 import "../model/MonitorOwnership.js" as MonitorOwnership
 import "../model/AmbientGamesPolicy.js" as AmbientGamesPolicy
@@ -128,6 +129,8 @@ Item {
     id: workers
     active: root.active
     sourceComponent: Item {
+      id: workerServices
+      readonly property var transportState: TransportOutcome.createState()
       readonly property var fetchService: fetchService
       readonly property var standingsService: standingsService
       readonly property var notificationService: notificationServiceImpl
@@ -145,6 +148,7 @@ Item {
 
       FetchService {
         id: fetchService
+        transportState: workerServices.transportState
         calendarFeatureEnabled: root.calendarFeatureEnabled
         settingsReady: root.settingsStore ? root.settingsStore.ready : false
         enabledLeagues: root.settingsStore && root.settingsStore.settings
@@ -158,7 +162,7 @@ Item {
         panelOpen: root.panelOpen
       }
 
-      StandingsFetch { id: standingsService }
+      StandingsFetch { id: standingsService; transportState: workerServices.transportState }
 
       NotificationService {
         id: notificationServiceImpl

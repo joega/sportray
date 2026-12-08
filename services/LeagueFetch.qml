@@ -1,4 +1,5 @@
 import QtQuick
+import "../model/TransportOutcome.js" as TransportOutcome
 import Quickshell.Io
 import "../providers/NhlProvider.js" as NhlProvider
 import "../providers/EspnProvider.js" as EspnProvider
@@ -15,6 +16,9 @@ import "../model/ProviderFallbackPolicy.js" as ProviderFallbackPolicy
 
 Item {
   id: root
+  property var transportState: TransportOutcome.createState()
+  property string transportUrl: ""
+  property string lookaheadTransportUrl: ""
 
   signal retryRequested(int delayMs)
 
@@ -337,6 +341,12 @@ Item {
       root.finishLookahead("unavailable")
       return false
     }
+    var waitMs = TransportOutcome.remaining(root.transportState, url, Date.now())
+    if (waitMs > 0) {
+      root.finishLookahead("unavailable", waitMs)
+      return false
+    }
+    root.lookaheadTransportUrl = url
 
     root.lookaheadGeneration++
     root.deferredLookaheadDateKey = ""
@@ -350,6 +360,8 @@ Item {
     root.lookaheadHopCount++
     root.nextGameStatus = "loading"
     lookaheadProcess.requestGeneration = root.activeLookaheadGeneration
+    lookaheadProcess.outcomeBody = ""
+    lookaheadProcess.outcomeTooLarge = false
     lookaheadProcess.command = ["/usr/bin/python3", root.transportHelperPath, url]
     lookaheadProcess.running = true
     return true
@@ -496,6 +508,16 @@ Item {
       root.fail("configuration")
       return false
     }
+    var waitMs = TransportOutcome.remaining(root.transportState, url, Date.now())
+    if (waitMs > 0) {
+      root.loading = false
+      root.stale = root.hasData
+      root.errorCode = "rate-limited"
+      root.errorSummary = TransportOutcome.message(root.errorCode)
+      root.retryRequested(waitMs)
+      return false
+    }
+    root.transportUrl = url
     root.requestProviderId = root.activeProviderId
 
     root.loading = true
@@ -508,6 +530,8 @@ Item {
     root.streamFinished = false
     root.bodyReceived = false
     root.stoppingRequest = false
+    requestProcess.outcomeBody = ""
+    requestProcess.outcomeTooLarge = false
     requestProcess.command = ["/usr/bin/python3", root.transportHelperPath, url]
     requestProcess.requestGeneration = root.activeRequestGeneration
     requestProcess.running = true
@@ -522,6 +546,8 @@ Item {
     root.loading = false
     root.errorCode = code || "unavailable"
     root.errorSummary = FreshnessPolicy.userSafeError(root.errorCode)
+    if (["timeout", "offline", "tls", "rate-limited", "server", "rejected"].indexOf(root.errorCode) !== -1)
+      root.errorSummary = TransportOutcome.message(root.errorCode)
     root.partialErrorCount = 0
     root.stale = root.hasData
     root.scheduleFailureRetry()
@@ -732,6 +758,8 @@ Item {
   Process {
     id: requestProcess
     running: false
+    property string outcomeBody: ""
+    property bool outcomeTooLarge: false
     property int requestGeneration: 0
 
     onRunningChanged: {
@@ -744,6 +772,12 @@ Item {
     stdout: SplitParser {
       splitMarker: ""
       onRead: function(data) {
+        if (!requestProcess.outcomeTooLarge) {
+          if (requestProcess.outcomeBody.length + data.length > 1024) {
+            requestProcess.outcomeTooLarge = true
+            requestProcess.outcomeBody = ""
+          } else requestProcess.outcomeBody += data
+        }
         if (requestProcess.requestGeneration !== root.activeRequestGeneration
             || root.stoppingRequest || root.ownerDestroyed) return
         root.appendRequestChunk(data)
@@ -751,6 +785,11 @@ Item {
     }
 
     onExited: function(exitCode, exitStatus) {
+      // A transport cooldown belongs to the completed physical request,
+      // including a superseded UI intent. Record it before releasing its slot.
+      if (exitCode !== 0 && !root.ownerDestroyed && !requestProcess.outcomeTooLarge)
+        TransportOutcome.record(root.transportState, root.transportUrl,
+          TransportOutcome.decode(exitCode, requestProcess.outcomeBody), Date.now())
       var completedGeneration = requestProcess.requestGeneration
       var generationMatches = completedGeneration === root.activeRequestGeneration
       var wasStopping = root.stoppingRequest || !generationMatches
@@ -770,7 +809,8 @@ Item {
         return
       }
       if (exitCode !== 0 || !root.streamFinished || !result) {
-        root.fail(exitCode === 28 ? "timeout"
+        var outcome = TransportOutcome.decode(exitCode, root.pendingResponseBody)
+        root.fail(root.responseTooLarge ? "invalid-data" : exitCode !== 0 ? outcome.code
           : root.bodyReceived ? "invalid-data" : "unavailable")
         root.streamFinished = false
         root.bodyReceived = false
@@ -792,11 +832,19 @@ Item {
   Process {
     id: lookaheadProcess
     running: false
+    property string outcomeBody: ""
+    property bool outcomeTooLarge: false
     property int requestGeneration: 0
 
     stdout: SplitParser {
       splitMarker: ""
       onRead: function(data) {
+        if (!lookaheadProcess.outcomeTooLarge) {
+          if (lookaheadProcess.outcomeBody.length + data.length > 1024) {
+            lookaheadProcess.outcomeTooLarge = true
+            lookaheadProcess.outcomeBody = ""
+          } else lookaheadProcess.outcomeBody += data
+        }
         if (lookaheadProcess.requestGeneration !== root.activeLookaheadGeneration
             || root.stoppingLookahead || root.ownerDestroyed) return
         root.appendLookaheadChunk(data)
@@ -804,6 +852,11 @@ Item {
     }
 
     onExited: function(exitCode, exitStatus) {
+      // A transport cooldown belongs to the completed physical request,
+      // including a superseded UI intent. Record it before releasing its slot.
+      if (exitCode !== 0 && !root.ownerDestroyed && !lookaheadProcess.outcomeTooLarge)
+        TransportOutcome.record(root.transportState, root.lookaheadTransportUrl,
+          TransportOutcome.decode(exitCode, lookaheadProcess.outcomeBody), Date.now())
       var completedGeneration = lookaheadProcess.requestGeneration
       var generationMatches = completedGeneration === root.activeLookaheadGeneration
       var wasStopping = root.stoppingLookahead || !generationMatches

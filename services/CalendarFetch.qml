@@ -1,4 +1,5 @@
 import QtQuick
+import "../model/TransportOutcome.js" as TransportOutcome
 import Quickshell.Io
 import "../providers/NhlProvider.js" as NhlProvider
 import "../providers/EspnProvider.js" as EspnProvider
@@ -15,6 +16,9 @@ import "../model/LifecyclePolicy.js" as LifecyclePolicy
 
 Item {
   id: root
+  property var transportState: TransportOutcome.createState()
+  property string transportUrl: ""
+  property string upcomingFailureCode: ""
 
   readonly property string transportHelperPath: decodeURIComponent(
     Qt.resolvedUrl("../scripts/provider-transport-helper.py").toString().replace("file://", ""))
@@ -199,6 +203,7 @@ Item {
     root.upcomingRetainedEntries = intent.retained || []
     root.upcomingResponses = 0
     root.upcomingFailures = 0
+    root.upcomingFailureCode = ""
     root.upcomingPartial = false
     root.upcomingLastSuccessAt = root.upcomingState.lastSuccessAt || ""
     root.planWindows = intent.plan.requests
@@ -240,7 +245,7 @@ Item {
       selectionKey: plan.selectionKey || "", dateKey: plan.scope === "global" ? plan.startDate : "", loading: loading,
       hasData: root.upcomingResponses > 0 || entries.length > 0,
       partial: partial, stale: retaining, failed: root.upcomingFailures > 0,
-      errorSummary: message, entries: entries, daySummaries: root.globalDaySummaries(plan),
+      errorSummary: (root.upcomingFailureCode ? TransportOutcome.message(root.upcomingFailureCode) + ". " : "") + message, entries: entries, daySummaries: root.globalDaySummaries(plan),
       coverageStart: plan.startDate, coverageEnd: plan.endDate,
       coverageComplete: !loading && !partial, lastSuccessAt: root.upcomingLastSuccessAt}
   }
@@ -271,18 +276,33 @@ Item {
     // An already-running score/lookahead request keeps its slot. The shared
     // league lock blocks new requests until this plan (or its stop) settles.
     var request = root.planWindows[root.planIndex]
+    if (TransportOutcome.remaining(root.transportState, request.url, Date.now()) > 0) {
+      root.upcomingFailures++
+      root.upcomingFailureCode = "rate-limited"
+      root.planIndex++
+      root.publishUpcoming(true)
+      root.queueUpcomingPump()
+      return
+    }
     if (root.upstreamBusyLeagues.indexOf(request.leagueId) !== -1) return
     root.pendingBody = ""
     root.bodyReceived = false
     root.responseTooLarge = false
     root.upcomingProcessLeague = request.leagueId
+    root.transportUrl = request.url
     calendarProcess.requestGeneration = root.activeGeneration
+    calendarProcess.outcomeBody = ""
+    calendarProcess.outcomeTooLarge = false
     calendarProcess.command = ["/usr/bin/python3", root.transportHelperPath, request.url]
     calendarProcess.running = true
   }
 
   function finishUpcomingResponse(exitCode, body, oversized) {
     var request = root.planWindows[root.planIndex]
+    if (exitCode !== 0) {
+      var outcome = TransportOutcome.decode(exitCode, body)
+      root.upcomingFailureCode = outcome.code
+    }
     var result = null
     if (exitCode === 0 && !oversized && request) {
       try {
@@ -706,6 +726,16 @@ Item {
     calendarProcess.requestGeneration = root.activeGeneration
     var url = window.providerId === "nhl" ? NhlProvider.buildNextGamesUrl(window.startDate)
       : EspnProvider.buildNextGamesUrl(window.leagueId, window.startDate, window.endDate)
+    if (TransportOutcome.remaining(root.transportState, url, Date.now()) > 0) {
+      root.planFailureCount++
+      root.planIndex++
+      root.setState("loading", root.activeDays, "rate-limited", false)
+      root.startNext()
+      return
+    }
+    root.transportUrl = url
+    calendarProcess.outcomeBody = ""
+    calendarProcess.outcomeTooLarge = false
     calendarProcess.command = ["/usr/bin/python3", root.transportHelperPath, url]
     calendarProcess.running = true
   }
@@ -768,11 +798,19 @@ Item {
   Process {
     id: calendarProcess
     running: false
+    property string outcomeBody: ""
+    property bool outcomeTooLarge: false
     property int requestGeneration: 0
 
     stdout: SplitParser {
       splitMarker: ""
       onRead: function(data) {
+        if (!calendarProcess.outcomeTooLarge) {
+          if (calendarProcess.outcomeBody.length + data.length > 1024) {
+            calendarProcess.outcomeTooLarge = true
+            calendarProcess.outcomeBody = ""
+          } else calendarProcess.outcomeBody += data
+        }
         if (calendarProcess.requestGeneration !== root.activeGeneration
             || root.stoppingRequest || root.ownerDestroyed) return
         root.appendChunk(data)
@@ -780,6 +818,11 @@ Item {
     }
 
     onExited: function(exitCode, exitStatus) {
+      // A transport cooldown belongs to the completed physical request,
+      // including a superseded UI intent. Record it before releasing its slot.
+      if (exitCode !== 0 && !root.ownerDestroyed && !calendarProcess.outcomeTooLarge)
+        TransportOutcome.record(root.transportState, root.transportUrl,
+          TransportOutcome.decode(exitCode, calendarProcess.outcomeBody), Date.now())
       var matches = calendarProcess.requestGeneration === root.activeGeneration
       var stopped = root.stoppingRequest || !matches
       root.stoppingRequest = false

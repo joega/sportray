@@ -7285,7 +7285,8 @@ test("standings states retain tables and expose only available retry actions", (
 for (const suite of ["test-following-presentation.js", "test-navigation-context.js",
     "test-notice-presentation.js", "test-ticket-model.js", "test-ui-contrast.js", "test-agenda-presentation.js",
     "test-settings-preservation.js", "test-action-feedback.js", "test-score-change-presentation.js",
-    "test-shortcut-presentation.js", "test-game-outcome-presentation.js", "test-broadcasts.js", "test-notification-delivery.js"]) {
+    "test-shortcut-presentation.js", "test-game-outcome-presentation.js", "test-broadcasts.js", "test-notification-delivery.js",
+    "test-transport-outcome.js"]) {
   require(path.join(__dirname, suite));
 }
 

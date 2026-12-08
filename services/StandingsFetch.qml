@@ -1,4 +1,5 @@
 import QtQuick
+import "../model/TransportOutcome.js" as TransportOutcome
 import Quickshell.Io
 import "../providers/EspnProvider.js" as EspnProvider
 import "../providers/NhlProvider.js" as NhlProvider
@@ -11,6 +12,8 @@ import "../model/DateModel.js" as DateModel
 // this first slice owns at most one active standings request.
 Item {
   id: root
+  property var transportState: TransportOutcome.createState()
+  property string transportUrl: ""
 
   readonly property string transportHelperPath: decodeURIComponent(
     Qt.resolvedUrl("../scripts/provider-transport-helper.py").toString().replace("file://", ""))
@@ -111,9 +114,19 @@ Item {
     var url = root.pendingUrl
     root.pendingLeagueId = ""
     root.pendingUrl = ""
+    if (TransportOutcome.remaining(root.transportState, url, Date.now()) > 0) {
+      root.loading = false
+      root.stale = root.hasData
+      root.errorCode = "rate-limited"
+      root.errorSummary = TransportOutcome.message(root.errorCode)
+      return
+    }
+    root.transportUrl = url
     root.pendingResponseBody = ""
     root.responseTooLarge = false
     requestProcess.requestGeneration = root.activeRequestGeneration
+    requestProcess.outcomeBody = ""
+    requestProcess.outcomeTooLarge = false
     requestProcess.command = ["/usr/bin/python3", root.transportHelperPath, url]
     root.requestInFlight = true
     requestProcess.running = true
@@ -151,7 +164,7 @@ Item {
     root.errorSummary = ""
     root.partialErrorCount = 0
     root.startPendingRequest()
-    return true
+    return root.requestInFlight || root.pendingLeagueId !== ""
   }
 
   function refresh(targetLeague) {
@@ -195,11 +208,19 @@ Item {
   Process {
     id: requestProcess
     running: false
+    property string outcomeBody: ""
+    property bool outcomeTooLarge: false
     property int requestGeneration: 0
 
     stdout: SplitParser {
       splitMarker: ""
       onRead: function(data) {
+        if (!requestProcess.outcomeTooLarge) {
+          if (requestProcess.outcomeBody.length + data.length > 1024) {
+            requestProcess.outcomeTooLarge = true
+            requestProcess.outcomeBody = ""
+          } else requestProcess.outcomeBody += data
+        }
         if (requestProcess.requestGeneration !== root.activeRequestGeneration
             || root.ownerDestroyed) return
         root.appendChunk(data)
@@ -207,6 +228,11 @@ Item {
     }
 
     onExited: function(exitCode, exitStatus) {
+      // A transport cooldown belongs to the completed physical request,
+      // including a superseded UI intent. Record it before releasing its slot.
+      if (exitCode !== 0 && !root.ownerDestroyed && !requestProcess.outcomeTooLarge)
+        TransportOutcome.record(root.transportState, root.transportUrl,
+          TransportOutcome.decode(exitCode, requestProcess.outcomeBody), Date.now())
       if (root.ownerDestroyed) return
       root.requestInFlight = false
       if (requestProcess.requestGeneration !== root.activeRequestGeneration) {
@@ -214,12 +240,13 @@ Item {
         return
       }
       var targetLeague = root.requestLeagueId
-      var result = root.responseTooLarge ? null
+      var outcome = TransportOutcome.decode(exitCode, root.pendingResponseBody)
+      var result = exitCode !== 0 || root.responseTooLarge ? null
         : root.parseBody(root.pendingResponseBody.trim(), targetLeague)
       if (!result) {
         root.loading = false
-        root.errorCode = "invalid-data"
-        root.errorSummary = root.userSafeError(root.errorCode)
+        root.errorCode = root.responseTooLarge ? "invalid-data" : exitCode !== 0 ? outcome.code : "invalid-data"
+        root.errorSummary = exitCode !== 0 ? TransportOutcome.message(root.errorCode) : root.userSafeError(root.errorCode)
         root.stale = root.hasData
         root.partialErrorCount = 0
       } else {

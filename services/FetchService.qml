@@ -1,4 +1,5 @@
 import QtQuick
+import "../model/TransportOutcome.js" as TransportOutcome
 import "../model/LifecyclePolicy.js" as LifecyclePolicy
 import "../providers/NhlTeamCatalog.js" as NhlTeamCatalog
 import "../providers/EspnTeamCatalog.js" as EspnTeamCatalog
@@ -10,6 +11,7 @@ import "../model/TeamSchedulePolicy.js" as TeamSchedulePolicy
 
 Item {
   id: root
+  property var transportState: TransportOutcome.createState()
 
   property var enabledLeagues: ["nhl"]
   property bool settingsReady: false
@@ -454,6 +456,7 @@ Item {
   }
 
   CalendarFetch {
+    transportState: root.transportState
     id: calendarFetch
     upcomingEnabled: root.settingsReady && root.panelOpen
     upcomingCatalogTeams: root.upcomingCatalogTeams
@@ -469,6 +472,7 @@ Item {
   CalendarDiskCache { id: calendarDiskCache }
 
   LeagueFetch {
+    transportState: root.transportState
     id: nhlFetch
     leagueId: "nhl"
     externalRequestBusy: calendarFetch.upcomingLockedLeagues.indexOf("nhl") !== -1
@@ -482,6 +486,7 @@ Item {
   }
 
   LeagueFetch {
+    transportState: root.transportState
     id: nflFetch
     leagueId: "nfl"
     externalRequestBusy: calendarFetch.upcomingLockedLeagues.indexOf("nfl") !== -1
@@ -495,6 +500,7 @@ Item {
   }
 
   LeagueFetch {
+    transportState: root.transportState
     id: mlbFetch
     leagueId: "mlb"
     externalRequestBusy: calendarFetch.upcomingLockedLeagues.indexOf("mlb") !== -1
@@ -508,6 +514,7 @@ Item {
   }
 
   LeagueFetch {
+    transportState: root.transportState
     id: nbaFetch
     leagueId: "nba"
     externalRequestBusy: calendarFetch.upcomingLockedLeagues.indexOf("nba") !== -1
@@ -521,6 +528,7 @@ Item {
   }
 
   LeagueFetch {
+    transportState: root.transportState
     id: ncaafFetch
     leagueId: "college-football"
     externalRequestBusy: calendarFetch.upcomingLockedLeagues.indexOf("college-football") !== -1
@@ -534,6 +542,7 @@ Item {
   }
 
   LeagueFetch {
+    transportState: root.transportState
     id: eplFetch
     leagueId: "eng.1"
     externalRequestBusy: calendarFetch.upcomingLockedLeagues.indexOf("eng.1") !== -1
@@ -547,6 +556,7 @@ Item {
   }
 
   LeagueFetch {
+    transportState: root.transportState
     id: mlsFetch
     leagueId: "usa.1"
     externalRequestBusy: calendarFetch.upcomingLockedLeagues.indexOf("usa.1") !== -1
@@ -560,6 +570,7 @@ Item {
   }
 
   LeagueFetch {
+    transportState: root.transportState
     id: ncaabFetch
     leagueId: "mens-college-basketball"
     externalRequestBusy: calendarFetch.upcomingLockedLeagues.indexOf("mens-college-basketball") !== -1
