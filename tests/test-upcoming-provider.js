@@ -83,12 +83,31 @@ test("explicit season/year plans include all three phases and handle boundaries"
   assert.deepEqual([...new Set(rollover.requests.map(r => r.seasonYear))], [2027, 2028]);
 });
 
-test("soccer plans use fixture=true plus an explicitly partial team hint", () => {
+test("soccer plans combine fixtures and completed results with a partial team hint", () => {
   const p = plan("usa.1:9723");
-  assert.deepEqual(p.requests.map(r => r.kind), ["espn-fixture", "espn-hint"]);
+  assert.deepEqual(p.requests.map(r => r.kind), ["espn-fixture", "espn-hint", "espn-results"]);
   assert.equal(p.requests[0].seasonYear, 2026);
   assert(p.requests[0].url.endsWith("/teams/9723/schedule?season=2026&fixture=true"));
+  assert(p.requests[2].url.endsWith("/teams/9723/schedule?season=2026"));
   assert(p.requests[1].url.endsWith("/teams/9723"));
+});
+
+test("soccer results retain normalized finals and penalty status within the same caps", () => {
+  for (const [team,file,expected] of [["eng.1:360","epl-results-2026",5],["usa.1:9723","mls-results-2026",3]]) {
+    const r = request(team,"espn-results",{start:"2026-11-03",end:"2026-12-07"});
+    assert.equal(r.maxResponseChars,Upcoming.MAX_JSON_CHARS);
+    const result=Upcoming.parseResponse(r,fixture(file),parsers);
+    assert.equal(result.accepted,true);
+    assert.equal(result.complete,false);
+    assert.equal(result.entries.length,expected);
+    assert(result.entries.every(e=>e.game.status==="final"));
+    assert(result.entries.every(e=>Number.isFinite(e.game.awayScore)&&Number.isFinite(e.game.homeScore)));
+    assert(!Upcoming.canAppend("","x",{...r,url:r.url+"&fixture=false"}));
+    assert.equal(Upcoming.parseResponse({...r,leagueId:"nfl"},fixture(file),parsers).accepted,false);
+    if(team==="usa.1:9723") assert(result.entries.some(e=>e.game.statusDetail==="FT-Pens"));
+  }
+  const rollover=plan("eng.1:360","2027-06-20","2027-07-24");
+  assert(rollover.requests.length<=Upcoming.MAX_REQUESTS);
 });
 
 test("new schedule character budget is closed to the reviewed team URLs", () => {

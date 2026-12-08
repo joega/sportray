@@ -1,6 +1,7 @@
 import QtQuick
 import "../model/UiTypography.js" as Typography
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 Item {
@@ -26,7 +27,7 @@ Item {
         height: width
         iconName: "refresh"
         fontSize: Style.font.body
-        color: Color.accent
+        color: Commons.Color.accent
         decorative: true
       }
 
@@ -34,7 +35,7 @@ Item {
         textFormat: Text.PlainText
         width: parent.width - Style.space(18) - parent.spacing
         text: root.labelText
-        color: Qt.alpha(Color.popups.text, 0.85)
+        color: Qt.alpha(Commons.Color.popups.text, 0.85)
         font.family: Typography.family
         font.pixelSize: Style.font.body
         elide: Text.ElideRight
@@ -48,7 +49,7 @@ Item {
         required property int index
         width: loadingColumn.width
         height: Style.space(64)
-        color: Util.alpha(Color.popups.text, 0.04)
+        color: Util.alpha(Commons.Color.popups.text, 0.04)
         borderSpec: Border.none()
         radius: Style.cornerRadius
 
@@ -61,14 +62,14 @@ Item {
             width: parent.width * (index === 0 ? 0.48 : 0.38)
             height: Style.space(10)
             radius: height / 2
-            color: Util.alpha(Color.popups.text, 0.14)
+            color: Util.alpha(Commons.Color.popups.text, 0.14)
           }
 
           Rectangle {
             width: parent.width * 0.72
             height: Style.space(8)
             radius: height / 2
-            color: Util.alpha(Color.popups.text, 0.09)
+            color: Util.alpha(Commons.Color.popups.text, 0.09)
           }
         }
       }

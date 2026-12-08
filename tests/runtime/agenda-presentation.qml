@@ -14,9 +14,9 @@ ShellRoot {
   function readText(path) {
     var request = new XMLHttpRequest(); request.open("GET",Qt.resolvedUrl(path),false);request.send();return request.responseText
   }
-  function state(entries, teamId) {
+  function state(entries, teamId, start) {
     return {teamId:teamId, dateKey:"2026-11-24",entries:entries,hasData:true,loading:false,stale:false,partial:false,
-      coverageStart:"2026-11-24",coverageEnd:"2026-12-28",lastSuccessAt:"2026-11-24T16:00:00Z"}
+      coverageStart:start || "2026-11-24",coverageEnd:"2026-12-28",lastSuccessAt:"2026-11-24T16:00:00Z"}
   }
   QtObject { id: logos; function sourceFor(url) { return "" } }
   Window {
@@ -42,6 +42,11 @@ ShellRoot {
       currentTime:Date.parse("2026-11-24T16:05:00Z")
       imageStore:logos
       onDateSelected:function(dateKey){root.activations++;root.selected=dateKey}
+      onViewSelected:function(value){
+        viewId=value
+        selectedDateKey=value==="results"?"2026-10-21":"2026-11-24"
+        scheduleState=root.state(value==="results"?root.fixture.results:root.fixture.team,"nhl:6",selectedDateKey)
+      }
     }
     Test.TestCase {
       id:checks
@@ -62,6 +67,20 @@ ShellRoot {
       }
       function checkColumns(){
         for(var row of rows()){
+          if(row.dashboardCard){
+            var card=findChild(row,"scheduleMatchup")
+            check(card&&card.scheduleCard,"Team agenda lost its shared schedule card")
+            var names=findChild(card,"gameMatchupNames")
+            var result=findChild(card,card.stacked?"gameResultStacked":"gameResult")
+            check(names&&result&&result.visible,"Shared schedule card lost matchup or result")
+            var texts=items(card,function(item){return item.visible&&"paintedWidth"in item&&"textFormat"in item},[])
+            for(var text of texts){
+              var point=text.mapToItem(card,0,0)
+              check(text.paintedWidth<=text.width+1,"Schedule text escaped its width: "+text.text)
+              check(point.x>=-1&&point.x+text.width<=card.width+1,"Schedule text escaped card edge: "+text.text)
+              check(point.y>=-1&&point.y+text.height<=card.height+1,"Schedule text escaped card height: "+text.text)
+            }
+          }else{
           var date=findChild(row,"agendaDate"),matchup=findChild(row,"agendaMatchup"),time=findChild(row,"agendaTime")
           check(date&&matchup&&time,"Missing aligned column")
           check(date.x+date.width<=matchup.x+1,"Date overlaps matchup")
@@ -73,6 +92,7 @@ ShellRoot {
           check(time.x+time.width<=row.width+1,"Time crosses row edge")
           check(matchup.width>0&&row.height>0,"Row lost readable space")
           check(matchup.y>=-1&&matchup.y+matchup.height<=matchup.parent.height+1,"Matchup crosses row height")
+          }
         }
       }
       function run(){
@@ -82,28 +102,28 @@ ShellRoot {
           Commons.Style.fontFamily="JetBrainsMono Nerd Font";Commons.Style.fontBaseSize=root.uiCase.fontSize;Commons.Style.cornerRadius=8
           calendar.scheduleState=root.state(root.fixture.team,"nhl:6");wait(120)
           check(calendar.chooserOpen===false,"Closed chooser claimed ownership")
-          var nextMatchup=findChild(calendar,"calendarNextMatchup")
-          check(nextMatchup&&nextMatchup.game.id===root.fixture.team[0].game.id,"Next up does not use the exact normalized game")
-          check(nextMatchup.dateText.indexOf("Nov 25")!==-1&&!nextMatchup.showStatus,"Scheduled hero lost the exact date or exposed a retained clock")
+          var gameRows=rows()
+          check(calendar.agendaEntries.length===root.fixture.team.length,"Uniform agenda lost or duplicated an upcoming game")
+          check(gameRows.length===calendar.agendaEntries.length,"Date headings displaced game indexes")
+          check(gameRows[0].sectionLabel==="Tomorrow","First date heading missing")
+          check(gameRows.some(function(row){return row.sectionLabel==="Wed, Dec 2"}),"Later date heading missing")
+          var firstCard=findChild(gameRows[0],"scheduleMatchup")
+          check(firstCard.game.id===root.fixture.team[0].game.id,"Card replaced normalized game identity")
           var unknownTime=JSON.parse(JSON.stringify(root.fixture.team));unknownTime[0].timeKnown=false
           calendar.scheduleState=root.state(unknownTime,"nhl:6");wait(25)
-          check(nextMatchup.startLabel==="Time TBD"&&!nextMatchup.timeKnown,"Unknown next time became a fabricated start time")
+          check(findChild(rows()[0],"scheduleMatchup").startLabel==="Time TBD","Unknown time became a fabricated start")
           calendar.scheduleState=root.state(root.fixture.team,"nhl:6");wait(25)
-          var jump=items(calendar,function(item){return item.visible&&"tooltipText"in item&&item.tooltipText==="Jump to the next listed game"},[])[0]
-          check(jump,"Next up lost View day")
-          jump.forceActiveFocus();keyClick(Qt.Key_Return);check(root.selected===root.fixture.team[0].dateKey,"Next up View day opened a different fixture date")
-          check(calendar.agendaEntries.length===root.fixture.team.length-1,"Featured game duplicated in later agenda")
-          var gameRows=rows();check(gameRows.length===calendar.agendaEntries.length,"Week headings displaced game indexes")
-          check(gameRows[0].sectionLabel==="This week","First week label missing")
-          check(gameRows.some(function(row){return row.sectionLabel==="Next week"}),"Next week divider missing")
-          check(gameRows.some(function(row){return row.sectionLabel==="Week of Dec 7"}),"Later week divider missing")
+          gameRows=rows()
+          gameRows[0].forceActiveFocus();keyClick(Qt.Key_Return)
+          check(root.selected===root.fixture.team[0].dateKey,"First View day opened a different fixture date")
           checkColumns();capture("agenda-team")
-          var initialTimeWidth=gameRows[0].timeWidth
+          var initialLogoSize=findChild(gameRows[0],"scheduleMatchup").logoSize
           Commons.Style.fontBaseSize=root.uiCase.fontSize+4;wait(40)
-          check(rows()[0].timeWidth>initialTimeWidth,"Time column did not react to in-place font change")
+          check(findChild(rows()[0],"scheduleMatchup").logoSize>initialLogoSize,"Shared card did not react to in-place font change")
           checkColumns();capture("agenda-font-change")
           Commons.Style.fontBaseSize=root.uiCase.fontSize;wait(40)
-          check(rows()[0].timeWidth===initialTimeWidth,"Time column did not restore its original font metrics")
+          check(findChild(rows()[0],"scheduleMatchup").logoSize===initialLogoSize,"Shared card did not restore original sizing")
+          gameRows=rows()
           var last=gameRows[gameRows.length-1];last.forceActiveFocus();wait(50)
           var snapshot=calendar.captureContext()
           check(snapshot.focusKind==="agenda"&&snapshot.gameId===last.gameId,"Context lost canonical last game")
@@ -114,7 +134,7 @@ ShellRoot {
           var before=root.activations;keyClick(Qt.Key_Return);check(root.activations===before+1&&root.selected===last.dateKey,"Keyboard agenda action did not fire exactly once")
           calendar.visible=false;wait(20);calendar.visible=true;calendar.restoreContext(snapshot);wait(80)
           check(calendar.captureContext().gameId===snapshot.gameId,"Restoration focused a week header instead of game")
-          check(Math.abs(calendar.captureContext().scrollY-snapshot.scrollY)<1,"Restoration lost agenda scroll")
+          check(Math.abs(calendar.captureContext().scrollY-snapshot.scrollY)<1,"Restoration lost agenda scroll: "+JSON.stringify(snapshot)+" -> "+JSON.stringify(calendar.captureContext()))
           last=rows()[rows().length-1];mouseClick(last,last.width/2,last.height*.75,Qt.LeftButton,Qt.NoModifier,20);wait(20)
           check(root.activations===before+2,"Pointer agenda action fired more than once")
           calendar.focusCalendar();wait(30)
@@ -125,6 +145,19 @@ ShellRoot {
             if(Object.keys(reached).length===gameRows.length)break
           }
           check(Object.keys(reached).length===gameRows.length,"Native Tab could not reach every canonical game")
+          var resultTab=items(calendar,function(item){return item.visible&&"text"in item&&item.text==="Recent results"&&"clicked"in item},[])[0]
+          check(resultTab,"Recent results tab missing")
+          mouseClick(resultTab,resultTab.width/2,resultTab.height/2);wait(60)
+          check(calendar.viewId==="results"&&calendar.agendaEntries.length===3,"Recent results lost finals")
+          check(calendar.agendaEntries[0].dateKey==="2026-11-24"&&rows()[0].sectionLabel==="Today","Results are not newest-first/date-grouped")
+          check(findChild(rows()[0],"scheduleMatchup").cardStateLabel.indexOf("FT-Pens")!==-1,"Penalty final lost its supplied status")
+          checkColumns();capture("agenda-results")
+          rows()[0].forceActiveFocus();before=root.activations;keyClick(Qt.Key_Return)
+          check(root.activations===before+1&&root.selected==="2026-11-24","Results View day lost exact date")
+          calendar.scheduleState=Object.assign({},calendar.scheduleState,{entries:[]});wait(30)
+          check(calendar.agendaEntries.length===0,"Empty results retained obsolete games")
+          check(items(calendar,function(item){return item.visible&&"text"in item&&item.text==="No completed games are listed in this range."},[]).length===1,"Empty results lost truthful recovery copy")
+          calendar.viewId="upcoming";calendar.selectedDateKey="2026-11-24"
           calendar.teamId="";calendar.scheduleState=root.state(root.fixture.global,"");calendar.focusCalendar();wait(60)
           var monthTitle=findChild(calendar,"calendarMonthTitle")
           check(monthTitle&&!monthTitle.truncated,"Responsive month title clipped its month/year")

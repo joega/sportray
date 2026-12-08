@@ -26,6 +26,7 @@ TestCase {
     return NhlTeams.listTeams().filter(function(team) {
       return ["nhl:54", "nhl:6", "nhl:10"].indexOf(team.id) !== -1
     }).concat(EspnTeams.listTeams("nfl").filter(function(team) { return team.id === billsId }))
+      .concat(EspnTeams.listTeams("eng.1").filter(function(team) { return team.id === "eng.1:360" }))
   }
   function currentUrl() { return processRef.command[processRef.command.length - 1] }
   function responseForUrl(url) {
@@ -38,6 +39,13 @@ TestCase {
     if (url.indexOf("/football/nfl/teams/2/schedule") !== -1)
       return JSON.stringify(jsonFile(url.indexOf("seasontype=2") !== -1
         ? "nfl-buf-2026-regular" : "nfl-buf-2026-post-unpublished"))
+    if (url.indexOf("/soccer/eng.1/teams/360/schedule") !== -1)
+      return JSON.stringify(jsonFile(url.indexOf("fixture=true") !== -1 ? "epl-man-2026-fixture" : "epl-results-2026"))
+    if (url.indexOf("/soccer/eng.1/teams/360") !== -1) {
+      var hint = jsonFile("epl-results-2026").events[0]
+      hint.competitions[0].status = {type:{name:"STATUS_SCHEDULED",state:"pre",completed:false}}
+      return JSON.stringify({team:{id:"360",nextEvent:[hint]}})
+    }
     throw new Error("Unexpected fixture request URL: " + url)
   }
   function finishPlan() {
@@ -133,6 +141,24 @@ TestCase {
     verify(rawLengthsAtPublication.every(function(length) { return length === 0 }),
       "Raw provider body survived into a published schedule state")
     compare(fetchOwner.upcomingLockedLeagues.length, 0)
+  }
+
+  function test_soccerHistoricalResultsStayFinalAndReuseTheBoundedWindowCache() {
+    fetchOwner.upcomingEnabled = true
+    verify(request("recent", "eng.1:360", "2026-11-03", "2026-12-07"))
+    compare(finishPlan(), 3)
+    compare(fetchOwner.upcomingState.entries.length, 5)
+    verify(fetchOwner.upcomingState.entries.every(function(entry) { return entry.game.status === "final" }))
+    verify(fetchOwner.upcomingState.partial)
+    var ids = fetchOwner.upcomingState.entries.map(function(entry) { return entry.game.id })
+    verify(request("future", "eng.1:360", "2026-12-08", "2027-01-11"))
+    finishPlan()
+    var starts = processRef.starts
+    verify(request("recent-return", "eng.1:360", "2026-11-03", "2026-12-07"))
+    compare(processRef.starts, starts)
+    compare(fetchOwner.upcomingState.entries.map(function(entry) { return entry.game.id }), ids)
+    compare(fetchOwner.upcomingLockedLeagues, [])
+    verify(fetchOwner.upcomingCacheOrder.length <= 8)
   }
 
   function test_latestQueuedIntentWaitsForOldExitAndRejectsLateBody() {

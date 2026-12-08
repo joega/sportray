@@ -76,13 +76,14 @@ function requestUrl(request) {
   var base = ESPN_BASE + ESPN_PATHS[request.leagueId] + "/teams/" + request.providerTeamId;
   if (request.kind === "espn-hint") return base;
   if (request.kind === "espn-fixture") return base + "/schedule?season=" + request.seasonYear + "&fixture=true";
+  if (request.kind === "espn-results") return base + "/schedule?season=" + request.seasonYear;
   if (request.kind === "espn-season") return base + "/schedule?season=" + request.seasonYear
     + "&seasontype=" + request.seasonType;
   return "";
 }
 
 function responseLimit(request) {
-  return request && (request.kind === "espn-season" || request.kind === "espn-fixture")
+  return request && (request.kind === "espn-season" || request.kind === "espn-fixture" || request.kind === "espn-results")
     ? MAX_JSON_CHARS : DEFAULT_JSON_CHARS;
 }
 
@@ -100,7 +101,7 @@ function validRequest(request) {
         || !dateKey(request.providerStartDate) || !dateKey(request.providerEndDate)) return false;
   } else {
     if (!ESPN_PATHS[request.leagueId]) return false;
-    if (request.kind === "espn-fixture") {
+    if (request.kind === "espn-fixture" || request.kind === "espn-results") {
       if (request.leagueId !== "eng.1" && request.leagueId !== "usa.1") return false;
     } else if (request.kind === "espn-season") {
       if (request.leagueId === "eng.1" || request.leagueId === "usa.1"
@@ -161,12 +162,19 @@ function buildPlan(teamId, startDate, endDate, catalogTeams, mlbStatsIdMap) {
     if (years[0] !== lastYear) years.push(lastYear);
     var soccer = leagueId === "eng.1" || leagueId === "usa.1";
     years.forEach(function(year) {
-      if (soccer) append("espn-fixture", {seasonYear: year});
+      if (soccer) {
+        append("espn-fixture", {seasonYear: year});
+      }
       else [2, 3, 1].forEach(function(type) { append("espn-season", {seasonYear: year, seasonType: type}); });
     });
     // A positive hint recovers e.g. an MLS playoff omitted by fixture=true.
     // It is never used to prove absence or authoritative next-game order.
-    if (soccer) append("espn-hint", {});
+    if (soccer) {
+      append("espn-hint", {});
+      // Completed results follow the positive hint so the existing canonical
+      // merge cannot downgrade a final to an older scheduled nextEvent.
+      years.forEach(function(year) { append("espn-results", {seasonYear: year}); });
+    }
   }
   if (result.requests.length > MAX_REQUESTS || result.requests.some(function(request) { return !validRequest(request); }))
     return invalid;

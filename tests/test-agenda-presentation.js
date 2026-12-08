@@ -53,4 +53,27 @@ test('QML require-free scope produces identical groups and opponent data', () =>
   assert.deepEqual(JSON.parse(JSON.stringify(context.sectionLabels(entries,'2026-11-24'))),['This week','Next week']);
   assert.equal(context.opponent(entries[0],'nhl:6').prefix,'at');
 });
+test('team modes sort date groups and retain each canonical game once', () => {
+  const items=[entry('future','2026-12-08'),entry('old','2026-12-05','final'),entry('recent','2026-12-06','final'),entry('live','2026-12-07','live')];
+  items.forEach((e,i)=>{e.game.isValid=true;e.game.startTime=e.dateKey+'T20:00:00Z';});
+  const before=JSON.stringify(items);
+  assert.deepEqual(agenda.projectTeam(items,'nhl:6','upcoming','2026-12-07','2026-12-07').entries.map(e=>e.game.id),['live','future']);
+  const results=agenda.projectTeam(items.concat(items[1]),'nhl:6','results','2026-11-03','2026-12-07');
+  assert.deepEqual(results.entries.map(e=>e.game.id),['recent','old']);
+  assert.deepEqual(results.labels,['Yesterday','Sat, Dec 5']);
+  assert.equal(JSON.stringify(items),before);
+  assert.deepEqual(agenda.projectTeam(Array(257).fill(items[0]),'nhl:6','upcoming','2026-12-07','2026-12-07').entries,[]);
+});
+test('team projections reject wrong identities, invalid dates, unknown and future results', () => {
+  const final=entry('final','2026-12-07','final');final.game.isValid=true;
+  const unknown={...final,dateKey:'2026-02-30'};
+  const future={...final,dateKey:'2026-12-08',game:{...final.game,id:'future'}};
+  const valid=agenda.projectTeam([final,unknown,future],'nhl:6','results','2026-11-03','2026-12-07');
+  assert.deepEqual(valid.entries.map(e=>e.game.id),['final']);
+  assert.deepEqual(agenda.projectTeam([final],'nhl:99','results','2026-11-03','2026-12-07').entries,[]);
+  assert.equal(agenda.score(final,'nhl:10'),'2–3');
+  final.game.statusDetail='FT-Pens';
+  assert.equal(agenda.score(final,'nhl:6'),'3–2');
+  assert.equal(agenda.dayLabel('2027-01-05','2026-12-07'),'Tue, Jan 5, 2027');
+});
 console.log('PASS '+checks+' agenda presentation checks');

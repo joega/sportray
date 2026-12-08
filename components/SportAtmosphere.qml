@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Shapes
 import qs.Commons
+import qs.Commons as Commons
 import "../model/Iconography.js" as Iconography
 
 // Quiet, provider-neutral sport geometry for the clipped upper panel. Shapes
@@ -15,16 +16,16 @@ Item {
   property bool reducedMotion: false
 
   readonly property string sport: Iconography.sportKind(root.leagueId)
-  readonly property color tint: Util.alpha(Color.accent, 0.19)
-  readonly property color softTint: Util.alpha(Color.accent, 0.11)
-  readonly property color faintTint: Util.alpha(Color.foreground, 0.09)
+  readonly property color tint: Util.alpha(Commons.Color.accent, 0.19)
+  readonly property color softTint: Util.alpha(Commons.Color.accent, 0.11)
+  readonly property color faintTint: Util.alpha(Commons.Color.foreground, 0.09)
 
   clip: true
   opacity: 0.86
 
   Rectangle {
     anchors.fill: parent
-    color: Util.alpha(Color.popups.background, 0.30)
+    color: Util.alpha(Commons.Color.popups.background, 0.30)
   }
 
   // Following uses a neutral overlapping-ring mark rather than borrowing a

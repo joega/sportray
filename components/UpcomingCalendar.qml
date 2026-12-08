@@ -19,6 +19,7 @@ FocusScope {
 
   property var teamOptions: []
   property string teamId: ""
+  property string viewId: "upcoming"
   property bool globalMode: root.teamId === ""
   property bool globalSelectionEmpty: false
   property string selectedDateKey: ""
@@ -63,8 +64,10 @@ FocusScope {
   readonly property var daySummaries: root.globalMode && root.stateMatchesTeam
     && Array.isArray(root.scheduleState.daySummaries) ? root.scheduleState.daySummaries.slice(0, 8) : []
   readonly property var selectedDayEntries: root.entriesOn(root.selectedDateKey || root.todayDateKey)
-  readonly property var agendaEntries: root.globalMode ? root.selectedDayEntries : root.laterEntries
-  readonly property var agendaSectionLabels: root.globalMode ? [] : AgendaPresentation.sectionLabels(root.agendaEntries, root.todayDateKey)
+  readonly property var teamProjection: AgendaPresentation.projectTeam(root.entries, root.teamId,
+    root.viewId, root.anchorDateKey, root.todayDateKey)
+  readonly property var agendaEntries: root.globalMode ? root.selectedDayEntries : root.teamProjection.entries
+  readonly property var agendaSectionLabels: root.globalMode ? [] : root.teamProjection.labels
   readonly property string windowStartKey: root.stateMatchesTeam && DateModel.isDateKey(root.scheduleState.coverageStart || "")
     ? root.scheduleState.coverageStart : root.anchorDateKey
   readonly property real cellHeight: Math.max(Commons.Style.space(32), Commons.Style.font.body + Commons.Style.space(15))
@@ -89,7 +92,7 @@ FocusScope {
   }
   readonly property var notice: NoticePresentation.noticeFor({
     kind: "schedule", contextKey: root.globalMode ? "global:" + root.selectedDateKey
-      : "team:" + root.teamId + ":" + root.windowStartKey,
+      : "team:" + root.teamId + ":" + root.viewId + ":" + root.windowStartKey,
     loading: root.loading || !root.stateMatchesTeam,
     hasData: root.stateMatchesTeam && root.scheduleState.hasData === true && !root.entriesOverflow,
     stale: root.stateMatchesTeam && root.scheduleState.stale === true,
@@ -98,14 +101,16 @@ FocusScope {
     emptySelection: root.globalMode && root.globalSelectionEmpty,
     unloaded: root.globalMode && !root.globalDayLoaded && !root.loading,
     empty: !root.globalMode && root.stateMatchesTeam && root.scheduleState.hasData === true
-      && !root.upcomingEntries.length,
-    summary: !root.globalMode && !root.upcomingEntries.length ? "No upcoming games listed" : "",
+      && !root.agendaEntries.length,
+    summary: !root.globalMode && !root.agendaEntries.length
+      ? root.viewId === "results" ? "No recent results listed" : "No upcoming games listed" : "",
     errorSummary: root.entriesOverflow ? "Schedule unavailable. Retry to load it again."
       : root.stateMatchesTeam ? root.scheduleState.errorSummary || "" : "",
     lastSuccessAt: root.stateMatchesTeam ? root.scheduleState.lastSuccessAt || "" : ""
   }, root.currentTime)
 
   signal teamSelected(string teamId)
+  signal viewSelected(string viewId)
   signal monthRequested(string monthKey)
   signal daySelected(string dateKey)
   signal windowRequested(string startDateKey)
@@ -116,7 +121,7 @@ FocusScope {
   PresentationTokens { id: visual }
 
   implicitWidth: Commons.Style.space(368)
-  implicitHeight: contentColumn.implicitHeight
+  implicitHeight: contentColumn.implicitHeight + teamChrome.implicitHeight + Commons.Style.spacing.md
   clip: true
 
   function sortedEntries() {
@@ -210,7 +215,8 @@ FocusScope {
 
   function changeWindow(delta) {
     var next = DateModel.addDays(root.windowStartKey, delta * 35)
-    if (next) root.windowRequested(next)
+    if (next && !(root.viewId === "results" && next > DateModel.addDays(root.todayDateKey, -34)))
+      root.windowRequested(next)
   }
 
   function selectDay(dateKey) {
@@ -264,9 +270,9 @@ FocusScope {
   }
 
   function currentFocusContext() {
-    var focusKind = jumpButton.activeFocus ? "next" : root.inputActive ? "selector"
+    var focusKind = upcomingViewButton.activeFocus || resultsViewButton.activeFocus ? "view" : root.inputActive ? "selector"
       : calendarKeys.activeFocus ? "dates" : ""
-    var gameId = ""
+    var gameId = root.lastAgendaGameId
     for (var i = 0; i < root.agendaEntries.length; i++) {
       var row = agendaRepeater.itemAt(i)
       if (row && row.activeFocus) { focusKind = "agenda"; gameId = row.modelData.game.id; break }
@@ -277,7 +283,7 @@ FocusScope {
 
   function captureContext() {
     var focus = root.currentFocusContext() || {focusKind: root.lastFocusKind, gameId: root.lastAgendaGameId}
-    return {teamId: root.teamId, selectedDateKey: root.selectedDateKey,
+    return {teamId: root.teamId, viewId: root.viewId, selectedDateKey: root.selectedDateKey,
       scrollY: viewport.contentY, focusedDateKey: root.focusedDateKey,
       focusKind: focus.focusKind, gameId: focus.gameId, noticeExpanded: scheduleNotice.expanded,
       noticeAction: scheduleNotice.activeAction}
@@ -292,7 +298,8 @@ FocusScope {
   function restorePendingContext() {
     var context = root.pendingContext
     if (!context || !root.visible || !root.stateMatchesTeam || root.loading) return
-    if (context.teamId !== root.teamId || context.selectedDateKey !== root.selectedDateKey) {
+    if (context.teamId !== root.teamId || context.selectedDateKey !== root.selectedDateKey
+        || (!root.globalMode && AgendaPresentation.normalizeView(context.viewId) !== root.viewId)) {
       root.pendingContext = null
       return
     }
@@ -301,13 +308,18 @@ FocusScope {
     if (!root.globalMode && root.scheduleState.coverageStart !== root.selectedDateKey
         && root.scheduleState.failed !== true) return
     root.focusedDateKey = DateModel.isDateKey(context.focusedDateKey) ? context.focusedDateKey : root.selectedDateKey
+    root.lastAgendaGameId = context.gameId || ""
     scheduleNotice.expanded = context.noticeExpanded === true
     scheduleNotice.activeAction = context.noticeAction || ""
     root.defer(function() {
       if (root.pendingContext !== context || !root.stateMatchesTeam || root.loading) return
-      var target = root.globalMode ? calendarKeys : root.nextEntry ? jumpButton : teamPicker
-      if (context.focusKind === "next" && root.nextEntry) target = jumpButton
-      else if (context.focusKind === "selector") target = teamPicker
+      // Parent hiding temporarily removes positioner children. Rebuild their
+      // geometry before clamping a saved viewport to the content extent.
+      scheduleViewTabs.forceLayout()
+      teamRangeControls.forceLayout()
+      contentColumn.forceLayout()
+      var target = root.globalMode ? calendarKeys : root.viewId === "results" ? resultsViewButton : upcomingViewButton
+      if (context.focusKind === "selector") target = teamPicker
       else if (context.focusKind === "notice" && root.notice.visible) target = scheduleNotice
       else if (context.focusKind === "agenda") {
         for (var i = 0; i < root.agendaEntries.length; i++) {
@@ -327,9 +339,21 @@ FocusScope {
     if (!DateModel.isDateKey(root.focusedDateKey) || root.dateKeys.indexOf(root.focusedDateKey) === -1)
       root.focusedDateKey = root.dateKeys.indexOf(root.selectedDateKey) !== -1 ? root.selectedDateKey
         : root.dateKeys.indexOf(root.todayDateKey) !== -1 ? root.todayDateKey : root.displayedMonthKey
-    calendarKeys.forceActiveFocus()
-    if (root.globalMode) root.ensureVisible(dateGrid)
-    else viewport.contentY = 0
+    if (root.globalMode) { calendarKeys.forceActiveFocus(); root.ensureVisible(dateGrid) }
+    else {
+      if (root.viewId === "results") resultsViewButton.forceActiveFocus()
+      else upcomingViewButton.forceActiveFocus()
+      viewport.contentY = 0
+    }
+  }
+
+  function focusAgenda() {
+    var target = null
+    for (var i = 0; i < root.agendaEntries.length; i++) {
+      if (!target || root.agendaEntries[i].game.id === root.lastAgendaGameId) target = agendaRepeater.itemAt(i)
+      if (root.agendaEntries[i].game.id === root.lastAgendaGameId) break
+    }
+    if (target) { target.forceActiveFocus(); root.ensureVisible(target) }
   }
 
   function changeMonth(delta) {
@@ -353,6 +377,12 @@ FocusScope {
 
   function ensureVisible(item) {
     if (!item) return
+    var inside = false
+    for (var parent = item; parent; parent = parent.parent) {
+      if (parent === viewport.contentItem) { inside = true; break }
+      if (parent === root) break
+    }
+    if (!inside) return
     var top = item.mapToItem(viewport, 0, 0).y
     var bottom = top + item.height
     if (top < 0) viewport.contentY = Math.max(0, viewport.contentY + top)
@@ -369,6 +399,11 @@ FocusScope {
 
   onSelectedDateKeyChanged: root.focusedDateKey = root.selectedDateKey
   onMonthKeyChanged: root.defer(root.focusCalendar)
+  onViewIdChanged: {
+    root.lastFocusKind = "view"
+    root.lastAgendaGameId = ""
+    root.pendingContext = null
+  }
   onTeamIdChanged: {
     root.lastFocusKind = "dates"
     root.lastAgendaGameId = ""
@@ -424,13 +459,29 @@ FocusScope {
     }
   }
 
-  Item { id: calendarKeys; focus: true; activeFocusOnTab: true }
+  Item {
+    id: calendarKeys
+    focus: true
+    activeFocusOnTab: true
+  }
 
   TapHandler { onPressedChanged: if (pressed) root.pendingContext = null }
 
+  Item {
+    id: teamChrome
+    width: parent.width
+    implicitHeight: teamScope.height + (root.globalMode ? 0
+      : scheduleViewTabs.height + teamRangeControls.height + Commons.Style.spacing.md * 2)
+    height: implicitHeight
+  }
+
   Flickable {
     id: viewport
-    anchors.fill: parent
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.bottom: parent.bottom
+    anchors.top: teamChrome.bottom
+    anchors.topMargin: Commons.Style.spacing.md
     contentWidth: width
     contentHeight: contentColumn.implicitHeight
     clip: true
@@ -446,6 +497,8 @@ FocusScope {
 
       FocusScope {
         id: teamScope
+        parent: teamChrome
+        y: 0
         width: parent.width
         height: teamPicker.implicitHeight
         Dropdown {
@@ -464,78 +517,54 @@ FocusScope {
         }
       }
 
-      BorderSurface {
-        id: nextCard
+      Row {
+        id: scheduleViewTabs
+        parent: teamChrome
+        y: teamScope.height + Commons.Style.spacing.md
         width: parent.width
-        height: root.nextEntry ? nextContent.implicitHeight + Commons.Style.spacing.md : 0
-        visible: !root.globalMode && root.nextEntry !== null
-        color: visual.feature
-        borderSpec: Commons.Border.none()
-        radius: visual.featureRadius
-        Column {
-          id: nextContent
-          width: parent.width
-          spacing: Commons.Style.spacing.sm
-          MatchupScoreboard {
-            id: nextScoreboard
-            objectName: "calendarNextMatchup"
-            width: parent.width
-            game: root.nextEntry ? root.nextEntry.game : ({})
-            imageStore: root.imageStore
-            currentTime: root.currentTime
-            stale: root.loading || root.scheduleState.stale === true
-            teamLinksEnabled: false
-            kickerText: root.nextEntry && !root.loading && root.scheduleState.stale !== true
-                && root.nextEntry.game.status === "live" ? "Live now"
-              : root.nextEntry && !root.loading && root.scheduleState.stale !== true
-                && root.nextEntry.game.status === "intermission" ? "Intermission"
-              : root.completeFromAnchor ? "Next up" : "Next listed game"
-            dateText: root.nextEntry ? DateModel.shortDateLabel(root.nextEntry.dateKey) : ""
-            timeKnown: root.nextEntry ? root.nextEntry.timeKnown !== false : false
-            timeText: root.nextEntry && root.nextEntry.timeKnown === false ? "Time TBD" : ""
-            showStatus: root.nextEntry && root.nextEntry.game.status !== "scheduled"
-          }
-          Rectangle {
-            x: Commons.Style.spacing.lg
-            width: parent.width - x * 2
-            height: 1
-            color: visual.line
-          }
-          Item {
-            width: parent.width
-            height: Math.max(relativeNext.implicitHeight, jumpButton.implicitHeight)
-            Text {
-              id: relativeNext
-              anchors.left: parent.left
-              anchors.leftMargin: Commons.Style.spacing.lg
-              anchors.right: jumpButton.left
-              anchors.rightMargin: Commons.Style.spacing.sm
-              anchors.verticalCenter: parent.verticalCenter
-              text: root.nextEntry ? root.relativeLabel(root.nextEntry.dateKey) : ""
-              textFormat: Text.PlainText
-              color: visual.muted
-              font.family: Typography.family
-              font.pixelSize: Commons.Style.font.bodySmall
-              wrapMode: Text.WordWrap
-            }
-            SemanticActionButton {
-              id: jumpButton
-              anchors.right: parent.right
-              anchors.rightMargin: Commons.Style.spacing.md
-              text: "View day"
-              tooltipText: "Jump to the next listed game"
-              textFontSize: Commons.Style.font.bodySmall
-              foreground: visual.accent
-              focusable: true
-              onClicked: if (root.nextEntry) root.dateSelected(root.nextEntry.dateKey)
-            }
-          }
+        visible: !root.globalMode
+        height: visible ? Commons.Style.space(36) : 0
+        spacing: Commons.Style.space(4)
+        Accessible.role: Accessible.PageTabList
+        Accessible.name: "Team schedule view"
+        SemanticActionButton {
+          id: upcomingViewButton
+          width: (parent.width - parent.spacing) / 2
+          height: parent.height
+          text: "Upcoming"
+          textFontSize: Commons.Style.font.bodySmall
+          textBold: root.viewId === "upcoming"
+          selected: root.viewId === "upcoming"
+          focusable: true
+          Accessible.name: "Upcoming games"
+          Accessible.role: Accessible.PageTab
+          Accessible.selected: root.viewId === "upcoming"
+          onClicked: root.viewSelected("upcoming")
+          Keys.onRightPressed: root.viewSelected("results")
+          Keys.onDownPressed: root.focusAgenda()
+        }
+        SemanticActionButton {
+          id: resultsViewButton
+          width: (parent.width - parent.spacing) / 2
+          height: parent.height
+          text: "Recent results"
+          textFontSize: Commons.Style.font.bodySmall
+          textBold: root.viewId === "results"
+          selected: root.viewId === "results"
+          focusable: true
+          Accessible.name: "Recent results"
+          Accessible.role: Accessible.PageTab
+          Accessible.selected: root.viewId === "results"
+          onClicked: root.viewSelected("results")
+          Keys.onLeftPressed: root.viewSelected("upcoming")
+          Keys.onDownPressed: root.focusAgenda()
         }
       }
 
-
       Row {
         id: teamRangeControls
+        parent: teamChrome
+        y: teamScope.height + scheduleViewTabs.height + Commons.Style.spacing.md * 2
         width: parent.width
         visible: !root.globalMode
         spacing: Commons.Style.spacing.sm
@@ -565,6 +594,7 @@ FocusScope {
           iconName: "chevronRight"
           size: Commons.Style.space(28)
           tooltipText: "Next 35 days"
+          enabled: root.viewId !== "results" || root.windowStartKey < DateModel.addDays(root.todayDateKey, -34)
           focusable: true
           onClicked: root.changeWindow(1)
         }
@@ -738,7 +768,7 @@ FocusScope {
 
       Column {
         width: parent.width
-        visible: root.globalMode || root.agendaEntries.length > 0
+        visible: root.globalMode || !root.loading
         spacing: Commons.Style.spacing.sm
         Text {
           width: parent.width
@@ -759,6 +789,18 @@ FocusScope {
           font.pixelSize: Commons.Style.font.bodySmall
           wrapMode: Text.WordWrap
         }
+        Text {
+          width: parent.width
+          visible: !root.globalMode && !root.loading && !root.requestFailed && root.stateMatchesTeam
+            && root.scheduleState.hasData === true && root.agendaEntries.length === 0
+          text: root.viewId === "results" ? "No completed games are listed in this range."
+            : "No upcoming games are listed in this range."
+          textFormat: Text.PlainText
+          color: visual.muted
+          font.family: Typography.family
+          font.pixelSize: Commons.Style.font.bodySmall
+          wrapMode: Text.Wrap
+        }
         SemanticActionButton {
           visible: root.globalMode
           text: "View day"
@@ -774,10 +816,12 @@ FocusScope {
             required property int index
             width: parent.width
             teamId: root.teamId
+            dashboardCard: !root.globalMode
+            currentTime: root.currentTime
             sectionLabel: root.globalMode ? "" : root.agendaSectionLabels[index] || ""
             timeText: root.agendaTime(modelData)
             leagueLabel: root.agendaLeague(modelData)
-            stale: root.scheduleState.stale === true
+            stale: root.loading || root.scheduleState.stale === true
             imageStore: root.imageStore
             onActivated: function(dateKey) { root.dateSelected(dateKey) }
           }

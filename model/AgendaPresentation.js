@@ -49,15 +49,61 @@ function opponent(entry, teamId) {
   return null;
 }
 
-function score(entry) {
+function score(entry, teamId) {
   var game = entry && entry.game;
   if (!game || ["live", "intermission", "final"].indexOf(game.status) < 0
       || typeof game.awayScore !== "number" || !isFinite(game.awayScore)
       || typeof game.homeScore !== "number" || !isFinite(game.homeScore)) return "";
-  return game.awayScore + "–" + game.homeScore;
+  return teamId && game.homeTeam && game.homeTeam.id === teamId
+    ? game.homeScore + "–" + game.awayScore : game.awayScore + "–" + game.homeScore;
+}
+
+function normalizeView(value) { return value === "results" ? "results" : "upcoming"; }
+
+function dayLabel(key, todayKey) {
+  var parts = dateParts(key), today = dateParts(todayKey);
+  if (!parts) return "Date unavailable";
+  if (today && parts.ordinal === today.ordinal) return "Today";
+  if (today && parts.ordinal === today.ordinal - 1) return "Yesterday";
+  if (today && parts.ordinal === today.ordinal + 1) return "Tomorrow";
+  return parts.weekday + ", " + parts.monthLabel + " " + parts.day
+    + (today && parts.year !== today.year ? ", " + parts.year : "");
+}
+
+// Projection over one admitted, bounded team window. This does not fetch,
+// infer results from scores, or claim complete provider coverage.
+function projectTeam(entries, teamId, viewId, startKey, todayKey) {
+  if (!Array.isArray(entries) || entries.length > 256 || !teamId) return {entries: [], labels: []};
+  var mode = normalizeView(viewId), first = dateParts(startKey), today = dateParts(todayKey);
+  var seen = Object.create(null);
+  var values = entries.filter(function(entry) {
+    var game = entry && entry.game, date = entry && dateParts(entry.dateKey);
+    if (!game || game.isValid !== true || !game.id || !date || seen[game.id]
+        || !opponent(entry, teamId) || (first && (date.ordinal < first.ordinal || date.ordinal > first.ordinal + 34))) return false;
+    if (mode === "results" ? game.status !== "final" || (today && date.ordinal > today.ordinal)
+        : ["scheduled", "live", "intermission", "postponed"].indexOf(game.status) < 0) return false;
+    seen[game.id] = true;
+    return true;
+  }).slice().sort(function(left, right) {
+    if (left.dateKey !== right.dateKey)
+      return (left.dateKey < right.dateKey ? -1 : 1) * (mode === "results" ? -1 : 1);
+    var a = left.timeKnown === false ? NaN : Date.parse(left.game.startTime);
+    var b = right.timeKnown === false ? NaN : Date.parse(right.game.startTime);
+    if (isFinite(a) !== isFinite(b)) return isFinite(a) ? -1 : 1;
+    if (isFinite(a) && a !== b) return (a < b ? -1 : 1) * (mode === "results" ? -1 : 1);
+    return left.game.id < right.game.id ? -1 : left.game.id > right.game.id ? 1 : 0;
+  });
+  var previous = "";
+  var labels = values.map(function(entry) {
+    var result = entry.dateKey !== previous ? dayLabel(entry.dateKey, todayKey) : "";
+    previous = entry.dateKey;
+    return result;
+  });
+  return {entries: values, labels: labels};
 }
 
 if (typeof module !== "undefined" && module.exports) module.exports = {
   dateParts: dateParts, weekStart: weekStart, weekLabel: weekLabel,
-  sectionLabels: sectionLabels, teamLabel: teamLabel, opponent: opponent, score: score
+  sectionLabels: sectionLabels, teamLabel: teamLabel, opponent: opponent, score: score,
+  normalizeView: normalizeView, dayLabel: dayLabel, projectTeam: projectTeam
 };

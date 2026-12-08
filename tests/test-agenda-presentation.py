@@ -15,7 +15,7 @@ SPEC = importlib.util.spec_from_file_location("sportray_agenda_staging", ROOT / 
 staging = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(staging)
 EXACT = ("components/UpcomingCalendar.qml", "components/AgendaGameRow.qml", "components/NextGameCard.qml",
-         "components/MatchupScoreboard.qml", "components/PresentationTokens.qml", "model/AgendaPresentation.js")
+         "components/MatchupScoreboard.qml", "components/PresentationTokens.qml", "components/GameRow.qml", "model/AgendaPresentation.js")
 
 def fixture():
     sample = json.loads((ROOT / "tools/readme/sample-state.json").read_text())
@@ -33,7 +33,14 @@ def fixture():
         item.update(id=item["league"]+":global-agenda-"+str(index), startTime="2026-11-24T23:30:00Z")
         if index == 3: item.update(status="scheduled", awayScore=None, homeScore=None)
         global_entries.append({"game":item,"dateKey":"2026-11-24","timeKnown":index!=3})
-    return {"team": entries, "global": global_entries}
+    results = []
+    for index, day in enumerate(["2026-11-20", "2026-11-23", "2026-11-24"]):
+        item = json.loads(json.dumps(game))
+        item.update(id="nhl:result-"+str(index), providerGameId="result-"+str(index), status="final",
+                    startTime=day+"T23:30:00Z", awayScore=3, homeScore=2,
+                    statusDetail="FT-Pens" if index == 2 else "Final")
+        results.append({"game":item,"dateKey":day,"timeKnown":True})
+    return {"team": entries, "global": global_entries, "results":results}
 
 class AgendaPresentationTests(unittest.TestCase):
     def test_native_layouts_preserve_grouped_agenda_actions_and_context(self):

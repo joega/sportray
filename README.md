@@ -56,10 +56,10 @@ omarchy plugin add https://github.com/joega/sportray.git --enable
 
 Sportray uses the system Python runtime included by Omarchy. It does not install
 packages, request privileged access, create a service, or overwrite user
-configuration. This candidate is tested with **Omarchy 4.5.0**, **Quickshell
+configuration. This candidate is tested with **Omarchy 4.6.0**, **Quickshell
 0.3.2.r7**, and **Qt 6.12**.
 
-Click the bar widget to open today's scores. On Omarchy 4.5, the panel follows
+Click the bar widget to open today's scores. On Omarchy 4.6, the panel follows
 the widget's bar section and supports horizontal and vertical bars.
 
 ## Follow your teams
@@ -116,24 +116,29 @@ follow. Unloaded days remain unknown; markers identify previously loaded games.
 
 Choose a favorite team in the same selector, or select a team name in scores,
 game details, or standings, for its **team schedule**. Opening a team's schedule
-does not add it to favorites. This view
-puts the dated **Next up** matchup first, followed by a list of later games.
-There is no month picker in the team view. **View day** opens the team's league
-on that date; range arrows let you browse the next or previous 35 days. Aligned
-dates, opponents, logos, and start times make the agenda easy to scan; **This
-week**, **Next week**, and dated week headings organize longer team schedules.
+does not add it to favorites. **Upcoming** shows listed live and scheduled games
+in date groups. **Recent results** shows completed games newest first, starting
+with the 35 days ending today. Both use the same compact matchup cards as scores,
+with the selected team's score first. Provider-supplied final details, including
+penalty finishes, stay visible; Sportray does not infer a win or draw from a tied
+score alone.
+
+The selector, view switch, and date range stay visible while games scroll. Switch
+views to restore each view's range and scroll position. **View day** opens the
+team's league on that game's local date; Back returns to the same view, game,
+and viewport. Range arrows browse 35 days at a time; Recent results stops at the
+current range ending today. There is no month grid in the team view.
 
 The global calendar loads only the selected day, with at most one request per
 followed league. Team schedules load a 35-day window. Both reuse recent results
 during the shell session. Providers may publish only part of a season, especially
-playoffs and college schedules. In that case it says **Next listed game** and
-labels the incomplete schedule. An unmarked date does not prove there are no games;
+playoffs and college schedules. Coverage notices label incomplete schedules. An unmarked date does not prove there are no games;
 unannounced start times show **Time TBD**. Failed updates identify retained data.
 **Details** expands coverage or update information inline; **Retry** is available
 when an update can be attempted. Back restores the previous view, date, filter,
 scroll position, and selected action.
 
-<p><a href="screenshots/sportray-calendar-global.png"><img src="screenshots/sportray-calendar-global.png" alt="Global month calendar with a selected-day agenda across followed leagues" width="320"></a> <a href="screenshots/sportray-calendar.png"><img src="screenshots/sportray-calendar.png" alt="Team schedule with a featured next matchup and a dated list of later games" width="320"></a></p>
+<p><a href="screenshots/sportray-calendar-global.png"><img src="screenshots/sportray-calendar-global.png" alt="Global month calendar with a selected-day agenda across followed leagues" width="320"></a> <a href="screenshots/sportray-calendar.png"><img src="screenshots/sportray-calendar.png" alt="Upcoming team games grouped by date in compact matchup cards" width="320"></a> <a href="screenshots/sportray-results.png"><img src="screenshots/sportray-results.png" alt="Recent team results grouped by date with team-first scores" width="320"></a></p>
 
 | League | Scores | Standings |
 | --- | :---: | :---: |
@@ -238,7 +243,8 @@ closes the help sheet and returns focus to the control you were using.
 
 Inside the global calendar, arrows move between dates, Page Up / Page Down change
 months, and Enter previews the focused day. In a team schedule, Page Up / Page Down
-change the 35-day range. Tab reaches the selector and matchup actions; Escape
+change the 35-day range. Left/Right switches views when a schedule tab is focused;
+Down moves into its games. Tab reaches the selector, view switch, and matchup actions; Escape
 returns to the previous view.
 
 ## Data sources and privacy
@@ -248,7 +254,10 @@ NHL uses its public scoreboard API; MLB uses ESPN with a StatsAPI fallback. Othe
 supported league scoreboards and team lists use ESPN. Standings use ESPN or NHL.
 The global calendar uses daily league scoreboards and MLB StatsAPI. Team schedules
 use NHL club schedules, ESPN team schedules, and MLB StatsAPI team/date queries.
-Both avoid unsupported ESPN date-range scoreboard requests.
+Both avoid unsupported ESPN date-range scoreboard requests. Soccer team schedules
+combine ESPN fixture and completed-result requests for each relevant season, plus
+a partial next-event hint. Each selected-team plan stays within eight sequential
+requests and uses the existing response and session-cache limits.
 
 Optional team logos are fetched from reviewed ESPN/NHL asset hosts, validated
 for format, byte size, and dimensions, and kept only for the shell session.
@@ -309,6 +318,7 @@ The calendar image comes from the native interaction fixture:
 SPORTRAY_TEST_ARTIFACT_DIR=/tmp/sportray-ui python3 tests/test-ui-presentation.py
 cp /tmp/sportray-ui/ui-light/upcoming.png screenshots/sportray-calendar.png
 cp /tmp/sportray-ui/ui-light/calendar-global.png screenshots/sportray-calendar-global.png
+cp /tmp/sportray-ui/ui-light/team-results.png screenshots/sportray-results.png
 ```
 
 </details>

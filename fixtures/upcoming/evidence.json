@@ -130,6 +130,26 @@
       "sourceChars": 324069,
       "sourceEventCount": 31,
       "fixtureEventCount": 31
+    },
+    {
+      "fixture": "epl-results-2026.json",
+      "url": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/teams/360/schedule?season=2026",
+      "fetchedAt": "2026-12-08T03:51:25.941701+00:00",
+      "status": 200,
+      "sourceBytes": 133296,
+      "sourceChars": 133296,
+      "sourceEventCount": 14,
+      "fixtureEventCount": 14
+    },
+    {
+      "fixture": "mls-results-2026.json",
+      "url": "https://site.api.espn.com/apis/site/v2/sports/soccer/usa.1/teams/9723/schedule?season=2026",
+      "fetchedAt": "2026-12-08T03:51:25.946727+00:00",
+      "status": 200,
+      "sourceBytes": 523629,
+      "sourceChars": 523625,
+      "sourceEventCount": 36,
+      "fixtureEventCount": 36
     }
   ]
 }

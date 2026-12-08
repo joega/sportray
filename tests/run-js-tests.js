@@ -1590,7 +1590,7 @@ test("U2.4 keeps semantic icons local and maps every active league", () => {
   assert.equal(action.includes("property bool textBold: false"), true);
   assert.equal(action.includes("font.bold: root.textBold"), true);
   assert.equal(atmosphere.includes("clip: true"), true);
-  assert.equal(atmosphere.includes("Util.alpha(Color.accent"), true);
+  assert.equal(atmosphere.includes("Util.alpha(Commons.Color.accent"), true);
   ["hockeyRink", "baseballDiamond", "footballField", "basketballKey", "soccerField"].forEach((shape) => {
     assert.equal(atmosphere.includes("id: " + shape), true, shape);
   });

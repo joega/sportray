@@ -24,6 +24,7 @@ import "model/WatchPolicy.js" as WatchPolicy
 import "model/ScoreboardModel.js" as ScoreboardModel
 import "model/Iconography.js" as Iconography
 import "model/DateModel.js" as DateModel
+import "model/AgendaPresentation.js" as AgendaPresentation
 import "model/PanelLayout.js" as PanelLayout
 import "model/PointerInteractionPolicy.js" as PointerInteractionPolicy
 import "model/KeyboardRoutingPolicy.js" as KeyboardRoutingPolicy
@@ -67,6 +68,8 @@ Panel {
   property bool scheduleOpen: false
   property int scheduleGeneration: 0
   property string upcomingTeamId: ""
+  property string upcomingViewId: "upcoming"
+  property var upcomingViewContexts: ({})
   property string upcomingMonthKey: ""
   property string upcomingWindowStart: ""
   property string upcomingBrowseDate: ""
@@ -93,6 +96,7 @@ Panel {
   property var activeGameActionsRow: null
   property var pendingResultFocus: null
   property string resultViewportKey: ""
+  property var resultViewportAnchor: null
   property var upcomingReturnContext: null
   readonly property bool gameActionsOpen: !!root.activeGameActionsRow && root.activeGameActionsRow.popupOpen
   readonly property string returnLabel: NavigationContext.label(root.navigationStack.length
@@ -348,12 +352,39 @@ Panel {
       root.upcomingLocalError = "Schedule unavailable. Try again."
   }
 
+  function setTeamScheduleView(value) {
+    var next = AgendaPresentation.normalizeView(value)
+    if (!root.scheduleOpen || !root.upcomingTeamId || next === root.upcomingViewId) return
+    var contexts = Object.assign({}, root.upcomingViewContexts)
+    contexts[root.upcomingViewId] = {teamId: root.upcomingTeamId,
+      windowStart: root.upcomingWindowStart, context: upcomingCalendar.captureContext()}
+    root.upcomingViewContexts = contexts
+    var saved = contexts[next]
+    root.upcomingViewId = next
+    root.upcomingWindowStart = saved && saved.teamId === root.upcomingTeamId
+      && DateModel.isDateKey(saved.windowStart) ? saved.windowStart
+      : next === "results" ? DateModel.addDays(root.todayDateKey, -34) : root.todayDateKey
+    upcomingCalendar.pendingContext = null
+    root.requestUpcoming(false)
+    var generation = ++root.scheduleGeneration
+    var teamId = root.upcomingTeamId
+    root.deferPanelCallback(function() {
+      if (!root.scheduleOpen || root.scheduleGeneration !== generation
+          || root.upcomingTeamId !== teamId || root.upcomingViewId !== next) return
+      if (saved && saved.teamId === root.upcomingTeamId) upcomingCalendar.restoreContext(saved.context)
+      else upcomingCalendar.focusCalendar()
+      root.recalculatePanelHeight()
+    })
+  }
+
   function openUpcomingCalendar() {
     if (root.settingsOpen || root.detailOpen) return
     if (root.scheduleOpen) { root.closeSchedule(); return }
     root.closeGameActions()
     root.pushNavigation(root.captureNavigationContext())
     root.upcomingTeamId = ""
+    root.upcomingViewId = "upcoming"
+    root.upcomingViewContexts = ({})
     root.upcomingBrowseDate = root.selectedDateKey
     root.upcomingMonthKey = CalendarModel.monthKey(root.selectedDateKey)
     root.upcomingWindowStart = root.todayDateKey
@@ -445,7 +476,8 @@ Panel {
       detailGame: root.detailState.game, detailDateKey: root.detailDateKey,
       detailLastSuccessAt: root.detailState.lastSuccessAt || root.detailLastSuccessAt,
       detailContext: gameDetailView.captureContext(),
-      upcomingTeamId: root.upcomingTeamId, upcomingMonthKey: root.upcomingMonthKey,
+      upcomingTeamId: root.upcomingTeamId, upcomingViewId: root.upcomingViewId,
+      upcomingViewContexts: root.upcomingViewContexts, upcomingMonthKey: root.upcomingMonthKey,
       upcomingWindowStart: root.upcomingWindowStart, upcomingBrowseDate: root.upcomingBrowseDate,
       upcomingContext: upcomingCalendar.captureContext()}
   }
@@ -527,6 +559,8 @@ Panel {
       var validTeam = frame.upcomingTeamId
         ? TeamSchedulePolicy.resolve(frame.upcomingTeamId, root.pickerTeams, root.enabledLeagues) : null
       root.upcomingTeamId = validTeam ? validTeam.id : ""
+      root.upcomingViewId = validTeam ? AgendaPresentation.normalizeView(frame.upcomingViewId) : "upcoming"
+      root.upcomingViewContexts = frame.upcomingViewContexts || ({})
       root.upcomingMonthKey = frame.upcomingMonthKey || CalendarModel.monthKey(root.todayDateKey)
       root.upcomingWindowStart = frame.upcomingWindowStart || root.todayDateKey
       root.upcomingBrowseDate = frame.upcomingBrowseDate || root.todayDateKey
@@ -572,6 +606,8 @@ Panel {
     if (!root.scheduleOpen) root.pushNavigation(root.captureNavigationContext(focusId))
     root.closeGameActions()
     root.upcomingTeamId = team.id
+    root.upcomingViewId = "upcoming"
+    root.upcomingViewContexts = ({})
     root.upcomingWindowStart = root.todayDateKey
     root.upcomingBrowseDate = root.selectedDateKey
     root.upcomingMonthKey = CalendarModel.monthKey(root.todayDateKey)
@@ -1040,6 +1076,7 @@ Panel {
   }
 
   function setSelectedRow(index) {
+    root.resultViewportAnchor = null
     if (!root.selectableRow(index)) return
     root.tabStripFocused = false
     if (root.selectedRowIndex !== index) root.resultActionFocus = ""
@@ -1105,8 +1142,22 @@ Panel {
     if (next >= 0) root.setSelectedRow(next)
   }
 
+  function restoreResultAnchor(list) {
+    var anchor = root.resultViewportAnchor
+    if (!anchor || !scoreContent.visible || anchor.key !== root.resultContextKey(root.activeDestination)
+        || anchor.rowId !== root.selectedRowId) return
+    list.forceLayout()
+    var item = list.itemAtIndex(root.selectedRowIndex)
+    if (!item) return
+    var correction = item.mapToItem(list, 0, 0).y - anchor.viewportY
+    list.contentY = list.originY + Math.max(0, Math.min(list.contentY - list.originY + correction,
+      Math.max(0, list.contentHeight - list.height)))
+  }
+
   function restoreResultPosition(forceSavedPosition, frame) {
     var key = root.resultContextKey(root.activeDestination)
+    if (frame && typeof frame.rowViewportY === "number" && isFinite(frame.rowViewportY))
+      root.resultViewportAnchor = {key: key, rowId: frame.selectedRowId, viewportY: frame.rowViewportY}
     var savedId = root.selectedRowIds && root.selectedRowIds[key] ? root.selectedRowIds[key] : ""
     var index = root.rowIndexForId(savedId)
     root.selectedRowId = index >= 0 ? savedId : ""
@@ -1988,6 +2039,7 @@ Panel {
             anchors.fill: parent
             teamOptions: root.upcomingTeamOptions
             teamId: root.upcomingTeamId
+            viewId: root.upcomingViewId
             globalSelectionEmpty: root.followedLeagueIds.filter(function(id) {
               return root.enabledLeagues.indexOf(id) !== -1
             }).length === 0
@@ -2001,9 +2053,12 @@ Panel {
             onTeamSelected: function(teamId) {
               upcomingCalendar.pendingContext = null
               root.upcomingTeamId = teamId
+              root.upcomingViewId = "upcoming"
+              root.upcomingViewContexts = ({})
               if (teamId) root.upcomingWindowStart = root.todayDateKey
               root.requestUpcoming(false)
             }
+            onViewSelected: function(viewId) { root.setTeamScheduleView(viewId) }
             onMonthRequested: function(monthKey) {
               upcomingCalendar.pendingContext = null
               root.upcomingMonthKey = monthKey
@@ -2239,9 +2294,17 @@ Panel {
                 interactive: contentHeight > height
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
+                // Return layout can continue changing during the host's size
+                // transition and virtual delegate measurement. Keep the saved
+                // canonical row anchored until the user starts navigating.
+                onHeightChanged: root.deferResultListCallback(root.restoreResultAnchor)
+                onContentHeightChanged: root.deferResultListCallback(root.restoreResultAnchor)
+                onMovementStarted: root.resultViewportAnchor = null
+
                 onCurrentIndexChanged: if (currentIndex >= 0)
                   root.deferResultListCallback(function(list) {
                     list.positionViewAtIndex(currentIndex, ListView.Contain)
+                    root.restoreResultAnchor(list)
                   })
 
                 delegate: Item {

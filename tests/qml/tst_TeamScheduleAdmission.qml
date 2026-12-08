@@ -89,6 +89,22 @@ TestCase {
     compare(JSON.stringify({favorites: service.favoriteTeamIds, enabled: service.enabledLeagues, followed: service.followedLeagueIds}), before)
     verify(service.favoriteTeamIds.indexOf("nhl:54") === -1)
   }
+  function test_historicalWindowUsesTheSameTransientAdmissionWithoutFavorites() {
+    ready()
+    verify(request("recent-route", "nhl:54", "2026-11-01", "2026-11-24"))
+    while (process.running) {
+      var body = JSON.parse(json("upcoming/nhl-vgk-2026-11.json"))
+      var month = process.command[process.command.length-1].split("/").pop()
+      if (month !== body.currentMonth) { body.currentMonth = month; body.games = [] }
+      process.finish(0, JSON.stringify(body)); wait(0)
+    }
+    compare(service.upcomingState.coverageStart, "2026-11-01")
+    verify(service.upcomingState.entries.some(function(entry) { return entry.game.status === "final" }))
+    compare(service.favoriteTeamIds, [])
+    compare(service.followedLeagueIds, [])
+    compare(service.transientScheduleOwner, "recent-route")
+  }
+
   function test_invalidDisabledAndUnknownTeamsNeverStart() {
     ready()
     var before = process.starts

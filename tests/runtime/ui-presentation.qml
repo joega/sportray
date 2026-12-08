@@ -129,21 +129,22 @@ ShellRoot {
         original = JSON.parse(JSON.stringify(leagueGame))
         original.awayTeam = team
       }
+      var results = last <= root.sample.dateKey
       var entries = [21, 22, 23, 24, 25, 26, 28, 30].map(function(distance, index) {
-        var date = DateModel.addDays(root.sample.dateKey, distance)
+        var date = DateModel.addDays(root.sample.dateKey, results ? -index * 3 : distance)
         var game = JSON.parse(JSON.stringify(original))
-        game.id = game.league + ":calendar-fixture-" + index
-        game.providerGameId = "calendar-fixture-" + index
+        game.id = game.league + (results ? ":result-fixture-" : ":calendar-fixture-") + index
+        game.providerGameId = (results ? "result-fixture-" : "calendar-fixture-") + index
         game.startTime = date + "T20:00:00Z"
         game.endTime = null
-        game.status = "scheduled"
-        game.statusDetail = null
+        game.status = results ? "final" : "scheduled"
+        game.statusDetail = results ? "Final" : null
         game.period = 0
         game.periodLabel = null
         game.clock = null
-        game.awayScore = null
-        game.homeScore = null
-        return {game: game, dateKey: date, timeKnown: index === 0}
+        game.awayScore = results ? 3 : null
+        game.homeScore = results ? 2 : null
+        return {game: game, dateKey: date, timeKnown: results || index === 0}
       }).filter(function(entry) { return entry.dateKey >= first && entry.dateKey <= last })
       upcomingState = {owner: owner, scope: "team", teamId: teamId, loading: false, hasData: true,
         partial: false, stale: false, entries: entries, errorSummary: "",
@@ -685,16 +686,11 @@ ShellRoot {
         check(findAll(calendar, function(item) { return item.visible && "selectedDay" in item }).length === 0,
           "Team agenda must not retain a visible month grid")
         same(calendar.selectedDateKey, root.sample.dateKey, "Team schedule must anchor at Today")
-        same(calendar.nextEntry.dateKey, futureDate, "Featured Next did not bridge the21-day/month gap")
-        same(calendar.agendaEntries.length, 7, "Team agenda silently truncated later games")
-        var jump = find(calendar, function(item) {
-          return item.visible && "tooltipText" in item && item.tooltipText === "Jump to the next listed game"
-        })
-        var nextRange = find(calendar, function(item) {
-          return item.visible && "tooltipText" in item && item.tooltipText === "Next 35 days"
-        })
-        check(jump && nextRange && jump.mapToItem(calendar, 0, 0).y < nextRange.mapToItem(calendar, 0, 0).y,
-          "Featured Next must precede range controls")
+        same(calendar.nextEntry.dateKey, futureDate, "Upcoming list did not bridge the21-day/month gap")
+        same(calendar.agendaEntries.length, 8, "Uniform team agenda lost or duplicated games")
+        check(calendar.agendaEntries.every(function(entry) { return entry.game.status === "scheduled" }), "Upcoming mixed completed results")
+        check(find(calendar, function(item) { return item.visible && "text" in item && item.text === "Recent results" }) !== null,
+          "Team agenda lost its view switch")
         capture("upcoming", window.contentItem)
         var lastDate = calendar.agendaEntries[calendar.agendaEntries.length - 1].dateKey
         var lastRow = find(calendar, function(item) {
@@ -721,8 +717,12 @@ ShellRoot {
         same(panel.selectedDateKey, originalDate)
         naturalKey(panel, Qt.Key_PageUp)
         same(calendar.nextEntry.dateKey, futureDate)
-        for (tab = 0; tab < 25 && !jump.activeFocus; tab++) naturalKey(panel, Qt.Key_Tab)
-        check(jump.activeFocus, "Team View day is unreachable by native Tab")
+        var firstRow = find(calendar, function(item) {
+          return item.visible && item.activeFocusOnTab && "modelData" in item
+            && item.modelData && item.modelData.game.id === calendar.agendaEntries[0].game.id
+        })
+        check(firstRow !== null, "First upcoming game was not rendered")
+        firstRow.forceActiveFocus()
         naturalKey(panel, Qt.Key_Return)
         check(!panel.scheduleOpen && panel.opened, "Team View day must return to scores")
         same(panel.selectedDateKey, futureDate)
@@ -730,6 +730,47 @@ ShellRoot {
         naturalKey(panel, Qt.Key_Escape)
         check(panel.scheduleOpen && calendar.teamId === expectedTeam, "Back from team View day lost team agenda")
         same(calendar.nextEntry.dateKey, futureDate)
+        var resultsButton = find(calendar, function(item) {
+          return item.visible && "text" in item && item.text === "Recent results" && "clicked" in item
+        })
+        var beforeMode = calendar.captureContext()
+        mouseClick(resultsButton, resultsButton.width / 2, resultsButton.height / 2)
+        settle(panel)
+        same(panel.upcomingViewId, "results", "Native results tab did not change schedule mode")
+        same(calendar.viewId, "results")
+        same(calendar.windowStartKey, DateModel.addDays(originalDate, -34), "Results did not request the past35days")
+        same(fetch.upcomingRequests[fetch.upcomingRequests.length-1].endDate, originalDate)
+        same(panel.selectedDateKey, originalDate, "Results tab changed the hidden score date")
+        same(calendar.agendaEntries.length, 8, "Results lost normalized final games")
+        check(calendar.agendaEntries.every(function(entry) { return entry.game.status === "final" }), "Results mixed upcoming games")
+        var resultEntry = calendar.agendaEntries[calendar.agendaEntries.length-1]
+        var resultRow = find(calendar, function(item) {
+          return item.visible && item.activeFocusOnTab && "modelData" in item && item.modelData
+            && item.modelData.game.id === resultEntry.game.id
+        })
+        capture("team-results", window.contentItem)
+        resultRow.forceActiveFocus(); settle(panel)
+        var resultContext = calendar.captureContext()
+        naturalKey(panel, Qt.Key_Return)
+        same(panel.selectedDateKey, resultEntry.dateKey, "Results View day selected the wrong local date")
+        check(!panel.scheduleOpen)
+        naturalKey(panel, Qt.Key_Escape)
+        same(panel.upcomingViewId, "results", "Back lost Recent results mode")
+        same(calendar.captureContext().gameId, resultContext.gameId, "Results Back lost canonical focus")
+        check(Math.abs(calendar.captureContext().scrollY-resultContext.scrollY)<1, "Results Back lost its viewport")
+        panel.openUtility("notifications"); settle(panel)
+        naturalKey(panel, Qt.Key_Escape)
+        same(panel.upcomingViewId, "results", "Settings lost Recent results mode")
+        same(calendar.captureContext().gameId, resultContext.gameId, "Settings lost result focus")
+        var upcomingButton = find(calendar, function(item) {
+          return item.visible && "text" in item && item.text === "Upcoming" && "clicked" in item
+        })
+        mouseClick(upcomingButton, upcomingButton.width/2, upcomingButton.height/2); settle(panel)
+        same(calendar.windowStartKey, beforeMode.selectedDateKey, "Mode switch lost the upcoming window")
+        check(Math.abs(calendar.captureContext().scrollY-beforeMode.scrollY)<1, "Mode switch lost the upcoming viewport")
+        mouseClick(resultsButton, resultsButton.width/2, resultsButton.height/2); settle(panel)
+        same(calendar.windowStartKey, resultContext.selectedDateKey, "Mode switch lost results window")
+        check(Math.abs(calendar.captureContext().scrollY-resultContext.scrollY)<1, "Mode switch lost results viewport")
         naturalKey(panel, Qt.Key_Escape)
         same(panel.selectedDateKey, originalDate)
         naturalKey(panel, Qt.Key_G)
@@ -844,7 +885,7 @@ ShellRoot {
         check(!panel.detailOpen && panel.followingFilterId === "favorites", "Detail Back lost Favorites")
         same(panel.selectedRowId, selected, "Filtered Back lost selected game")
         check(Math.abs(rowViewportY(panel, selected) - beforeCardY) < 1,
-          "Filtered Back moved selected row: " + beforeCardY + " -> " + rowViewportY(panel, selected))
+          "Filtered Back moved selected row: " + beforeCardY + " -> " + rowViewportY(panel, selected) + " list " + JSON.stringify({contentY:panel.testList.contentY,originY:panel.testList.originY,contentHeight:panel.testList.contentHeight,height:panel.testList.height,scroll:scroll}))
         panel.openUtility("notifications")
         settle(panel)
         naturalKey(panel, Qt.Key_F)

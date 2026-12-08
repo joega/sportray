@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // Vertically scrolling calendar surface. CalendarModel supplies every date and
@@ -143,7 +144,7 @@ Item {
         width: Math.max(0, controls.width - Style.space(90))
         height: controls.height
         text: root.gridState.monthLabel || "Calendar"
-        color: Color.foreground
+        color: Commons.Color.foreground
         font.family: Style.font.family
         font.pixelSize: Style.font.subtitle
         font.bold: true
@@ -167,7 +168,7 @@ Item {
       width: parent.width
       height: visible ? Style.space(28) : 0
       radius: Style.cornerRadius
-      color: Color.popups.background
+      color: Commons.Color.popups.background
       visible: root.calendarCacheLoading || root.rehydrating
         || root.rehydrationStatus === "partial"
 
@@ -195,7 +196,7 @@ Item {
           ? "Rehydrating calendar · " + root.rehydrationCompleted + " of "
             + root.rehydrationTotal
           : "Calendar refresh incomplete · unknown days remain"
-        color: root.rehydrationStatus === "partial" ? Color.urgent : Color.muted
+        color: root.rehydrationStatus === "partial" ? Commons.Color.urgent : Commons.Color.muted
         font.family: Style.font.family
         font.pixelSize: Style.font.caption
         elide: Text.ElideRight
@@ -216,7 +217,7 @@ Item {
           width: (weekdays.width - weekdays.spacing * 6) / 7
           height: weekdays.height
           text: modelData
-          color: Color.muted
+          color: Commons.Color.muted
           font.family: Style.font.family
           font.pixelSize: Style.font.caption
           horizontalAlignment: Text.AlignHCenter
@@ -279,7 +280,7 @@ Item {
                 verticalPadding: Style.spacing.xxs
                 opacity: modelData && modelData.inMonth ? 1 : 0.58
                 foreground: modelData && modelData.isToday && !selected
-                  ? Color.accent : Color.foreground
+                  ? Commons.Color.accent : Commons.Color.foreground
                 onClicked: if (modelData) root.dateSelected(modelData.dateKey)
                 Accessible.name: root.accessibleName(modelData)
                 Accessible.role: Accessible.Button
@@ -290,7 +291,7 @@ Item {
                 width: Style.space(5)
                 height: width
                 radius: width / 2
-                color: Color.accent
+                color: Commons.Color.accent
                 anchors.top: parent.top
                 anchors.right: parent.right
                 anchors.margins: Style.space(4)

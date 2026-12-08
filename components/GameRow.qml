@@ -21,6 +21,10 @@ Item {
   property double currentTime: Date.now()
   property bool stale: false
   property bool selected: false
+  // Schedule cards keep the shared visual anatomy and a single View day
+  // action. Alerts and team links belong to the loaded score/detail routes.
+  property bool scheduleCard: false
+  property string statusTextOverride: ""
   property string preferredTeamId: ""
   // Calendar rows pass an explicit bounded local-time label; the scoreboard
   // route keeps its own computed local start text.
@@ -162,8 +166,8 @@ Item {
     + root.stateLabel + ". " + (root.venueName ? "At " + root.venueName + ". " : "")
     + (root.showLeagueContext ? root.leagueLabel + ". " : "")
     + (gameActions.alertsActive ? "Game alerts on. " : "")
-    + (root.game && root.game.isValid === true ? "View game details. " : "")
-    + (root.game.link ? "Open external game page." : "External game page unavailable.")
+    + (root.game && root.game.isValid === true ? (root.scheduleCard ? "View day. " : "View game details. ") : "")
+    + (root.scheduleCard ? "" : root.game.link ? "Open external game page." : "External game page unavailable.")
 
   function activatePrimaryAction() {
     if (root.game && root.game.isValid === true) root.primaryActionRequested()
@@ -177,6 +181,7 @@ Item {
   function closeActions() { gameActions.close() }
   function focusActions() { return gameActions.focusTrigger() }
   function focusTeam(teamId) {
+    if (root.scheduleCard) return false
     var target = root.game.awayTeam && root.game.awayTeam.id === teamId ? awayLink
       : root.game.homeTeam && root.game.homeTeam.id === teamId ? homeLink : null
     if (!target || !target.available) return false
@@ -188,8 +193,8 @@ Item {
   Accessible.description: root.detailLabel
   Accessible.role: root.game && root.game.isValid === true ? Accessible.Button : Accessible.StaticText
   // The whole-row accessible action intentionally reuses the same guarded
-  // local-detail route as the existing TapHandler/keyboard path; the nested
-  // source button remains the only external-page route.
+  // caller-owned route as the TapHandler/keyboard path (details or View day).
+  // External-page actions remain separate.
   Accessible.onPressAction: root.activatePrimaryAction()
   readonly property bool leadAway: root.preferredTeamId && root.game.awayTeam
     && root.game.awayTeam.id === root.preferredTeamId ? true
@@ -202,9 +207,9 @@ Item {
   readonly property string resultLabel: root.game.status === "scheduled" ? root.startLabel
     : root.leadAway ? root.awayScoreLabel + " – " + root.homeScoreLabel
     : root.homeScoreLabel + " – " + root.awayScoreLabel
-  readonly property string cardStateLabel: Formatters.formatGameStateLabel(root.game, {
+  readonly property string cardStateLabel: (root.statusTextOverride || Formatters.formatGameStateLabel(root.game, {
     includeStartTime: false, stale: root.stale, now: root.currentTime
-  }) + root.oddsSuffix + (gameActions.alertsActive ? " · Alerts on" : "")
+  })) + root.oddsSuffix + (gameActions.alertsActive ? " · Alerts on" : "")
   readonly property real logoSize: Commons.Style.space(34)
   PresentationTokens { id: visual }
 
@@ -271,6 +276,7 @@ Item {
         }
         Item {
           id: names
+          objectName: "gameMatchupNames"
           anchors.left: logo.right
           anchors.leftMargin: Commons.Style.space(10)
           width: Math.max(1, matchup.width - root.logoSize - Commons.Style.space(10)
@@ -279,6 +285,7 @@ Item {
           // followed team's perspective changes the visual order.
           TeamScheduleLink {
             id: awayLink
+            enabled: !root.scheduleCard
             width: parent.width
             team: root.game.awayTeam
             text: (root.leadAway ? "" : "vs ") + (team ? team.shortName || team.name || root.awayLabel : root.awayLabel)
@@ -291,6 +298,7 @@ Item {
           }
           TeamScheduleLink {
             id: homeLink
+            enabled: !root.scheduleCard
             width: parent.width
             team: root.game.homeTeam
             text: (root.leadAway ? "at " : "") + (team ? team.shortName || team.name || root.homeLabel : root.homeLabel)
@@ -307,6 +315,7 @@ Item {
         }
         Text {
           id: result
+          objectName: "gameResult"
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
           width: Math.min(Commons.Style.space(102), matchup.width * 0.31)
@@ -337,6 +346,7 @@ Item {
           spacing: Commons.Style.space(2)
           Text {
             visible: root.stacked
+            objectName: "gameResultStacked"
             width: parent.width
             text: root.resultLabel
             textFormat: Text.PlainText
@@ -375,9 +385,21 @@ Item {
             color: visual.muted
             wrapMode: Text.Wrap
           }
+          Text {
+            visible: root.scheduleCard
+            width: parent.width
+            text: "View day →"
+            textFormat: Text.PlainText
+            font.family: Typography.family
+            font.pixelSize: Commons.Style.font.caption
+            color: visual.accent
+          }
         }
         GameActions {
           id: gameActions
+          visible: !root.scheduleCard
+          width: visible ? implicitWidth : 0
+          height: visible ? implicitHeight : 0
           anchors.right: parent.right
           anchors.bottom: parent.bottom
           game: root.game

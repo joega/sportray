@@ -15,6 +15,8 @@ Item {
   property string timeText: ""
   property string leagueLabel: ""
   property bool stale: false
+  property bool dashboardCard: false
+  property double currentTime: Date.now()
   property var imageStore: null
   readonly property var game: root.modelData && root.modelData.game ? root.modelData.game : ({})
   readonly property string gameId: root.game.id || ""
@@ -22,7 +24,7 @@ Item {
   readonly property var date: AgendaPresentation.dateParts(root.dateKey)
   readonly property bool globalMode: root.teamId === ""
   readonly property var opposing: AgendaPresentation.opponent(root.modelData, root.teamId)
-  readonly property string scoreText: AgendaPresentation.score(root.modelData)
+  readonly property string scoreText: AgendaPresentation.score(root.modelData, root.teamId)
   readonly property real dateWidth: Commons.Style.space(47)
   readonly property real timeWidth: Math.ceil(Math.max(clockMetrics.advanceWidth, tbdMetrics.advanceWidth) + Commons.Style.spacing.xs)
   readonly property bool stackedTime: body.width - root.dateWidth - root.timeWidth - Commons.Style.spacing.sm * 2 < Commons.Style.space(135)
@@ -33,7 +35,8 @@ Item {
   PresentationTokens { id: visual }
 
   width: parent ? parent.width : implicitWidth
-  implicitHeight: (root.sectionLabel ? groupLabel.implicitHeight + Commons.Style.spacing.md : 0) + body.height
+  implicitHeight: (root.sectionLabel ? groupLabel.implicitHeight + (root.dashboardCard ? Commons.Style.spacing.sm : Commons.Style.spacing.md) : 0)
+    + (root.dashboardCard ? scheduleCard.implicitHeight : body.height)
   height: implicitHeight
   activeFocusOnTab: true
   Keys.onReturnPressed: root.activated(root.dateKey)
@@ -44,7 +47,7 @@ Item {
     + DateModel.shortDateLabel(root.dateKey) + ", "
     + (root.globalMode ? AgendaPresentation.teamLabel(root.game.awayTeam) + " at " + AgendaPresentation.teamLabel(root.game.homeTeam)
       : root.opposing ? root.opposing.prefix + " " + AgendaPresentation.teamLabel(root.opposing.team) : "Matchup unavailable")
-    + ", " + root.timeText + (root.scoreText ? ", " + root.scoreText : "") + (root.stale ? ". Retained schedule." : "") + ". View day."
+    + ", " + root.timeText + (root.game.status === "final" && root.game.statusDetail ? " · " + root.game.statusDetail : "") + (root.scoreText ? ", " + root.scoreText : "") + (root.stale ? ". Retained schedule." : "") + ". View day."
   Accessible.onPressAction: root.activated(root.dateKey)
 
   TextMetrics { id: clockMetrics; text: "12:00 PM"; font.family: Typography.family; font.pixelSize: Commons.Style.font.caption }
@@ -63,8 +66,36 @@ Item {
     Accessible.ignored: true
   }
 
+  GameRow {
+    id: scheduleCard
+    objectName: "scheduleMatchup"
+    visible: root.dashboardCard
+    y: root.sectionLabel ? groupLabel.implicitHeight + Commons.Style.spacing.sm : 0
+    width: parent.width
+    game: Object.assign({}, root.game, {presentation: Object.assign({}, root.game.presentation || {},
+      {leagueLabel: root.leagueLabel})})
+    scheduleCard: true
+    preferredTeamId: root.teamId
+    imageStore: root.imageStore
+    currentTime: root.currentTime
+    stale: root.stale
+    selected: root.activeFocus
+    startTimeTextOverride: root.timeText
+    statusTextOverride: root.game.status === "final" && root.game.statusDetail
+      && root.game.statusDetail !== "Final" && root.game.statusDetail !== "FINAL"
+      ? (root.stale ? "Retained · " : "") + "Final · " + root.game.statusDetail : ""
+    Accessible.ignored: true
+    onPrimaryActionRequested: root.activated(root.dateKey)
+    MouseArea {
+      anchors.fill: parent
+      cursorShape: Qt.PointingHandCursor
+      onClicked: { root.forceActiveFocus(); root.activated(root.dateKey) }
+    }
+  }
+
   Item {
     id: body
+    visible: !root.dashboardCard
     width: root.width
     y: root.sectionLabel ? groupLabel.implicitHeight + Commons.Style.spacing.md : 0
     height: Math.max(Commons.Style.space(68), dateColumn.implicitHeight + Commons.Style.spacing.md * 2,
