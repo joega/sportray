@@ -25,6 +25,7 @@ def fixture():
         item = json.loads(json.dumps(game))
         item.update(id="nhl:agenda-"+str(index), providerGameId="agenda-"+str(index), status="scheduled",
                     startTime=day+"T23:30:00Z", awayScore=None, homeScore=None)
+        item["broadcasts"] = ["NESN", "TNT"] if index == 0 else (["NHLN", "HBO MAX", "truTV", "TVAS", "SN1", "NESN"] if index == 5 else [])
         if index == 5: item["awayTeam"]["shortName"] = "A very long opponent name that must wrap without crossing the time column"
         entries.append({"game": item, "dateKey": day, "timeKnown": index != 2})
     global_entries = []
@@ -39,6 +40,7 @@ def fixture():
         item.update(id="nhl:result-"+str(index), providerGameId="result-"+str(index), status="final",
                     startTime=day+"T23:30:00Z", awayScore=3, homeScore=2,
                     statusDetail="FT-Pens" if index == 2 else "Final")
+        item["broadcasts"] = ["NESN"]
         results.append({"game":item,"dateKey":day,"timeKnown":True})
     return {"team": entries, "global": global_entries, "results":results}
 

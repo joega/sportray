@@ -75,7 +75,10 @@
       "venue": "TD Garden",
       "link": "https://www.nhl.com/gamecenter/2026020001",
       "lastUpdated": "2026-10-11T23:30:00.000Z",
-      "isValid": true
+      "isValid": true,
+      "broadcasts": [
+        "NESN"
+      ]
     },
     {
       "id": "nfl:demo-buf-kc",
@@ -115,7 +118,10 @@
       "venue": "GEHA Field at Arrowhead Stadium",
       "link": "https://www.espn.com/game/_/gameId/401000001",
       "lastUpdated": "2026-10-11T23:30:00.000Z",
-      "isValid": true
+      "isValid": true,
+      "broadcasts": [
+        "CBS"
+      ]
     },
     {
       "id": "nba:demo-lal-den",
@@ -155,7 +161,10 @@
       "venue": "Ball Arena",
       "link": "https://www.espn.com/game/_/gameId/401000001",
       "lastUpdated": "2026-10-11T23:30:00.000Z",
-      "isValid": true
+      "isValid": true,
+      "broadcasts": [
+        "NBA TV"
+      ]
     },
     {
       "id": "mlb:demo-nyy-lad",
@@ -342,7 +351,10 @@
       "venue": "Little Caesars Arena",
       "link": "https://www.nhl.com/gamecenter/2026020001",
       "lastUpdated": "2026-10-11T23:30:00.000Z",
-      "isValid": true
+      "isValid": true,
+      "broadcasts": [
+        "NESN"
+      ]
     }
   ],
   "detailGameId": "mlb:demo-nyy-lad",

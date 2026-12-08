@@ -92,6 +92,22 @@ function normalizePeriod(value) {
   return value;
 }
 
+function normalizeBroadcasts(value) {
+  var labels = [];
+  var seen = {};
+  if (!value || typeof value !== "object" || typeof value.length !== "number"
+      || !isFinite(value.length) || value.length < 0 || Math.floor(value.length) !== value.length) return labels;
+  for (var i = 0; i < Math.min(value.length, 32) && labels.length < 8; i++) {
+    if (typeof value[i] !== "string" || value[i].length > 192) continue;
+    var label = value[i].replace(/\s+/g, " ").trim();
+    var key = "$" + label.toLowerCase();
+    if (!label || label.length > 48 || seen[key]) continue;
+    seen[key] = true;
+    labels.push(label);
+  }
+  return labels;
+}
+
 function normalizeState(value) {
   var state = cleanString(value);
   if (!state) return GAME_STATES.UNKNOWN;
@@ -151,6 +167,7 @@ function emptyGame(state) {
     awayScore: null,
     homeScore: null,
     venue: null,
+    broadcasts: [],
     link: null,
     lastUpdated: null,
     isValid: false
@@ -184,6 +201,7 @@ function normalizeGame(input) {
     awayScore: normalizeScore(input.awayScore),
     homeScore: normalizeScore(input.homeScore),
     venue: cleanString(input.venue),
+    broadcasts: normalizeBroadcasts(input.broadcasts),
     link: safeGameUrl(input.link),
     lastUpdated: normalizeTimestamp(input.lastUpdated),
     isValid: true
@@ -200,6 +218,7 @@ if (typeof module !== "undefined" && module.exports) {
     normalizeTimestamp: normalizeTimestamp,
     normalizeState: normalizeState,
     normalizeScore: normalizeScore,
+    normalizeBroadcasts: normalizeBroadcasts,
     normalizeGame: normalizeGame,
     createDefaultGame: createDefaultGame
   };

@@ -49,7 +49,9 @@ Item {
       : root.opposing ? root.opposing.prefix + " " + AgendaPresentation.teamLabel(root.opposing.team) : "Matchup unavailable")
     + (root.dashboardCard && scheduleCard.outcome ? ", " + scheduleCard.outcome.label
       + " for " + AgendaPresentation.teamLabel(scheduleCard.leadTeam) : "")
-    + ", " + root.timeText + (root.game.status === "final" && root.game.statusDetail ? " · " + root.game.statusDetail : "") + (root.scoreText ? ", " + root.scoreText : "") + (root.stale ? ". Retained schedule." : "") + ". View day."
+    + ", " + root.timeText + (root.game.status === "final" && root.game.statusDetail ? " · " + root.game.statusDetail : "") + (root.scoreText ? ", " + root.scoreText : "")
+    + (root.dashboardCard && scheduleCard.broadcastLabel ? ". TV and streaming: " + scheduleCard.broadcastLabel : "")
+    + (root.stale ? ". Retained schedule." : "") + ". View day."
   Accessible.onPressAction: root.activated(root.dateKey)
 
   TextMetrics { id: clockMetrics; text: "12:00 PM"; font.family: Typography.family; font.pixelSize: Commons.Style.font.caption }

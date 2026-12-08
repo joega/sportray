@@ -139,6 +139,16 @@ function safeGame(game) {
       if (game[field] !== undefined) result[field] = game[field];
     });
   result.isValid = true;
+  var broadcasts = game.broadcasts;
+  if (broadcasts && typeof broadcasts === "object" && typeof broadcasts.length === "number"
+      && isFinite(broadcasts.length) && broadcasts.length >= 0 && Math.floor(broadcasts.length) === broadcasts.length) {
+    result.broadcasts = [];
+    for (var b = 0; b < Math.min(broadcasts.length, 8); b++) {
+      var label = broadcasts[b];
+      if (typeof label === "string" && label.length > 0 && label.length <= 48)
+        result.broadcasts.push(label);
+    }
+  }
   return result;
 }
 

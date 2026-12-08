@@ -27,6 +27,11 @@ def fixture():
     final.update({"id": "nfl:card-final", "providerGameId": "card-final", "status": "final", "statusDetail": "Final", "clock": None})
     long = json.loads(json.dumps(scheduled))
     long.update({"id": "nba:card-long", "providerGameId": "card-long", "odds": {"details": "A deliberately long pregame bookmaker line that must wrap without hiding either the local start time or the game action"}})
+    live["broadcasts"] = ["CBS"]
+    scheduled["broadcasts"] = ["NBA TV"]
+    final["broadcasts"] = []
+    long["broadcasts"] = ["Spectrum Sports Net", "Spectrum Sports Net +", "NBA League Pass",
+                          "Prime Video", "NBC", "ESPN", "ABC", "NBA TV"]
     for g in (live, scheduled, final, long):
         g["presentation"] = {"isFavorite": True, "awayIsFavorite": True, "homeIsFavorite": False,
                              "showLeagueContext": True, "leagueLabel": g["league"].upper()}

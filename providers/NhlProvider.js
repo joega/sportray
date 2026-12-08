@@ -199,6 +199,21 @@ function normalizeTeam(rawTeam) {
   };
 }
 
+function broadcastLabels(event) {
+  var entries = Array.isArray(event.tvBroadcasts) ? event.tvBroadcasts : [];
+  var labels = [], seen = {};
+  for (var i = 0; i < Math.min(entries.length, 32) && labels.length < 8; i++) {
+    var value = isRecord(entries[i]) ? entries[i].network : null;
+    if (typeof value !== "string" || value.length > 192) continue;
+    var label = value.replace(/\s+/g, " ").trim();
+    var key = "$" + label.toLowerCase();
+    if (!label || label.length > 48 || seen[key]) continue;
+    seen[key] = true;
+    labels.push(label);
+  }
+  return labels;
+}
+
 function boundaryGame(event) {
   if (!isRecord(event)) return null;
 
@@ -231,6 +246,7 @@ function boundaryGame(event) {
     awayScore: integerOrNull(event.awayTeam.score),
     homeScore: integerOrNull(event.homeTeam.score),
     venue: defaultText(event.venue),
+    broadcasts: broadcastLabels(event),
     link: absoluteNhlLink(event.gameCenterLink) || buildGameUrl(providerGameId),
     lastUpdated: null,
     isValid: true

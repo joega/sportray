@@ -1,0 +1,317 @@
+[
+  {
+    "name": "nhl-score",
+    "source": "https://api-web.nhle.com/v1/score/2026-12-08",
+    "fetchedAt": "2026-12-08T15:22:07.644498+00:00",
+    "fields": {
+      "tvBroadcasts": [
+        {
+          "id": 131,
+          "market": "H",
+          "countryCode": "CA",
+          "network": "TSN2",
+          "sequenceNumber": 112
+        },
+        {
+          "id": 33,
+          "market": "H",
+          "countryCode": "CA",
+          "network": "RDS",
+          "sequenceNumber": 145
+        },
+        {
+          "id": 521,
+          "market": "A",
+          "countryCode": "US",
+          "network": "SCRIPPS",
+          "sequenceNumber": 657
+        }
+      ]
+    },
+    "expected": [
+      "TSN2",
+      "RDS",
+      "SCRIPPS"
+    ]
+  },
+  {
+    "name": "nhl-club-month",
+    "source": "https://api-web.nhle.com/v1/club-schedule/BOS/month/2026-12",
+    "fetchedAt": "2026-12-08T15:22:07.729359+00:00",
+    "fields": {
+      "tvBroadcasts": [
+        {
+          "id": 385,
+          "market": "N",
+          "countryCode": "US",
+          "network": "TNT",
+          "sequenceNumber": 11
+        },
+        {
+          "id": 501,
+          "market": "N",
+          "countryCode": "US",
+          "network": "truTV",
+          "sequenceNumber": 14
+        },
+        {
+          "id": 578,
+          "market": "N",
+          "countryCode": "US",
+          "network": "HBO MAX",
+          "sequenceNumber": 19
+        },
+        {
+          "id": 281,
+          "market": "N",
+          "countryCode": "CA",
+          "network": "TVAS",
+          "sequenceNumber": 120
+        },
+        {
+          "id": 31,
+          "market": "H",
+          "countryCode": "US",
+          "network": "NESN",
+          "sequenceNumber": 418
+        }
+      ]
+    },
+    "expected": [
+      "TNT",
+      "truTV",
+      "HBO MAX",
+      "TVAS",
+      "NESN"
+    ]
+  },
+  {
+    "name": "espn-nfl-daily",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?dates=20261206",
+    "fetchedAt": "2026-12-08T15:22:07.676411+00:00",
+    "fields": {
+      "geoBroadcasts": [
+        {
+          "type": {
+            "id": "1",
+            "shortName": "TV"
+          },
+          "market": {
+            "id": "1",
+            "type": "National"
+          },
+          "media": {
+            "shortName": "CBS"
+          },
+          "lang": "en",
+          "region": "us"
+        }
+      ],
+      "broadcasts": [
+        {
+          "market": "national",
+          "names": [
+            "CBS"
+          ]
+        }
+      ]
+    },
+    "expected": [
+      "CBS"
+    ]
+  },
+  {
+    "name": "espn-nba-daily",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20261208",
+    "fetchedAt": "2026-12-08T15:22:07.647279+00:00",
+    "fields": {
+      "geoBroadcasts": [
+        {
+          "type": {
+            "id": "5",
+            "shortName": "Radio"
+          },
+          "market": {
+            "id": "1",
+            "type": "National"
+          },
+          "media": {
+            "shortName": "ERADM"
+          },
+          "lang": "en",
+          "region": "us"
+        },
+        {
+          "type": {
+            "id": "4",
+            "shortName": "Streaming"
+          },
+          "market": {
+            "id": "1",
+            "type": "National"
+          },
+          "media": {
+            "shortName": "Prime Video"
+          },
+          "lang": "en",
+          "region": "us"
+        }
+      ],
+      "broadcasts": [
+        {
+          "market": "national",
+          "names": [
+            "Prime Video"
+          ]
+        }
+      ]
+    },
+    "expected": [
+      "Prime Video"
+    ]
+  },
+  {
+    "name": "espn-epl-daily",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261205",
+    "fetchedAt": "2026-12-08T15:22:07.711386+00:00",
+    "fields": {
+      "geoBroadcasts": [
+        {
+          "type": {
+            "id": "4",
+            "shortName": "STREAMING"
+          },
+          "market": {
+            "id": "1",
+            "type": "National"
+          },
+          "media": {
+            "shortName": "Peacock"
+          },
+          "lang": "en",
+          "region": "us"
+        }
+      ],
+      "broadcasts": [
+        {
+          "market": "national",
+          "names": [
+            "Peacock"
+          ]
+        }
+      ]
+    },
+    "expected": [
+      "Peacock"
+    ]
+  },
+  {
+    "name": "espn-nfl-team",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/football/nfl/teams/2/schedule?season=2026&seasontype=2",
+    "fetchedAt": "2026-12-08T15:22:07.740559+00:00",
+    "fields": {
+      "broadcasts": [
+        {
+          "type": {
+            "id": "1",
+            "shortName": "TV"
+          },
+          "market": {
+            "id": "1",
+            "type": "National"
+          },
+          "media": {
+            "shortName": "CBS"
+          },
+          "lang": "en",
+          "region": "us",
+          "partnered": false
+        }
+      ]
+    },
+    "expected": [
+      "CBS"
+    ]
+  },
+  {
+    "name": "espn-nba-team-0",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/2/schedule?season=2027&seasontype=2",
+    "fetchedAt": "2026-12-08T15:22:07.781947+00:00",
+    "fields": {
+      "broadcasts": [
+        {
+          "type": {
+            "id": "4",
+            "shortName": "Streaming"
+          },
+          "market": {
+            "id": "1",
+            "type": "National"
+          },
+          "media": {
+            "shortName": "Prime Video"
+          },
+          "lang": "en",
+          "region": "us",
+          "partnered": false
+        },
+        {
+          "type": {
+            "id": "5",
+            "shortName": "Radio"
+          },
+          "market": {
+            "id": "1",
+            "type": "National"
+          },
+          "media": {
+            "shortName": "ERADM"
+          },
+          "lang": "en",
+          "region": "us",
+          "partnered": false
+        }
+      ]
+    },
+    "expected": [
+      "Prime Video"
+    ]
+  },
+  {
+    "name": "espn-nba-team-1",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/2/schedule?season=2027&seasontype=2",
+    "fetchedAt": "2026-12-08T15:22:07.781947+00:00",
+    "fields": {
+      "broadcasts": [
+        {
+          "type": {
+            "id": "1",
+            "shortName": "TV"
+          },
+          "market": {
+            "id": "1",
+            "type": "National"
+          },
+          "media": {
+            "shortName": "NBC"
+          },
+          "lang": "en",
+          "region": "us",
+          "partnered": false
+        }
+      ]
+    },
+    "expected": [
+      "NBC"
+    ]
+  },
+  {
+    "name": "espn-epl-team",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/teams/360/schedule?season=2026&fixture=true",
+    "fetchedAt": "2026-12-08T15:22:07.787712+00:00",
+    "fields": {
+      "broadcasts": []
+    },
+    "expected": []
+  }
+]

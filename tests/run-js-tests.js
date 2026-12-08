@@ -1768,6 +1768,7 @@ test("default game is safe and empty", () => {
     awayScore: null,
     homeScore: null,
     venue: null,
+    broadcasts: [],
     link: null,
     lastUpdated: null,
     isValid: false
@@ -2810,7 +2811,7 @@ function assertEspnNormalizedGame(game, league) {
   assert.equal(game.isValid, true);
   assert.equal(game.league, league);
   assert.deepEqual(Object.keys(game).sort(), [
-    "awayScore", "awayTeam", "clock", "endTime", "homeScore", "homeTeam",
+    "awayScore", "awayTeam", "broadcasts", "clock", "endTime", "homeScore", "homeTeam",
     "id", "isValid", "lastUpdated", "league", "link", "period", "periodLabel",
     "providerGameId", "startTime", "status", "statusDetail", "venue"
   ].sort());
@@ -3403,7 +3404,7 @@ test("provider response and event bounds reject oversized input before normaliza
 function assertNormalizedGame(game) {
   assert.equal(game.isValid, true);
   assert.deepEqual(Object.keys(game).sort(), [
-    "awayScore", "awayTeam", "clock", "endTime", "homeScore", "homeTeam",
+    "awayScore", "awayTeam", "broadcasts", "clock", "endTime", "homeScore", "homeTeam",
     "id", "isValid", "lastUpdated", "league", "link", "period", "periodLabel",
     "providerGameId", "startTime", "status", "statusDetail", "venue"
   ].sort());
@@ -7295,7 +7296,7 @@ test("standings states retain tables and expose only available retry actions", (
 for (const suite of ["test-following-presentation.js", "test-navigation-context.js",
     "test-notice-presentation.js", "test-ticket-model.js", "test-ui-contrast.js", "test-agenda-presentation.js",
     "test-settings-preservation.js", "test-action-feedback.js", "test-score-change-presentation.js",
-    "test-shortcut-presentation.js", "test-game-outcome-presentation.js"]) {
+    "test-shortcut-presentation.js", "test-game-outcome-presentation.js", "test-broadcasts.js"]) {
   require(path.join(__dirname, suite));
 }
 

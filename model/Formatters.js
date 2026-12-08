@@ -12,6 +12,25 @@ function formatMatchup(game) {
   return teamLabel(game.awayTeam) + " vs " + teamLabel(game.homeTeam);
 }
 
+function formatBroadcasts(game) {
+  // A Repeater can expose a nested JS array as a QML sequence. Admit its
+  // bounded indexed values too; Array.isArray alone drops real card metadata.
+  var entries = game && game.broadcasts;
+  if (!entries || typeof entries !== "object" || typeof entries.length !== "number"
+      || !isFinite(entries.length) || entries.length < 0 || Math.floor(entries.length) !== entries.length) return "";
+  var labels = [], seen = {};
+  for (var i = 0; i < Math.min(entries.length, 32) && labels.length < 8; i++) {
+    var value = entries[i];
+    if (typeof value !== "string" || value.length > 192) continue;
+    var label = value.replace(/\s+/g, " ").trim();
+    var key = "$" + label.toLowerCase();
+    if (!label || label.length > 48 || seen[key]) continue;
+    seen[key] = true;
+    labels.push(label);
+  }
+  return labels.join(", ");
+}
+
 function ordinal(value) {
   if (typeof value !== "number" || !isFinite(value) || value < 1 || Math.floor(value) !== value)
     return null;
@@ -328,6 +347,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     teamLabel: teamLabel,
     formatMatchup: formatMatchup,
+    formatBroadcasts: formatBroadcasts,
     formatPeriodLabel: formatPeriodLabel,
     scoringPeriodUnit: scoringPeriodUnit,
     formatScore: formatScore,

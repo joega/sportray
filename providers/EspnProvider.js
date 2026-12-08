@@ -258,6 +258,46 @@ function findCompetition(event) {
   return isRecord(event.competitions[0]) ? event.competitions[0] : null;
 }
 
+function broadcastLabels(competition) {
+  var labels = [], seen = {}, records = [], typed = false;
+  var sources = [competition.geoBroadcasts, competition.broadcasts];
+  for (var s = 0; s < sources.length; s++) {
+    var source = Array.isArray(sources[s]) ? sources[s] : [];
+    for (var i = 0; i < source.length && records.length < 32; i++) {
+      if (!isRecord(source[i])) { records.push(null); continue; }
+      records.push(source[i]);
+      if (isRecord(source[i].type)) typed = true;
+    }
+  }
+  function add(value) {
+    if (labels.length >= 8 || typeof value !== "string" || value.length > 192) return;
+    var label = value.replace(/\s+/g, " ").trim();
+    var key = "$" + label.toLowerCase();
+    if (!label || label.length > 48 || seen[key]) return;
+    seen[key] = true;
+    labels.push(label);
+  }
+  for (var r = 0; r < records.length && labels.length < 8; r++) {
+    var entry = records[r];
+    if (!entry) continue;
+    if (typed) {
+      if (!isRecord(entry.type)) continue;
+      var id = providerId(entry.type.id);
+      var name = (cleanString(entry.type.shortName) || "").toLowerCase();
+      if (id === "5" || name === "radio") continue;
+      if (id === "1" || id === "4" || id === "6"
+          || (!id && (name === "tv" || name === "streaming" || name === "subscription package")))
+        add(isRecord(entry.media) ? entry.media.shortName : null);
+    } else if (Array.isArray(entry.names)) {
+      // Daily scoreboards have an older untyped names shape. Never use it to
+      // reintroduce a station excluded by available typed metadata.
+      for (var n = 0; n < Math.min(entry.names.length, 16) && labels.length < 8; n++)
+        add(entry.names[n]);
+    }
+  }
+  return labels;
+}
+
 function boundaryGame(event, leagueId) {
   if (!isRecord(event)) return null;
   var competition = findCompetition(event);
@@ -299,6 +339,7 @@ function boundaryGame(event, leagueId) {
     awayScore: scoreFor(away, normalizedStatus),
     homeScore: scoreFor(home, normalizedStatus),
     venue: isRecord(competition.venue) ? cleanString(competition.venue.fullName) : null,
+    broadcasts: broadcastLabels(competition),
     link: findLink(event.links) || buildGameUrl(leagueId, providerGameId),
     lastUpdated: null,
     isValid: true

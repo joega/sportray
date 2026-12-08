@@ -159,6 +159,7 @@ Item {
     && root.game.presentation.leagueLabel ? root.game.presentation.leagueLabel : ""
   readonly property string stateLabel: root.detailLabel
   readonly property string venueName: root.game.venue || ""
+  readonly property string broadcastLabel: Formatters.formatBroadcasts(root.game)
   readonly property string venueLabel: root.venueName ? "At " + root.venueName : ""
   readonly property string accessibleLabel: root.awayLabel + " " + root.awayScoreLabel
     + " at " + root.homeLabel + " " + root.homeScoreLabel + ". "
@@ -166,6 +167,7 @@ Item {
     + (root.homeIsFavorite ? "Favorite home team. " : "")
     + (root.outcome ? root.outcome.label + " for " + Formatters.teamLabel(root.leadTeam) + ". " : "")
     + root.stateLabel + ". " + (root.venueName ? "At " + root.venueName + ". " : "")
+    + (root.broadcastLabel ? "TV and streaming: " + root.broadcastLabel + ". " : "")
     + (root.showLeagueContext ? root.leagueLabel + ". " : "")
     + (gameActions.alertsActive ? "Game alerts on. " : "")
     + (root.game && root.game.isValid === true ? (root.scheduleCard ? "View day. " : "View game details. ") : "")
@@ -396,9 +398,11 @@ Item {
           }
           Text {
             id: detailText
+            objectName: "gameMetadata"
             width: parent.width
             text: (root.leagueLabel ? root.leagueLabel + " · " : "")
-              + (root.leadAway ? "Away" : "Home") + " · " + root.cardStateLabel
+              + (root.leadAway ? "Away" : "Home")
+              + (root.broadcastLabel ? " · " + root.broadcastLabel : "") + " · " + root.cardStateLabel
             textFormat: Text.PlainText
             font.family: Typography.family
             font.pixelSize: Commons.Style.font.caption

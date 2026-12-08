@@ -722,6 +722,10 @@ ShellRoot {
             && item.modelData && item.modelData.game && item.modelData.game.id === calendar.agendaEntries[0].game.id
         })
         check(firstRow !== null, "First upcoming game was not rendered")
+        var networkCard=find(firstRow,function(item){return "broadcastLabel" in item && "scheduleCard" in item && item.scheduleCard})
+        check(networkCard!==null && networkCard.broadcastLabel!=="", "Team schedule lost fixture broadcast networks")
+        check(firstRow.Accessible.name.indexOf("TV and streaming: "+networkCard.broadcastLabel)!==-1,
+          "View day action lost accessible broadcast networks")
         firstRow.forceActiveFocus()
         naturalKey(panel, Qt.Key_Return)
         check(!panel.scheduleOpen && panel.opened, "Team View day must return to scores")

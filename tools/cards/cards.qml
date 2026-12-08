@@ -202,6 +202,28 @@ ShellRoot {
           var longCard = cardRepeater.itemAt(3).card
           var oldScheduled = baselineRepeater.itemAt(1)
           var oldLive = baselineRepeater.itemAt(0)
+          same(live.broadcastLabel, "CBS", "Live card lost supplied network")
+          same(scheduled.broadcastLabel, "NBA TV", "Scheduled card lost supplied network")
+          same(final.broadcastLabel, "", "Card invented a network without metadata")
+          var broadcastText = findChild(scheduled, "gameMetadata")
+          check(broadcastText.text.indexOf(" · NBA TV · ") !== -1, "Network missing from Home/Away metadata")
+          check(scheduled.accessibleLabel.indexOf("TV and streaming: NBA TV.") !== -1, "Network absent from accessible card name")
+          var longMetadata = findChild(longCard, "gameMetadata")
+          check(longMetadata.text.indexOf(longCard.broadcastLabel) !== -1, "Long network list was truncated")
+          check(longMetadata.textFormat === Text.PlainText && longMetadata.height >= longMetadata.implicitHeight - 1,
+            "Broadcast metadata lost PlainText or wrapped height")
+          var originalScheduled = scheduled.game
+          scheduled.stale = true
+          wait(25)
+          same(scheduled.broadcastLabel, "NBA TV", "Retained card dropped broadcast metadata")
+          check(scheduled.accessibleLabel.toLowerCase().indexOf("stale") !== -1, "Retained network card lost stale context")
+          scheduled.stale = false
+          scheduled.game = Object.assign({}, originalScheduled, {broadcasts: ["<img src=\"https://example.test\"> & TV"]})
+          wait(25)
+          check(findChild(scheduled, "gameMetadata").text.indexOf("<img src=") !== -1,
+            "Network markup was interpreted instead of displayed literally")
+          scheduled.game = originalScheduled
+          wait(25)
           var view = 640 - 164
           var oldCount = Math.floor((view + Commons.Style.spacing.md) / (oldScheduled.height + Commons.Style.spacing.md))
           var newCount = Math.floor((view - 48 + Commons.Style.spacing.md) / (scheduled.height + Commons.Style.spacing.md))

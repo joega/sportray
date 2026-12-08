@@ -74,7 +74,10 @@ Picking a team never silently enables or follows its league.
 slates from leagues you follow. **All teams** and favorite-team tabs narrow the
 selected day's games. Each matchup has the same compact card: team logo and
 opponent on the left, start time or score on the right, with league, game status,
-and venue below. Narrow panels place the time or score beneath the matchup.
+and venue below. Provider-listed TV and streaming networks appear beside Home/Away
+when available. Radio stations are excluded; network listings may vary by region
+and do not guarantee local access. Missing listings leave the card unchanged.
+Narrow panels place the time or score beneath the matchup.
 The selected team leads its card; each game appears once. Completed cards show
 **W** or **L** beside the score for that leading team when the final match score
 establishes the result. Tied or unavailable scores stay neutral; a penalty winner

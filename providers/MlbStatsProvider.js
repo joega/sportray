@@ -155,6 +155,7 @@ function boundaryGame(game) {
     awayScore: scoreFor(game.teams && game.teams.away, normalizedStatus),
     homeScore: scoreFor(game.teams && game.teams.home, normalizedStatus),
     venue: isRecord(game.venue) ? cleanString(game.venue.name) : null,
+    broadcasts: [],
     link: buildGameUrl(providerGameId),
     lastUpdated: null,
     isValid: true

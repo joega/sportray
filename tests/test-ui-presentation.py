@@ -32,7 +32,9 @@ EXACT_COMPONENTS = tuple(Path("components") / name for name in (
     "LoadingState.qml", "MonthCalendar.qml", "SportAtmosphere.qml",
     "OutcomeBadge.qml", "GameRow.qml", "MatchupScoreboard.qml", "PresentationTokens.qml", "GameActions.qml", "TeamScheduleLink.qml", "TeamTabs.qml", "DateCarousel.qml",
     "FollowingOverview.qml", "StatusNotice.qml", "LeagueStatus.qml", "StandingsStatus.qml", "NextGameCard.qml",
-    "GameDetailView.qml", "StandingsRow.qml", "StandingsHeader.qml", "TicketStrip.qml", "TicketOverlay.qml"))
+    "GameDetailView.qml", "StandingsRow.qml", "StandingsHeader.qml", "TicketStrip.qml", "TicketOverlay.qml")) + tuple(Path(name) for name in (
+        "model/Formatters.js", "model/GameModel.js", "model/CalendarDiskCachePolicy.js",
+        "providers/EspnProvider.js", "providers/NhlProvider.js", "providers/MlbStatsProvider.js"))
 
 
 def stage(base, case):

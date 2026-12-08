@@ -4,6 +4,8 @@ import QtTest as Test
 import Quickshell
 import qs.Commons as Commons
 import "../../components" as Components
+import "../../model/CalendarDiskCachePolicy.js" as CalendarCache
+import "../../model/Formatters.js" as Formatters
 
 ShellRoot {
   id: root
@@ -71,6 +73,12 @@ ShellRoot {
           if(row.dashboardCard){
             var card=findChild(row,"scheduleMatchup")
             check(card&&card.scheduleCard,"Team agenda lost its shared schedule card")
+            if(card.broadcastLabel){
+              check(findChild(card,"gameMetadata").text.indexOf(card.broadcastLabel)!==-1,"Schedule card omitted its networks")
+              check(row.Accessible.name.indexOf("TV and streaming: "+card.broadcastLabel)!==-1,"Schedule action omitted accessible networks")
+              var saved=CalendarCache.createDay("nhl",row.dateKey,[card.game],1)
+              check(Formatters.formatBroadcasts(saved.games[0])===card.broadcastLabel,"QML sequence broadcasts lost during calendar persistence")
+            }
             var names=findChild(card,"gameMatchupNames")
             var result=findChild(card,card.stacked?"gameResultStacked":"gameResult")
             check(names&&result&&result.visible,"Shared schedule card lost matchup or result")
@@ -105,6 +113,9 @@ ShellRoot {
           check(calendar.chooserOpen===false,"Closed chooser claimed ownership")
           var gameRows=rows()
           check(calendar.agendaEntries.length===root.fixture.team.length,"Uniform agenda lost or duplicated an upcoming game")
+          var networkRows=rows().filter(function(row){return row.game.broadcasts && row.game.broadcasts.length>0})
+          check(networkRows.length>0,"Broadcast fixture did not exercise a real schedule card")
+          check(findChild(networkRows[0],"scheduleMatchup").broadcastLabel==="NESN, TNT","QML sequence lost supplied schedule networks")
           check(gameRows.length===calendar.agendaEntries.length,"Date headings displaced game indexes")
           check(gameRows[0].sectionLabel==="Tomorrow","First date heading missing")
           check(gameRows.some(function(row){return row.sectionLabel==="Wed, Dec 2"}),"Later date heading missing")
