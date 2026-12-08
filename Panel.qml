@@ -172,6 +172,8 @@ Panel {
   readonly property var followingProjection: FollowingPresentation.project(panelPresentation.following, root.followingFilterId, root.followingTeamId)
   readonly property bool followingControlsVisible: root.activeDestination === "following"
     && !root.standingsOpen && !root.calendarOpen
+  readonly property var followingScheduleTeam: root.followingControlsVisible
+    ? TeamSchedulePolicy.resolve(root.followingTeamId, root.pickerTeams, root.enabledLeagues) : null
   readonly property var tabItems: buildTabItems()
   readonly property var sportOptions: buildSportOptions()
   readonly property var sportsPicker: leaguePicker
@@ -597,6 +599,12 @@ Panel {
     var pending = root.pendingResultFocus
     if (!pending || root.detailOpen || root.scheduleOpen || root.settingsOpen) return
     if (pending.key !== root.resultContextKey(root.activeDestination)) { root.pendingResultFocus = null; return }
+    if (teamScheduleShortcuts.visible && (pending.focusId === "following-upcoming" || pending.focusId === "following-results")) {
+      root.pendingResultFocus = null
+      root.resultActionFocus = ""
+      teamScheduleShortcuts.focusView(pending.focusId === "following-results" ? "results" : "upcoming")
+      return
+    }
     if (pending.rowId && pending.rowId !== root.selectedRowId) {
       if (!root.activeView.loading) root.pendingResultFocus = null
       return
@@ -616,15 +624,16 @@ Panel {
     return true
   }
 
-  function openTeamSchedule(teamId, focusId) {
+  function openTeamSchedule(teamId, focusId, initialViewId) {
     var team = TeamSchedulePolicy.resolve(teamId, root.pickerTeams, root.enabledLeagues)
     if (!team || !root.opened) return false
     if (!root.scheduleOpen) root.pushNavigation(root.captureNavigationContext(focusId))
     root.closeGameActions()
     root.upcomingTeamId = team.id
-    root.upcomingViewId = "upcoming"
+    root.upcomingViewId = AgendaPresentation.normalizeView(initialViewId)
     root.upcomingViewContexts = []
-    root.upcomingWindowStart = root.todayDateKey
+    root.upcomingWindowStart = root.upcomingViewId === "results"
+      ? DateModel.addDays(root.todayDateKey, -34) : root.todayDateKey
     root.upcomingBrowseDate = root.selectedDateKey
     root.upcomingMonthKey = CalendarModel.monthKey(root.todayDateKey)
     root.showSchedule()
@@ -1585,7 +1594,7 @@ Panel {
       // The installed catcher runs BeforeItem and otherwise consumes panel
       // navigation keys before an active editor can receive them. Let the
       // editor own all keys, including Escape, while it has focus.
-      blocked: root.helpOpen || root.scheduleOpen || root.gameActionsOpen || teamTabs.inputActive || KeyboardRoutingPolicy.catcherBlocked(
+      blocked: root.helpOpen || root.scheduleOpen || root.gameActionsOpen || teamTabs.inputActive || teamScheduleShortcuts.inputActive || KeyboardRoutingPolicy.catcherBlocked(
         settingsHub.inputActive, (sportsPicker && sportsPicker.popupOpen) || followingOverview.popupOpen)
       onCloseRequested: root.detailOpen ? root.closeDetail()
         : root.settingsOpen ? root.closeUtility()
@@ -2171,8 +2180,32 @@ Panel {
                 teams: root.followingTeams
                 teamLogos: FollowingPresentation.teamLogos(root.normalizedGames)
                 selectedTeamId: root.followingTeamId
+                downToControls: teamScheduleShortcuts.visible
                 imageStore: root.logoImageStore
                 onTeamSelected: function(teamId) { root.setFollowingTeam(teamId) }
+                onPanelSwitchRequested: function(direction) { root.switchPanel(direction) }
+                onControlNavigationRequested: teamScheduleShortcuts.focusView("upcoming")
+                onHelpRequested: root.openShortcutHelp()
+                onExitRequested: {
+                  root.tabStripFocused = false
+                  root.moveResultCursor(1)
+                  keyCatcher.forceActiveFocus()
+                }
+              }
+
+              TeamScheduleShortcuts {
+                id: teamScheduleShortcuts
+                objectName: "followingScheduleShortcuts"
+                width: parent.width
+                visible: root.followingControlsVisible && root.followingScheduleTeam !== null
+                height: visible ? implicitHeight : 0
+                teamName: root.followingScheduleTeam ? root.followingScheduleTeam.name : "Selected team"
+                onVisibleChanged: if (visible) root.queuePanelHeightRecalculation()
+                onImplicitHeightChanged: if (visible) root.queuePanelHeightRecalculation()
+                onViewRequested: function(viewId) {
+                  root.openTeamSchedule(root.followingTeamId, "following-" + viewId, viewId)
+                }
+                onTeamsFocusRequested: teamTabs.focusSelected()
                 onPanelSwitchRequested: function(direction) { root.switchPanel(direction) }
                 onHelpRequested: root.openShortcutHelp()
                 onExitRequested: {

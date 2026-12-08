@@ -87,10 +87,17 @@ is never guessed from a tied score. Retained results keep their stale label and 
 quieter badge. Live, upcoming, and completed groups keep a busy day easy to scan.
 
 Team tabs filter already loaded scores; they do not request a multi-day schedule.
+For a selected enabled favorite, **Upcoming →** and **Recent results →** open its
+35-day team agenda directly, including on an empty score day. Upcoming starts at
+today; Recent results ends today. Back restores the selected team, score date,
+filter, viewport, and the shortcut you opened.
+Compact empty views keep their recovery action fully visible.
 Select either team name or use Game actions to open its longer schedule.
 Favorites stay in the tab rail on empty days; disabled leagues are labeled.
 Back restores your team tab, filter, selected game, and scroll position.
 Reopening the panel starts at All teams.
+
+<p><a href="screenshots/sportray-team-shortcuts.png"><img src="screenshots/sportray-team-shortcuts.png" alt="Selected favorite on an empty score day with direct Upcoming and Recent results schedule shortcuts" width="320"></a></p>
 
 The filter beside the league chooser counts loaded games; **All**, **Live**,
 and **Favorites** help narrow a busy day. Live includes intermissions;
@@ -242,7 +249,7 @@ up to 2.5 seconds to finish.
 | `Menu` / `Shift+F10` | Open Game actions for the selected score row. |
 | `Ctrl+Z` | Undo the latest favorite or alert change outside editors and menus. |
 | `?` | Show shortcuts for the current view outside editors and menus. |
-| `B` | Focus favorite-team tabs in Following or team schedules. Left/Right selects a team; Down or Escape leaves the rail. |
+| `B` | Focus favorite-team tabs in Following or team schedules. Left/Right selects a team; Down reaches available Following schedule shortcuts or leaves the rail. Escape leaves the rail. |
 | `V` | Review leagues while browsing Favorite teams. |
 | `F` / `/` | Filter leagues / search while browsing Favorite teams. |
 | Arrow keys | Move through the active chooser, rows, or detail/settings actions. Left/Right scrolls a long scoring table in details. |
@@ -257,6 +264,11 @@ navigation rather than cycling through Sportray's actions. Native dropdowns,
 Game actions, and the calendar keep their own Tab navigation.
 Use the **?** button when shown for the same contextual keyboard help. Escape
 closes the help sheet and returns focus to the control you were using.
+
+From a selected enabled team tab in Following, Down focuses its schedule shortcuts.
+Left/Right chooses Upcoming or Recent results; Enter opens it. Up returns to the
+team tabs, and Down or Escape returns to scores. These shortcuts keep the shell's
+Tab / Shift+Tab navigation to neighboring panels.
 
 Inside the global calendar, arrows move between dates, Page Up / Page Down change
 months, and Enter previews the focused day. In a team schedule, Page Up / Page Down
@@ -338,6 +350,7 @@ SPORTRAY_TEST_ARTIFACT_DIR=/tmp/sportray-ui python3 tests/test-ui-presentation.p
 cp /tmp/sportray-ui/ui-light/upcoming.png screenshots/sportray-calendar.png
 cp /tmp/sportray-ui/ui-light/calendar-global.png screenshots/sportray-calendar-global.png
 cp /tmp/sportray-ui/ui-light/team-results.png screenshots/sportray-results.png
+cp /tmp/sportray-ui/ui-light/following-team.png screenshots/sportray-team-shortcuts.png
 ```
 
 </details>

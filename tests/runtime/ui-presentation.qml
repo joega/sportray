@@ -1041,6 +1041,9 @@ ShellRoot {
         naturalKey(panel, Qt.Key_Left)
         same(panel.followingTeamId, firstTeamId, "Left did not restore the previous favorite team")
         naturalKey(panel, Qt.Key_Down)
+        check(panel.testTeamScheduleShortcuts.inputActive && panel.testCatcher.blocked,
+          "Down from a selected team did not reach its schedule shortcuts")
+        naturalKey(panel, Qt.Key_Down)
         check(!rail.inputActive && panel.testCatcher.activeFocus && !panel.testCatcher.blocked,
           "Down did not return keyboard ownership to scores")
         naturalKey(panel, Qt.Key_B)
@@ -1081,6 +1084,7 @@ ShellRoot {
         same(panel.followingTeamId, firstTeamId, "Pointer team tab did not filter scores")
         naturalKey(panel, Qt.Key_Down)
         var teamIndex = panel.displayRows.findIndex(function(row) { return row.kind === "game" })
+        if (panel.testTeamScheduleShortcuts.inputActive) naturalKey(panel, Qt.Key_Down)
         check(teamIndex >= 0, "Selected team has no detail route")
         panel.setSelectedRow(teamIndex)
         settle(panel)
@@ -1160,6 +1164,103 @@ ShellRoot {
         same(JSON.stringify([fetch.refreshCalls, fetch.globalRequests.length, fetch.upcomingRequests.length]),
           JSON.stringify(requestCounts), "Team filtering started an extra provider or schedule request")
         same(panel.navigationStack.length, 0, "Team-filtered Back routes leaked navigation history")
+      }
+      function checkFollowingScheduleShortcuts(panel) {
+        panel.selectDestination("following"); panel.setFollowingTeam("");panel.setFollowingFilter("all");settle(panel)
+        var controls=panel.testTeamScheduleShortcuts, rail=panel.testTeamTabs
+        var settings=store.settings, preferences=JSON.stringify(settings), states=fetch.leagueStates
+        var scoreDate=panel.selectedDateKey, teamId=panel.followingTeams.filter(function(team){return team.enabled})[0].id
+        check(!controls.visible,"All teams must not advertise a single-team schedule")
+        panel.setFollowingTeam(teamId);settle(panel)
+        check(controls.visible&&controls.height>0,"Selected favorite lost its schedule shortcuts")
+        var upcoming=findChild(controls,"followingUpcoming"), results=findChild(controls,"followingResults")
+        for(var button of [upcoming,results]){
+          var point=button.mapToItem(controls,0,0)
+          check(point.x>=-1&&point.y>=-1&&point.x+button.width<=controls.width+1&&point.y+button.height<=controls.height+1,
+            "Schedule shortcut escaped adaptive layout")
+          var label=find(button,function(item){return item.visible&&"paintedWidth"in item&&item.text===button.text})
+          check(label&&label.paintedWidth<=button.width+1,"Schedule shortcut text clipped")
+        }
+        panel.testCatcher.forceActiveFocus();naturalKey(panel,Qt.Key_B);naturalKey(panel,Qt.Key_Down)
+        check(upcoming.activeFocus&&controls.inputActive&&panel.testCatcher.blocked,"Keyboard route did not reach schedule shortcuts")
+        naturalKey(panel,Qt.Key_Right);check(results.activeFocus,"Right did not choose Recent results shortcut")
+        naturalKey(panel,Qt.Key_Up);check(rail.inputActive,"Up did not restore team rail")
+        naturalKey(panel,Qt.Key_Down)
+        var directions=[]
+        function record(direction){directions.push(direction)}
+        controls.panelSwitchRequested.connect(record)
+        naturalKey(panel,Qt.Key_Tab);naturalKey(panel,Qt.Key_Backtab,Qt.ShiftModifier)
+        controls.panelSwitchRequested.disconnect(record)
+        same(JSON.stringify(directions),JSON.stringify([1,-1]),"Schedule shortcuts swallowed shell Tab routes")
+        var feedback=store.feedbackAction, undoCount=store.successfulUndos
+        store.feedbackAction={id:910,summary:"Fixture favorite change",undone:false,severity:"info"}
+        naturalKey(panel,Qt.Key_Z,Qt.ControlModifier)
+        same(store.successfulUndos,undoCount+1,"Schedule shortcuts swallowed global Undo")
+        store.feedbackAction=feedback
+        naturalKey(panel,Qt.Key_Question,Qt.ShiftModifier)
+        check(panel.helpOpen,"Schedule shortcuts lost contextual help")
+        naturalKey(panel,Qt.Key_Escape);check(controls.inputActive,"Help did not restore shortcut focus")
+        naturalKey(panel,Qt.Key_Down);check(panel.testCatcher.activeFocus&&!panel.testCatcher.blocked,"Down did not restore scores")
+
+        function checkOpen(mode,before){
+          check(panel.scheduleOpen&&panel.upcomingTeamId===teamId,"Shortcut did not open the selected canonical team")
+          same(panel.upcomingViewId,mode,"Shortcut opened wrong schedule mode")
+          same(fetch.upcomingRequests.length,before+1,"Shortcut started more than one schedule intent")
+          var request=fetch.upcomingRequests[before]
+          same(request.teamId,teamId)
+          same(request.startDate,mode==="results"?DateModel.addDays(panel.todayDateKey,-34):panel.todayDateKey,"Shortcut used selected score date instead of current schedule window")
+          same(request.endDate,DateModel.addDays(request.startDate,34),"Shortcut lost 35-day window")
+        }
+        var selectedId=panel.selectedRowId, selectedY=selectedId?rowViewportY(panel,selectedId):0
+        var before=fetch.upcomingRequests.length
+        mouseClick(results,results.width/2,results.height/2);settle(panel);checkOpen("results",before)
+        naturalKey(panel,Qt.Key_Escape)
+        check(!panel.scheduleOpen&&results.activeFocus,"Back lost Recent results chrome focus")
+        same(panel.followingTeamId,teamId);same(panel.selectedDateKey,scoreDate);same(panel.selectedRowId,selectedId)
+        if(selectedId)check(Math.abs(rowViewportY(panel,selectedId)-selectedY)<1,"Shortcut Back moved loaded-day score context")
+
+        fetch.leagueStates=states.map(function(state){return Object.assign({},state,{games:[],loading:false,stale:false,hasData:true,errorCode:"",errorSummary:""})})
+        function checkCompactRecovery(){
+          var emptyIndex=panel.displayRows.findIndex(function(row){return row.kind==="empty"})
+          var emptyDelegate=panel.testList.itemAtIndex(emptyIndex)
+          check(emptyDelegate!==null,"Empty-day recovery delegate was not rendered")
+          var fitted=panel.testHost.fittedContentHeight(panel.panelContentHeightRequest,Commons.Style.space(740))
+          var compactBody=fitted-(panel.testHost.height-panel.testList.height)
+          check(compactBody>=emptyDelegate.height-1,"Compact panel request clips empty-day recovery: "+compactBody+" < "+emptyDelegate.height)
+        }
+        // Allow the production resize timer to settle without the fixed-viewport
+        // helper clearing its pending measurement request.
+        panel.selectDate(DateModel.addDays(panel.todayDateKey,-10));panel.setFollowingFilter("all");wait(700)
+        checkCompactRecovery()
+        capture("following-team",window.contentItem)
+        panel.setFollowingFilter("live");settle(panel)
+        var emptyDate=panel.selectedDateKey
+        check(!panel.resultRows.some(function(row){return row.kind==="game"}),"Empty-day fixture retained games")
+        check(controls.visible,"Empty day removed selected team's schedule shortcuts")
+        panel.testCatcher.forceActiveFocus();naturalKey(panel,Qt.Key_B);naturalKey(panel,Qt.Key_Down)
+        before=fetch.upcomingRequests.length;naturalKey(panel,Qt.Key_Return);checkOpen("upcoming",before)
+        keyClick(Qt.Key_Escape);wait(700)
+        check(upcoming.activeFocus&&!panel.scheduleOpen,"Empty-day Back lost Upcoming shortcut focus")
+        checkCompactRecovery()
+        same(panel.followingTeamId,teamId);same(panel.followingFilterId,"live");same(panel.selectedDateKey,emptyDate)
+        naturalKey(panel,Qt.Key_Right);before=fetch.upcomingRequests.length
+        naturalKey(panel,Qt.Key_Return);checkOpen("results",before)
+        keyClick(Qt.Key_Escape);wait(700)
+        check(results.activeFocus&&!panel.scheduleOpen,"Empty-day Back lost results shortcut focus")
+        checkCompactRecovery()
+        same(panel.followingTeamId,teamId);same(panel.followingFilterId,"live");same(panel.selectedDateKey,emptyDate)
+        var league=teamId.split(":")[0]
+        store.settings=Object.assign({},settings,{enabledLeagues:settings.enabledLeagues.filter(function(id){return id!==league})});settle(panel)
+        check(!controls.visible,"Disabled league exposed schedule shortcuts")
+        before=fetch.upcomingRequests.length
+        check(!panel.openTeamSchedule(teamId,"following-results","results"),"Disabled team admitted direct schedule")
+        same(fetch.upcomingRequests.length,before,"Disabled shortcut started provider work")
+        store.settings=Object.assign({},settings,{favoriteTeamIds:settings.favoriteTeamIds.filter(function(id){return id!==teamId})});settle(panel)
+        check(panel.followingTeamId===""&&!controls.visible,"Removed favorite retained orphaned shortcuts")
+        store.settings=settings;fetch.leagueStates=states;panel.selectDate(scoreDate)
+        panel.setFollowingTeam("");panel.setFollowingFilter("all");panel.testCatcher.forceActiveFocus();settle(panel)
+        same(JSON.stringify(store.settings),preferences,"Schedule shortcuts changed preferences")
+        same(panel.navigationStack.length,0,"Schedule shortcuts leaked Back frames")
       }
       function checkProductionDirection(panel) {
         panel.selectDestination("following")
@@ -1402,6 +1503,7 @@ ShellRoot {
           capture("following")
           checkProductionDirection(panel)
           checkTeamTabs(panel)
+          checkFollowingScheduleShortcuts(panel)
           checkSchedulePage(panel)
           checkFollowingPolish(panel)
 

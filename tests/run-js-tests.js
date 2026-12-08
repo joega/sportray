@@ -4382,7 +4382,7 @@ test("active editors own catcher shortcuts while Escape and navigation stay rout
   const panel = readSource("Panel.qml");
   const hub = readSource("components/SettingsHub.qml");
   const picker = readSource("components/TeamPicker.qml");
-  assert.match(panel, /blocked: root\.helpOpen \|\| root\.scheduleOpen \|\| root\.gameActionsOpen \|\| teamTabs\.inputActive \|\| KeyboardRoutingPolicy\.catcherBlocked\(/);
+  assert.match(panel, /blocked: root\.helpOpen \|\| root\.scheduleOpen \|\| root\.gameActionsOpen \|\| teamTabs\.inputActive \|\| teamScheduleShortcuts\.inputActive \|\| KeyboardRoutingPolicy\.catcherBlocked\(/);
   assert.match(panel, /property bool scheduleOpen: false/);
   assert.match(panel, /id: upcomingPage/);
   assert.doesNotMatch(panel, /id: upcomingPopup/);

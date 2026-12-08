@@ -31,9 +31,9 @@ EXACT_COMPONENTS = tuple(Path("components") / name for name in (
     "SettingsHub.qml", "SportsSettings.qml", "TeamPicker.qml", "SettingsView.qml", "TickerSettings.qml", "SettingsToggle.qml",
     "LoadingState.qml", "MonthCalendar.qml", "SportAtmosphere.qml",
     "OutcomeBadge.qml", "GameRow.qml", "MatchupScoreboard.qml", "PresentationTokens.qml", "GameActions.qml", "TeamScheduleLink.qml", "TeamTabs.qml", "DateCarousel.qml",
-    "FollowingOverview.qml", "StatusNotice.qml", "LeagueStatus.qml", "StandingsStatus.qml", "NextGameCard.qml",
+    "FollowingOverview.qml", "TeamScheduleShortcuts.qml", "StatusNotice.qml", "LeagueStatus.qml", "StandingsStatus.qml", "NextGameCard.qml",
     "GameDetailView.qml", "StandingsRow.qml", "StandingsHeader.qml", "TicketStrip.qml", "TicketOverlay.qml")) + tuple(Path(name) for name in (
-        "model/Formatters.js", "model/GameModel.js", "model/CalendarDiskCachePolicy.js", "model/AgendaPresentation.js",
+        "model/Formatters.js", "model/GameModel.js", "model/CalendarDiskCachePolicy.js", "model/AgendaPresentation.js", "model/ShortcutPresentation.js",
         "providers/EspnProvider.js", "providers/NhlProvider.js", "providers/MlbStatsProvider.js"))
 
 
@@ -95,7 +95,7 @@ def stage(base, case):
                "testFeedback": "actionFeedbackView", "testShortcutPopup": "shortcutPopup",
                "testHelpButton": "helpButton",
                "testCalendarButton": "calendarButton", "testFollowingOverview": "followingOverview",
-               "testTeamTabs": "teamTabs"}
+               "testTeamTabs": "teamTabs", "testTeamScheduleShortcuts": "teamScheduleShortcuts"}
     instrumentation = "\n".join("  property alias " + key + ": " + value
         for key, value in aliases.items()) + "\n"
     text = text.replace(marker, instrumentation + marker, 1)
@@ -183,12 +183,15 @@ class UiPresentationTests(unittest.TestCase):
             with self.subTest(case=case["name"]), tempfile.TemporaryDirectory(prefix="sportray-ui-test-") as temporary:
                 base = Path(temporary)
                 config, env, captures = stage(base, case)
+                native_log = base / "native.log"
                 try:
-                    result = subprocess.run(["/usr/bin/quickshell", "-n", "--no-color", "-p", str(config)],
-                                            env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=150)
-                    transcript = result.stdout.decode(errors="replace")
+                    # Keep native diagnostics available if the wrapper is interrupted.
+                    with native_log.open("wb") as log:
+                        result = subprocess.run(["/usr/bin/quickshell", "-n", "--no-color", "-p", str(config)],
+                                                env=env, stdout=log, stderr=subprocess.STDOUT, timeout=150)
+                    transcript = native_log.read_text(errors="replace")
                 except subprocess.TimeoutExpired as error:
-                    transcript = (error.stdout or b"").decode(errors="replace")
+                    transcript = native_log.read_text(errors="replace")
                     self.fail("UI test timed out:\n" + transcript)
                 destination = os.environ.get("SPORTRAY_TEST_ARTIFACT_DIR")
                 if destination:

@@ -11,6 +11,7 @@ FocusScope {
   property var teams: []
   property string allTeamsLabel: "All teams"
   property bool nativeTabNavigation: false
+  property bool downToControls: false
   property string selectedTeamId: ""
   property var imageStore: null
   property var teamLogos: ({})
@@ -56,7 +57,10 @@ FocusScope {
   }
   Keys.onLeftPressed: root.moveSelection(-1)
   Keys.onRightPressed: root.moveSelection(1)
-  Keys.onDownPressed: root.exitRequested()
+  Keys.onDownPressed: {
+    if (root.downToControls) root.controlNavigationRequested(1)
+    else root.exitRequested()
+  }
   Keys.onUpPressed: root.exitRequested()
   Keys.onEscapePressed: root.exitRequested()
   Keys.onTabPressed: function(event) { root.handleTab(event, 1) }
