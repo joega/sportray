@@ -17,6 +17,17 @@ FocusScope {
   property var teamLogos: ({})
   readonly property var options: [{id: "", label: root.allTeamsLabel, logoUrl: "", enabled: true}].concat(root.teams)
   readonly property bool inputActive: root.activeFocus && root.visible
+  property int layoutRevision: 0
+  readonly property real naturalContentWidth: {
+    var revision = root.layoutRevision
+    var total = Math.max(0, tabs.count - 1) * tabRow.spacing
+    for (var i = 0; i < tabs.count; i++) {
+      var item = tabs.itemAt(i)
+      if (item) total += item.naturalWidth
+    }
+    return total
+  }
+  readonly property bool overflowing: root.naturalContentWidth > root.width + 1
   signal teamSelected(string teamId)
   signal exitRequested()
   signal panelSwitchRequested(int direction)
@@ -35,14 +46,19 @@ FocusScope {
         ? item.x + item.width - rail.width : rail.contentX))
   }
   function focusSelected() {
+    var item = root.selectedTab()
+    if (item) { item.forceActiveFocus(); root.reveal(item) }
+  }
+  function selectedTab() {
     for (var i = 0; i < tabs.count; i++) {
       var item = tabs.itemAt(i)
-      if (item && item.teamId === root.selectedTeamId) {
-        item.forceActiveFocus()
-        root.reveal(item)
-        return
-      }
+      if (item && item.teamId === root.selectedTeamId) return item
     }
+    return null
+  }
+  function scrollRail(direction) {
+    rail.contentX = Math.max(0, Math.min(Math.max(0, rail.contentWidth - rail.width),
+      rail.contentX + (direction < 0 ? -1 : 1) * Math.max(1, rail.width * 0.8)))
   }
   function handleTab(event, direction) {
     if (root.nativeTabNavigation) root.controlNavigationRequested(direction)
@@ -68,21 +84,46 @@ FocusScope {
   Keys.onPressed: function(event) {
     if (event.text === "?") { root.helpRequested(); event.accepted = true }
   }
-  onSelectedTeamIdChanged: {
-    for (var i = 0; i < tabs.count; i++) {
-      var item = tabs.itemAt(i)
-      if (item && item.teamId === root.selectedTeamId) root.reveal(item)
-    }
-  }
+  onSelectedTeamIdChanged: root.reveal(root.selectedTab())
 
   Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: visual.line }
+  SemanticActionButton {
+    id: previousTeams
+    objectName: "previousTeams"
+    anchors.left: parent.left
+    anchors.verticalCenter: parent.verticalCenter
+    size: Commons.Style.space(28)
+    visible: root.overflowing
+    enabled: rail.contentX > 1
+    iconName: "chevronLeft"
+    tooltipText: "Scroll teams left"
+    onClicked: root.scrollRail(-1)
+  }
+  SemanticActionButton {
+    id: nextTeams
+    objectName: "nextTeams"
+    anchors.right: parent.right
+    anchors.verticalCenter: parent.verticalCenter
+    size: Commons.Style.space(28)
+    visible: root.overflowing
+    enabled: rail.contentX + rail.width < rail.contentWidth - 1
+    iconName: "chevronRight"
+    tooltipText: "Scroll teams right"
+    onClicked: root.scrollRail(1)
+  }
   Flickable {
     id: rail
+    objectName: "teamRailViewport"
     anchors.fill: parent
+    anchors.leftMargin: root.overflowing ? previousTeams.width + Commons.Style.spacing.xxs : 0
+    anchors.rightMargin: root.overflowing ? nextTeams.width + Commons.Style.spacing.xxs : 0
     contentWidth: tabRow.width
     contentHeight: height
     boundsBehavior: Flickable.StopAtBounds
     flickableDirection: Flickable.HorizontalFlick
+    clip: true
+    onWidthChanged: root.reveal(root.selectedTab())
+    onContentWidthChanged: root.reveal(root.selectedTab())
     QQC.ScrollBar.horizontal: QQC.ScrollBar { policy: QQC.ScrollBar.AsNeeded }
     Row {
       id: tabRow
@@ -91,13 +132,16 @@ FocusScope {
       Repeater {
         id: tabs
         model: root.options
+        onItemAdded: root.layoutRevision++
+        onItemRemoved: root.layoutRevision++
         Item {
           id: tab
           required property var modelData
           readonly property string teamId: modelData.id
           readonly property bool current: teamId === root.selectedTeamId
-          width: Math.min(root.width, Math.max(Commons.Style.space(88), label.implicitWidth
-            + (teamId ? Commons.Style.space(22) + Commons.Style.space(6) : 0) + Commons.Style.space(16)))
+          readonly property real naturalWidth: Math.max(Commons.Style.space(88), label.implicitWidth
+            + (teamId ? Commons.Style.space(22) + Commons.Style.space(6) : 0) + Commons.Style.space(16))
+          width: Math.min(rail.width, naturalWidth)
           height: tabRow.height
           activeFocusOnTab: !root.nativeTabNavigation || current || activeFocus
           Accessible.role: Accessible.PageTab

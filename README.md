@@ -98,6 +98,8 @@ Select either team name or use Game actions to open its longer schedule.
 Favorites stay in the tab rail on empty days; disabled leagues are labeled.
 Back restores your team tab, filter, selected game, and scroll position.
 Reopening the panel starts at All teams.
+When favorite-team tabs extend past the panel, the side arrows scroll to more
+teams without changing your selection. Keyboard Left/Right still switches teams.
 
 <p><a href="screenshots/sportray-team-shortcuts.png"><img src="screenshots/sportray-team-shortcuts.png" alt="Selected favorite on an empty score day with direct Upcoming and Recent results schedule shortcuts" width="320"></a></p>
 

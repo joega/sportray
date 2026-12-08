@@ -102,11 +102,74 @@ ShellRoot {
 
         }
       }
+      function checkTeamRail(){
+        calendar.visible=false
+        var component=Qt.createComponent(Qt.resolvedUrl("../../components/TeamTabs.qml"))
+        check(component.status===Component.Ready,component.errorString())
+        var probe=component.createObject(window.contentItem,{x:16,y:48,width:window.width-32})
+        check(probe!==null,component.errorString())
+        var viewport=findChild(probe,"teamRailViewport")
+        var previous=findChild(probe,"previousTeams"),next=findChild(probe,"nextTeams")
+        wait(30)
+        check(!probe.overflowing&&!previous.visible&&!next.visible,"Single fitting tab kept empty scroll controls")
+        var choices=[],switches=[],controls=[]
+        probe.teamSelected.connect(function(id){choices.push(id);probe.selectedTeamId=id})
+        probe.panelSwitchRequested.connect(function(direction){switches.push(direction)})
+        probe.controlNavigationRequested.connect(function(direction){controls.push(direction)})
+        probe.teams=Array.from({length:8},function(_,index){return {id:"nhl:scroll-"+index,
+          label:index===7?"VeryLongFavoriteTeamName".repeat(5)+" <b>literal</b> · disabled":"Favorite team "+index,enabled:index!==7}})
+        wait(40)
+        var height=probe.height
+        check(probe.overflowing&&previous.visible&&next.visible,"Overflowing favorites hid scroll controls")
+        check(!previous.enabled&&next.enabled,"First edge has wrong scroll availability")
+        check(!previous.activeFocusOnTab&&!next.activeFocusOnTab,"Scroll arrows added shell Tab stops")
+        check(previous.Accessible.name==="Scroll teams left"&&next.Accessible.name==="Scroll teams right",
+          "Scroll arrows lost accessible direction labels")
+        check(viewport.width>0&&viewport.x>=previous.width&&viewport.x+viewport.width<=next.x,
+          "Team viewport overlaps its scroll arrows")
+        capture("team-scroll-start")
+        mouseClick(next,next.width/2,next.height/2);wait(20)
+        check(viewport.contentX>0&&previous.enabled,"Pointer scroll did not reveal later favorites")
+        check(choices.length===0&&probe.selectedTeamId==="","Paging selected a team")
+        capture("team-scroll-middle")
+        // Assistive activation uses the same guarded action and stays bounded.
+        for(var i=0;i<24&&next.enabled;i++)next.Accessible.pressAction()
+        wait(20)
+        check(!next.enabled&&previous.enabled,"Last edge has wrong scroll availability")
+        check(Math.abs(viewport.contentX-(viewport.contentWidth-viewport.width))<1,"Team scroll escaped its last edge")
+        check(choices.length===0,"Assistive scrolling selected a team")
+        var last=items(probe,function(item){return "teamId"in item&&item.teamId==="nhl:scroll-7"&&"current"in item},[])[0]
+        check(last&&last.width<=viewport.width+1,"Long favorite tab escaped viewport width")
+        check(last.Accessible.name.indexOf("<b>literal</b>")!==-1,"Elided team lost full accessible name")
+        mouseClick(last,last.width/2,last.height/2);wait(20)
+        check(choices.length===1&&probe.selectedTeamId==="nhl:scroll-7","Revealed last favorite was not selectable once")
+        keyClick(Qt.Key_Left);wait(20)
+        check(probe.selectedTeamId==="nhl:scroll-6"&&probe.inputActive,"Keyboard selection failed after paging")
+        var active=probe.selectedTab(),point=active.mapToItem(viewport,0,0)
+        check(active.activeFocus&&point.x>=-1&&point.x+active.width<=viewport.width+1,"Keyboard did not reveal complete selected tab")
+        keyClick(Qt.Key_Tab);keyClick(Qt.Key_Backtab,Qt.ShiftModifier)
+        check(JSON.stringify(switches)==="[1,-1]","Overflow changed shell Tab routes")
+        probe.nativeTabNavigation=true;keyClick(Qt.Key_Tab);keyClick(Qt.Key_Backtab,Qt.ShiftModifier)
+        check(JSON.stringify(controls)==="[1,-1]","Overflow changed schedule Tab routes")
+        var fontSize=Commons.Style.fontBaseSize
+        Commons.Style.fontBaseSize=fontSize+4;wait(30)
+        active=probe.selectedTab();point=active.mapToItem(viewport,0,0)
+        check(point.x>=-1&&point.x+active.width<=viewport.width+1,"Font change hid active favorite")
+        Commons.Style.fontBaseSize=fontSize;wait(30)
+        probe.width=10000;wait(30)
+        check(!probe.overflowing&&!previous.visible&&!next.visible&&viewport.contentX===0,"Fitting rail retained arrows or scroll offset")
+        probe.width=window.width-32;wait(30)
+        check(probe.overflowing&&probe.height===height,"Resize changed one-row team rail height")
+        probe.selectedTeamId="";probe.teams=[];wait(30)
+        check(!probe.overflowing&&viewport.contentX===0,"Removing overflow left stale controls or offset")
+        probe.destroy();calendar.visible=true;wait(20)
+      }
       function run(){
         try{
           root.uiCase=JSON.parse(root.readText("ui-case.json"));root.fixture=JSON.parse(root.readText("agenda-fixture.json"))
           Commons.Color.loadUserShell("");Commons.Color.loadColors(root.readText("theme/colors.toml"));Commons.Color.loadShell(root.readText("theme/shell.toml"))
           Commons.Style.fontFamily="JetBrainsMono Nerd Font";Commons.Style.fontBaseSize=root.uiCase.fontSize;Commons.Style.cornerRadius=8
+          checkTeamRail()
           calendar.scheduleState=root.state(root.fixture.team,"nhl:6");wait(120)
           check(calendar.chooserOpen===false,"Closed chooser claimed ownership")
           var gameRows=rows()

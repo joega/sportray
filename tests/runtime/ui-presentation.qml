@@ -1015,6 +1015,15 @@ ShellRoot {
         var firstTeamId = rail.options[1].id
         var secondTeamId = rail.options[2].id
         var requestCounts = [fetch.refreshCalls, fetch.globalRequests.length, fetch.upcomingRequests.length]
+        var nextTeams = findChild(rail, "nextTeams")
+        var previousTeams = findChild(rail, "previousTeams")
+        check(rail.overflowing && nextTeams.visible && nextTeams.enabled, "Following overflow needs a discoverable scroll action")
+        mouseClick(nextTeams, nextTeams.width/2, nextTeams.height/2); wait(20)
+        same(panel.followingTeamId, "", "Team scrolling changed Following selection")
+        check(previousTeams.enabled, "Scrolled favorites cannot return left")
+        mouseClick(previousTeams, previousTeams.width/2, previousTeams.height/2); wait(20)
+        same(JSON.stringify([fetch.refreshCalls, fetch.globalRequests.length, fetch.upcomingRequests.length]),
+          JSON.stringify(requestCounts), "Team scrolling started provider or schedule work")
         naturalKey(panel, Qt.Key_B)
         check(rail.inputActive && panel.testCatcher.blocked, "B did not transfer keyboard ownership to team tabs")
         naturalKey(panel, Qt.Key_Right)
@@ -1074,12 +1083,22 @@ ShellRoot {
         store.feedbackAction = oldFeedback
         naturalKey(panel, Qt.Key_Down)
 
-        // Pointer selection uses actual tab geometry after the rail reveals
-        // its active item; no direct signal or root-filter call substitutes.
+        // Page to a visible pointer target before selecting it. No direct
+        // signal or root-filter call substitutes for the rendered controls.
         panel.setFollowingTeam("")
         settle(panel)
         var tab = find(rail, function(item) { return "teamId" in item && item.teamId === firstTeamId })
         check(tab !== null, "First favorite tab has no native pointer target")
+        var viewport = findChild(rail, "teamRailViewport")
+        for (var attempt = 0; attempt < rail.options.length * 2; attempt++) {
+          var target = tab.mapToItem(viewport, tab.width/2, tab.height/2)
+          if (target.x >= 0 && target.x < viewport.width) break
+          var scrollButton = target.x < 0 ? previousTeams : nextTeams
+          check(scrollButton.enabled, "Offscreen team has no usable scroll arrow")
+          mouseClick(scrollButton, scrollButton.width/2, scrollButton.height/2); wait(20)
+        }
+        var target = tab.mapToItem(viewport, tab.width/2, tab.height/2)
+        check(target.x >= 0 && target.x < viewport.width, "Team scrolling did not expose the pointer target")
         mouseClick(tab, tab.width / 2, tab.height / 2)
         settle(panel)
         same(panel.followingTeamId, firstTeamId, "Pointer team tab did not filter scores")
