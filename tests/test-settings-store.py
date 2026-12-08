@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Exercise the installed real Quickshell Io boundary in an isolated test home."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from native_test_artifacts import NativeArtifacts
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -58,21 +60,45 @@ class SettingsStoreRuntimeTests(unittest.TestCase):
                 environment.pop(name, None)
             command = ["/usr/bin/quickshell", "-n", "--no-color", "-p",
                 str(config_dir)]
-            process = subprocess.Popen(command, env=environment,
-                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            try:
-                self.observe(process, state_file, environment)
-            finally:
-                if process.poll() is None:
-                    process.terminate()
-                    try:
-                        process.wait(timeout=2)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                process.wait(timeout=2)
-                process.stdout.close()
+            captures = isolated / "captures"
+            captures.mkdir()
+            artifacts = NativeArtifacts(captures,
+                subdirectory="settings-store-" + ("existing-parent" if parent_exists else "first-install"),
+                log_name="runtime.log")
+            artifacts.write_json("source-evidence.json", {"schemaVersion": 1,
+                "productionSha256": {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
+                    for path in [ROOT / "services/SettingsStore.qml", ROOT / "scripts/settings-state-helper.py",
+                                 *list((ROOT / "model").glob("*.js"))]},
+                "stagedSha256": {str(path.relative_to(config_dir)): hashlib.sha256(path.read_bytes()).hexdigest()
+                    for path in [config_dir / "services/SettingsStore.qml", config_dir / "scripts/settings-state-helper.py",
+                                 *list((config_dir / "model").glob("*.js"))]},
+                "harnessSha256": hashlib.sha256((config_dir / "shell.qml").read_bytes()).hexdigest()})
+            metadata = {"schemaVersion": 1, "command": command, "status": "starting", "pid": None,
+                        "startedAtUnixMs": int(time.time() * 1000)}
+            artifacts.write_json("native-run.json", metadata)
+            with artifacts.log_path.open("wb", buffering=0) as raw_log:
+                process = subprocess.Popen(command, env=environment,
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                metadata.update(status="running", pid=process.pid)
+                artifacts.write_json("native-run.json", metadata)
+                checks_passed = False
+                try:
+                    self.observe(process, state_file, environment, raw_log)
+                    checks_passed = True
+                finally:
+                    if process.poll() is None:
+                        process.terminate()
+                        try:
+                            process.wait(timeout=2)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                    process.wait(timeout=2)
+                    process.stdout.close()
+                    metadata.update(status="finished" if checks_passed else "failed", checksPassed=checks_passed,
+                                    returncode=process.returncode, finishedAtUnixMs=int(time.time() * 1000))
+                    artifacts.write_json("native-run.json", metadata)
 
-    def observe(self, process, state_file, environment):
+    def observe(self, process, state_file, environment, raw_log):
         transcript = bytearray()
         pending = b""
         stages = []
@@ -83,6 +109,8 @@ class SettingsStoreRuntimeTests(unittest.TestCase):
                 if not selector.select(timeout=0.1):
                     continue
                 chunk = os.read(process.stdout.fileno(), 65536)
+                raw_log.write(chunk)
+                raw_log.flush()
                 if not chunk:
                     break
                 transcript.extend(chunk)

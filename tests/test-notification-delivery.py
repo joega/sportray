@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from native_test_artifacts import NativeArtifacts
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -68,6 +69,9 @@ class NotificationDeliveryRuntimeTests(unittest.TestCase):
                 "notification_model_original_sha256": digest(original.encode()),
                 "notification_model_instrumented_sha256": digest(instrumented.encode()),
                 "notification_service_original_sha256": digest((ROOT / "services/NotificationService.qml").read_bytes())}
+            self.evidence["sender_fixture_sha256"] = digest(SENDER.encode())
+            self.evidence["harness_original_sha256"] = digest(harness.encode())
+            self.evidence["harness_staged_sha256"] = digest((config / "shell.qml").read_bytes())
             self.assertEqual((config / "services/NotificationService.qml").read_bytes(),
                              (ROOT / "services/NotificationService.qml").read_bytes())
             self.sequence, self.cursor, self.pending = 0, 0, b""
@@ -82,10 +86,22 @@ class NotificationDeliveryRuntimeTests(unittest.TestCase):
             for key in ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "HYPRLAND_INSTANCE_SIGNATURE",
                         "QS_CONFIG_NAME", "QS_MANIFEST"):
                 environment.pop(key, None)
-            self.log_path = self.base / "runtime.log"
+            captures = self.base / "captures"
+            captures.mkdir()
+            self.artifacts = NativeArtifacts(captures, subdirectory="notification-delivery", log_name="runtime.log")
+            self.artifacts.write_json("source-evidence.json", self.evidence)
+            self.artifacts.write_json("source-and-process-evidence.json", self.evidence)
+            self.log_path = self.artifacts.log_path
+            command = ["/usr/bin/quickshell", "-n", "--no-color", "-p", str(config)]
+            metadata = {"schemaVersion": 1, "command": command, "status": "starting", "pid": None,
+                        "startedAtUnixMs": int(time.time() * 1000)}
+            self.artifacts.write_json("native-run.json", metadata)
             with self.log_path.open("wb") as output:
-                self.process = subprocess.Popen(["/usr/bin/quickshell", "-n", "--no-color", "-p", str(config)],
+                self.process = subprocess.Popen(command,
                     env=environment, stdout=output, stderr=subprocess.STDOUT)
+                metadata.update(status="running", pid=self.process.pid)
+                self.artifacts.write_json("native-run.json", metadata)
+                checks_passed = False
                 try:
                     self.wait_marker("ready")
                     self.mode("failure", "success")
@@ -117,6 +133,7 @@ class NotificationDeliveryRuntimeTests(unittest.TestCase):
                     self.assertEqual(self.process.returncode, 0)
                     self.assert_senders_stopped()
                     self.check_log()
+                    checks_passed = True
                 finally:
                     if self.process.poll() is None:
                         self.process.terminate()
@@ -131,6 +148,10 @@ class NotificationDeliveryRuntimeTests(unittest.TestCase):
                     self.evidence["sender_starts"] = self.entries()
                     self.evidence["quickshell_exit"] = self.process.returncode
                     self.keep_artifacts()
+                    metadata.update(status="finished" if checks_passed else "failed", checksPassed=checks_passed,
+                                    returncode=self.process.returncode,
+                                    finishedAtUnixMs=int(time.time() * 1000))
+                    self.artifacts.write_json("native-run.json", metadata)
 
     def mode(self, *modes):
         (self.home / "sender-mode.json").write_text(json.dumps({"modes": list(modes)}))
@@ -214,13 +235,7 @@ class NotificationDeliveryRuntimeTests(unittest.TestCase):
             self.assertEqual(entry["argv"][-6:], ["0", "1", "urgency", "y", "1", "-1"])
 
     def keep_artifacts(self):
-        destination = os.environ.get("SPORTRAY_TEST_ARTIFACT_DIR")
-        if not destination:
-            return
-        target = Path(destination) / "notification-delivery"
-        target.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(self.log_path, target / "runtime.log")
-        (target / "source-and-process-evidence.json").write_text(json.dumps(self.evidence, indent=2) + "\n")
+        self.artifacts.write_json("source-and-process-evidence.json", self.evidence)
 
 
 if __name__ == "__main__":

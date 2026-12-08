@@ -1,8 +1,8 @@
 #!/usr/bin/python3
 """Verify exact-production compact cards, action routes and team navigation.
 
-Requires the installed Omarchy Qt UI modules and the public e78eddb baseline
-commit. Rendering is offscreen with isolated HOME and no provider or desktop I/O.
+Requires the installed Omarchy Qt UI modules and the committed density fixture.
+Rendering is offscreen with isolated HOME and no provider or desktop I/O.
 """
 import importlib.util
 import os

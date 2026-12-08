@@ -9,12 +9,13 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from native_test_artifacts import NativeArtifacts
 ROOT=Path(__file__).resolve().parent.parent
 SPEC=importlib.util.spec_from_file_location('sportray_setup_staging',ROOT/'tests/test-ui-presentation.py')
 staging=importlib.util.module_from_spec(SPEC);SPEC.loader.exec_module(staging)
 EXACT=('components/TeamPicker.qml','components/SportsSettings.qml','components/SettingsHub.qml')
 class SetupPresentationTests(unittest.TestCase):
-    def test_four_layout_setup_guidance_preserves_preferences_and_keyboard_ownership(self):
+    def test_five_layout_setup_guidance_preserves_preferences_and_keyboard_ownership(self):
         cases=[case for case in staging.CASES if not os.environ.get('SPORTRAY_SETUP_CASE') or case['name']==os.environ['SPORTRAY_SETUP_CASE']]
         self.assertTrue(cases)
         for case in cases:
@@ -26,12 +27,11 @@ class SetupPresentationTests(unittest.TestCase):
                     self.assertEqual(source,target.read_bytes());evidence[name]=hashlib.sha256(source).hexdigest()
                 harness=(ROOT/'tests/runtime/setup-presentation.qml').read_text().replace('"../../','"plugin/')
                 (config/'shell.qml').write_text(harness)
-                result=subprocess.run(['/usr/bin/quickshell','-n','--no-color','-p',str(config)],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=35)
-                transcript=result.stdout.decode(errors='replace')
-                if os.environ.get('SPORTRAY_TEST_ARTIFACT_DIR'):
-                    output=Path(os.environ['SPORTRAY_TEST_ARTIFACT_DIR'])/case['name'];output.mkdir(parents=True,exist_ok=True)
-                    (output/'setup.log').write_text(transcript);(output/'source-evidence.json').write_text(json.dumps(evidence,indent=2))
-                    for path in captures.iterdir():shutil.copy2(path,output/path.name)
+                artifacts = NativeArtifacts(captures, subdirectory=case['name'], log_name='setup.log')
+                artifacts.write_json('setup-source-evidence.json', evidence)
+                captures = artifacts.directory
+                result = artifacts.run(['/usr/bin/quickshell', '-n', '--no-color', '-p', str(config)], env=env, timeout=35)
+                transcript = artifacts.transcript
                 self.assertEqual(result.returncode,0,transcript)
                 self.assertIn('SETUP_PRESENTATION_PASS '+case['name'],transcript)
                 for bad in ['SETUP_PRESENTATION_FAIL','TypeError:','ReferenceError:','Binding loop detected','Error loading configuration','Unable to assign [undefined]']:

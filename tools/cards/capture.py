@@ -84,17 +84,18 @@ def run(output, logo_cache=None):
             (config / "shell.qml").write_text(harness)
             target = output / case["name"]
             target.mkdir(exist_ok=True)
-            log_path = target / "cards.log"
+            artifacts = staging.NativeArtifacts(target, subdirectory="cards/" + case["name"], log_name="cards.log")
+            artifacts.write_json("cards-source-evidence.json", evidence)
+            # Cards is also a standalone capture tool; its explicit output
+            # directory owns captures even without the test runner environment.
+            for item in captures.iterdir():
+                shutil.copy2(item, artifacts.directory / item.name)
             try:
-                with log_path.open("wb") as log:
-                    result = subprocess.run(["/usr/bin/quickshell", "-n", "--no-color", "-p", str(config)], env=env,
-                                            stdout=log, stderr=subprocess.STDOUT, timeout=40)
-            except subprocess.TimeoutExpired as error:
-                raise RuntimeError(case["name"] + ": native checks timed out:\n" + log_path.read_text()) from error
-            text = log_path.read_text()
-            (target / "source-evidence.json").write_text(json.dumps(evidence, indent=2) + "\n")
-            for capture in captures.iterdir():
-                shutil.copy2(capture, target / capture.name)
+                result = artifacts.run(["/usr/bin/quickshell", "-n", "--no-color", "-p", str(config)],
+                                       env=env, timeout=40)
+            finally:
+                artifacts.preserve_file(base / "browser.log", "browser.log")
+            text = artifacts.transcript
             failures = ("CARDS_FAIL", "TypeError:", "ReferenceError:", "Binding loop detected",
                         "Error loading configuration", "Unable to assign [undefined]")
             if result.returncode or "CARDS_PASS" not in text or any(item in text for item in failures):

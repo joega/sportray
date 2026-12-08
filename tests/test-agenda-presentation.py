@@ -53,7 +53,9 @@ def fixture():
 
 class AgendaPresentationTests(unittest.TestCase):
     def test_native_layouts_preserve_grouped_agenda_actions_and_context(self):
-        layouts = list(staging.CASES) + [dict(staging.CASES[2], name="narrow-large", fontSize=16)]
+        layouts = list(staging.CASES)
+        self.assertEqual(len(layouts), 5)
+        self.assertEqual(len({case["name"] for case in layouts}), len(layouts), "Duplicate agenda layout case")
         cases = [case for case in layouts if not os.environ.get("SPORTRAY_AGENDA_CASE") or case["name"] == os.environ["SPORTRAY_AGENDA_CASE"]]
         self.assertTrue(cases)
         for case in cases:
@@ -69,14 +71,10 @@ class AgendaPresentationTests(unittest.TestCase):
                 (config/"agenda-fixture.json").write_text(json.dumps(fixture()))
                 harness = (ROOT/"tests/runtime/agenda-presentation.qml").read_text().replace('"../../','"plugin/')
                 (config/"shell.qml").write_text(harness)
-                result = subprocess.run(["/usr/bin/quickshell","-n","--no-color","-p",str(config)],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=35)
-                transcript = result.stdout.decode(errors="replace")
-                destination = os.environ.get("SPORTRAY_TEST_ARTIFACT_DIR")
-                if destination:
-                    output=Path(destination)/case["name"];output.mkdir(parents=True,exist_ok=True)
-                    (output/"agenda.log").write_text(transcript)
-                    (output/"agenda-source-evidence.json").write_text(json.dumps(evidence,indent=2))
-                    for path in captures.iterdir():shutil.copy2(path,output/path.name)
+                artifacts = staging.NativeArtifacts(captures, subdirectory=case["name"], log_name="agenda.log")
+                artifacts.write_json("agenda-source-evidence.json", evidence)
+                result = artifacts.run(["/usr/bin/quickshell","-n","--no-color","-p",str(config)],env=env,timeout=35)
+                transcript = artifacts.transcript
                 self.assertEqual(result.returncode,0,transcript)
                 self.assertIn("AGENDA_PRESENTATION_PASS "+case["name"],transcript)
                 for bad in ["AGENDA_PRESENTATION_FAIL","TypeError:","ReferenceError:","Binding loop detected","Error loading configuration","Unable to assign [undefined]"]:

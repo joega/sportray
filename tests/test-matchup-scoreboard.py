@@ -19,7 +19,9 @@ EXACT = ("MatchupScoreboard.qml", "PresentationTokens.qml", "TeamScheduleLink.qm
 
 class MatchupScoreboardTests(unittest.TestCase):
     def test_real_scoreboard_bounds_state_and_canonical_routes(self):
-        cases = list(STAGING.CASES) + [{"name": "narrow-large", "theme": "catppuccin-latte", "width": 320, "fontSize": 16}]
+        cases = list(STAGING.CASES)
+        self.assertEqual(len(cases), 5)
+        self.assertEqual(len({case["name"] for case in cases}), len(cases), "Duplicate scoreboard layout case")
         for case in cases:
             with self.subTest(case=case["name"]), tempfile.TemporaryDirectory(prefix="sp-matchup-") as temporary:
                 base = Path(temporary)
@@ -33,17 +35,11 @@ class MatchupScoreboardTests(unittest.TestCase):
                     evidence[name] = hashlib.sha256(source.read_bytes()).hexdigest()
                 harness = (ROOT / "tests/runtime/matchup-scoreboard.qml").read_text().replace('"../../', '"plugin/')
                 (config / "shell.qml").write_text(harness)
-                result = subprocess.run(["/usr/bin/quickshell", "-n", "--no-color", "-p", str(config)], env=env,
-                                        capture_output=True, timeout=30)
-                transcript = (result.stdout + result.stderr).decode(errors="replace")
-                destination = os.environ.get("SPORTRAY_TEST_ARTIFACT_DIR")
-                if destination:
-                    output = Path(destination) / case["name"]
-                    output.mkdir(parents=True, exist_ok=True)
-                    (output / "scoreboard.log").write_text(transcript)
-                    (output / "source-evidence.json").write_text(json.dumps(evidence, indent=2))
-                    for capture in captures.iterdir():
-                        shutil.copy2(capture, output / capture.name)
+                artifacts = STAGING.NativeArtifacts(captures, subdirectory=case["name"], log_name="scoreboard.log")
+                artifacts.write_json("scoreboard-source-evidence.json", evidence)
+                result = artifacts.run(["/usr/bin/quickshell", "-n", "--no-color", "-p", str(config)],
+                                       env=env, timeout=30)
+                transcript = artifacts.transcript
                 self.assertEqual(result.returncode, 0, transcript)
                 self.assertIn("MATCHUP_SCOREBOARD_PASS", transcript, transcript)
                 for forbidden in ("MATCHUP_SCOREBOARD_FAIL", "TypeError:", "ReferenceError:", "Binding loop detected", "Error loading configuration", "Unable to assign"):

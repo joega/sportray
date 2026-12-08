@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from native_test_artifacts import NativeArtifacts
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location('sportray_ui_staging', ROOT / 'tests/test-ui-presentation.py')
@@ -46,16 +47,14 @@ class TickerPresentationTests(unittest.TestCase):
                 browser_log = base / 'browser.log'
                 browser_log.write_text('')
                 env['SPORTRAY_TICKER_BROWSER_LOG'] = str(browser_log)
-                result = subprocess.run(['/usr/bin/quickshell', '-n', '--no-color', '-p', str(config)],
-                                        env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=35)
-                transcript = result.stdout.decode(errors='replace')
-                destination = os.environ.get('SPORTRAY_TEST_ARTIFACT_DIR')
-                if destination:
-                    out = Path(destination) / ('ticker-' + case['name'])
-                    out.mkdir(parents=True, exist_ok=True)
-                    for p in captures.iterdir():
-                        shutil.copy2(p, out / p.name)
-                    (out / 'ticker.log').write_text(transcript)
+                artifacts = NativeArtifacts(captures, subdirectory='ticker-' + case['name'], log_name='ticker.log')
+                captures = artifacts.directory
+                try:
+                    result = artifacts.run(['/usr/bin/quickshell', '-n', '--no-color', '-p', str(config)],
+                                           env=env, timeout=35)
+                finally:
+                    artifacts.preserve_file(browser_log, 'browser.log')
+                transcript = artifacts.transcript
                 self.assertEqual(result.returncode, 0, transcript)
                 self.assertIn('TICKER_PRESENTATION_PASS ' + case['name'], transcript)
                 for token in ('TICKER_PRESENTATION_FAIL', 'TypeError:', 'ReferenceError:',

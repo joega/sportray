@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from native_test_artifacts import NativeArtifacts
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("sportray_score_staging", ROOT / "tests/test-ui-presentation.py")
@@ -33,20 +34,11 @@ class ScoreChangeTests(unittest.TestCase):
                 source = (ROOT / "tests/runtime/score-change.qml").read_text()
                 source = source.replace('"../../components"','"plugin/components"').replace('"../../model/','"plugin/model/')
                 (config / "shell.qml").write_text(source)
-                timed_out = False
-                try:
-                    result = subprocess.run(["/usr/bin/quickshell","-n","--no-color","-p",str(config)],
-                        env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=20)
-                    transcript = result.stdout.decode(errors="replace")
-                except subprocess.TimeoutExpired as error:
-                    timed_out = True
-                    transcript = (error.stdout or b"").decode(errors="replace")
-                if os.environ.get("SPORTRAY_TEST_ARTIFACT_DIR"):
-                    output=Path(os.environ["SPORTRAY_TEST_ARTIFACT_DIR"])/("score-"+case["name"])
-                    output.mkdir(parents=True,exist_ok=True)
-                    for path in captures.iterdir(): shutil.copy2(path,output/path.name)
-                    (output/"score.log").write_text(transcript)
-                self.assertFalse(timed_out,transcript)
+                artifacts = NativeArtifacts(captures, subdirectory="score-" + case["name"], log_name="score.log")
+                captures = artifacts.directory
+                result = artifacts.run(["/usr/bin/quickshell", "-n", "--no-color", "-p", str(config)],
+                                       env=env, timeout=20)
+                transcript = artifacts.transcript
                 self.assertEqual(result.returncode,0,transcript)
                 self.assertIn("SCORE_CHANGE_PASS "+case["name"],transcript,transcript)
                 for forbidden in ["SCORE_CHANGE_FAIL","TypeError:","ReferenceError:","Binding loop detected","Error loading configuration","Unable to assign"]:

@@ -343,6 +343,45 @@ results stay only for the shell session.
 - **Preferences:** avoid deleting the state file unless you want to reset your setup.
 
 <details>
+<summary>Validate a checkout and prepare a release</summary>
+
+Run checks from the repository root. The profiles are cumulative:
+
+```bash
+python3 tools/check.py --profile portable --artifacts /tmp/sportray-portable
+python3 tools/check.py --profile qt --artifacts /tmp/sportray-qt
+python3 tools/check.py --profile omarchy --jobs 2 --artifacts /tmp/sportray-omarchy
+```
+
+| Profile | Required environment | Coverage |
+| --- | --- | --- |
+| `portable` | Linux, Python 3, Node.js, Git, Bash and standard Unix tools | Provider and policy fixtures, storage/transport/image helpers, summon behavior, text safety, syntax, and validation-runner regressions. |
+| `qt` | Portable requirements plus Qt Quick, QtTest and `qmltestrunner` | Real Qt bindings and service transitions with deterministic process fixtures. |
+| `omarchy` | Qt requirements plus the installed Omarchy shell, Quickshell, `qmllint`, theme tools and fonts | Native isolated service/process tests, interaction and rendering fixtures in five layouts, actual shell imports, and plugin validation. |
+
+Missing dependencies, skipped tests, empty test runs, failures, and timeouts fail
+the selected profile. `--jobs 2` runs independent checks concurrently.
+Artifacts include a machine-readable summary, versions,
+source hashes, per-command logs, and native captures. Logs and source evidence
+are written before the native process starts, so interrupted runs retain useful
+diagnostics. Use a new artifact directory for each run. The checks use fixture
+data and isolated test homes; they do not install the plugin or change the live
+desktop or preferences. Offscreen tests do not replace physical desktop testing.
+GitHub CI runs the portable profile on Node.js 24 and 26 and keeps its evidence.
+
+Before publishing a release, validate the exact candidate from a clean checkout
+or public source archive. On a disposable Omarchy desktop, install that same
+candidate, upgrade from the previous release, then exercise disable, re-enable,
+remove and reinstall. Check that background requests and alerts stop when
+disabled, preferences survive removal, and team switching plus **View day → Back**
+work with keyboard and pointer. Record the commit, host versions and results
+beside the validation artifacts. Review the manifest version and release notes
+against the current README: the visible global selected-day calendar and team
+schedules are distinct from the dormant legacy calendar hydration route.
+
+</details>
+
+<details>
 <summary>Refresh the documentation screenshots</summary>
 
 Requires the installed Omarchy UI modules, Quickshell, Qt Quick / QtTest,

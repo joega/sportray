@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from native_test_artifacts import NativeArtifacts
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("sportray_status_staging", ROOT / "tests/test-ui-presentation.py")
@@ -21,7 +22,7 @@ spec.loader.exec_module(staging)
 OWNED = ("components/StatusNotice.qml", "components/LeagueStatus.qml", "components/StandingsStatus.qml", "model/NoticePresentation.js")
 
 class StatusNoticeTests(unittest.TestCase):
-    def test_exact_source_native_four_layout_notice_actions(self):
+    def test_exact_source_native_five_layout_notice_actions(self):
         for case in staging.CASES:
             with self.subTest(case=case["name"]), tempfile.TemporaryDirectory(prefix="sportray-notice-test-") as temporary:
                 config, env, captures = staging.stage(Path(temporary), case)
@@ -33,16 +34,12 @@ class StatusNoticeTests(unittest.TestCase):
                     evidence[name] = hashlib.sha256(original).hexdigest()
                 harness = (ROOT / "tests/runtime/status-notice.qml").read_text().replace('"../../', '"plugin/')
                 (config / "shell.qml").write_text(harness)
-                result = subprocess.run(["/usr/bin/quickshell", "-n", "--no-color", "-p", str(config)],
-                    env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=25)
-                transcript = result.stdout.decode(errors="replace")
-                destination = os.environ.get("SPORTRAY_TEST_ARTIFACT_DIR")
-                if destination:
-                    output = Path(destination) / case["name"]
-                    output.mkdir(parents=True, exist_ok=True)
-                    (output / "notice.log").write_text(transcript)
-                    (output / "source-evidence.json").write_text(json.dumps(evidence, indent=2))
-                    for path in captures.iterdir(): shutil.copy2(path, output / path.name)
+                artifacts = NativeArtifacts(captures, subdirectory=case["name"], log_name="notice.log")
+                artifacts.write_json("notice-source-evidence.json", evidence)
+                captures = artifacts.directory
+                result = artifacts.run(["/usr/bin/quickshell", "-n", "--no-color", "-p", str(config)],
+                                       env=env, timeout=25)
+                transcript = artifacts.transcript
                 self.assertEqual(result.returncode, 0, transcript)
                 self.assertIn("STATUS_NOTICE_PASS " + case["name"], transcript)
                 for bad in ("STATUS_NOTICE_FAIL", "TypeError:", "ReferenceError:", "Binding loop detected", "Unable to assign [undefined]", "Error loading configuration"):

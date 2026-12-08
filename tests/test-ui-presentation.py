@@ -6,6 +6,7 @@ These checks prove rendered layout and input routing, not Wayland panel behavior
 """
 
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,10 @@ import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
 SHELL = Path("/usr/share/omarchy/shell")
+ARTIFACT_SPEC = importlib.util.spec_from_file_location("sportray_native_artifacts", Path(__file__).with_name("native_test_artifacts.py"))
+ARTIFACTS = importlib.util.module_from_spec(ARTIFACT_SPEC)
+ARTIFACT_SPEC.loader.exec_module(ARTIFACTS)
+NativeArtifacts = ARTIFACTS.NativeArtifacts
 CASES = (
     {"name": "light", "theme": "catppuccin-latte", "width": 400, "fontSize": 12},
     {"name": "dark", "theme": "catppuccin", "width": 400, "fontSize": 12},
@@ -176,6 +181,8 @@ def stage(base, case):
 class UiPresentationTests(unittest.TestCase):
     def test_native_flow_pointer_routing_and_adaptive_layout(self):
         self.assertTrue(SHELL.is_dir(), "installed Omarchy UI modules required")
+        self.assertEqual(len(CASES), 5, "Native presentation matrix must contain five cases")
+        self.assertEqual(len({case["name"] for case in CASES}), len(CASES), "Duplicate native layout case")
         cases = [case for case in CASES if not os.environ.get("SPORTRAY_UI_CASE")
                  or case["name"] == os.environ["SPORTRAY_UI_CASE"]]
         self.assertTrue(cases, "Unknown SPORTRAY_UI_CASE")
@@ -183,23 +190,17 @@ class UiPresentationTests(unittest.TestCase):
             with self.subTest(case=case["name"]), tempfile.TemporaryDirectory(prefix="sportray-ui-test-") as temporary:
                 base = Path(temporary)
                 config, env, captures = stage(base, case)
-                native_log = base / "native.log"
+                artifacts = NativeArtifacts(captures, subdirectory="ui-" + case["name"],
+                                            log_name="ui-presentation.log")
+                captures = artifacts.directory
                 try:
-                    # Keep native diagnostics available if the wrapper is interrupted.
-                    with native_log.open("wb") as log:
-                        result = subprocess.run(["/usr/bin/quickshell", "-n", "--no-color", "-p", str(config)],
-                                                env=env, stdout=log, stderr=subprocess.STDOUT, timeout=150)
-                    transcript = native_log.read_text(errors="replace")
-                except subprocess.TimeoutExpired as error:
-                    transcript = native_log.read_text(errors="replace")
-                    self.fail("UI test timed out:\n" + transcript)
-                destination = os.environ.get("SPORTRAY_TEST_ARTIFACT_DIR")
-                if destination:
-                    output = Path(destination) / ("ui-" + case["name"])
-                    output.mkdir(parents=True, exist_ok=True)
-                    for capture in captures.iterdir():
-                        shutil.copy2(capture, output / capture.name)
-                    (output / "ui-presentation.log").write_text(transcript)
+                    result = artifacts.run(["/usr/bin/quickshell", "-n", "--no-color", "-p", str(config)],
+                                           env=env, timeout=150)
+                except subprocess.TimeoutExpired:
+                    self.fail("UI test timed out:\n" + artifacts.transcript)
+                finally:
+                    artifacts.preserve_file(base / "browser.log")
+                transcript = artifacts.transcript
                 evidence = json.loads((captures / "source-evidence.json").read_text())
                 self.assertTrue(evidence["panelInstrumentation"]["preservedExceptAliases"])
                 self.assertEqual(evidence["panelInstrumentation"]["productionSha256"],

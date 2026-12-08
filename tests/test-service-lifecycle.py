@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Exercise real Quickshell owner lifetime without the desktop or network."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from native_test_artifacts import NativeArtifacts
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -77,61 +79,92 @@ class ServiceLifecycleTests(unittest.TestCase):
             })
             for name in ("DISPLAY", "WAYLAND_DISPLAY", "QS_CONFIG_NAME", "QS_MANIFEST"):
                 environment.pop(name, None)
-            process = subprocess.Popen(["/usr/bin/quickshell", "-n", "--no-color", "-p", str(config)],
-                env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            self.transcript = bytearray()
-            self.pending = b""
-            self.markers = []
-            self.sequence = 0
-            self.tracked = {}
-            try:
-                with selectors.DefaultSelector() as selector:
-                    selector.register(process.stdout, selectors.EVENT_READ)
-                    self.selector = selector
-                    self.process = process
-                    self.home = home
-                    self.wait_marker("inert")
-                    self.assertFalse((home / ".local/state/omarchy/settings").exists())
-                    self.assert_no_children()
-                    self.command("acquire", "ready")
-                    self.command("release-one", "one-retained")
-                    self.command("work", "work-started")
-                    self.wait_helpers({"provider-transport-helper.py", "logo-image-helper.py"})
-                    self.mode(write=30 if stalled else 0.2)
-                    start = time.monotonic()
-                    self.command("release-stall" if stalled else "release-persist", "workers-stopped")
-                    self.wait_marker("drained")
-                    self.assertLess(time.monotonic() - start, 4.5)
-                    self.assert_helpers_stopped()
-                    self.assert_no_children()
-                    state = json.loads((home / ".local/state/omarchy/settings/sportray.json").read_text())
-                    self.assertEqual(state["ticker"]["speed"], "normal" if stalled else "fast")
-                    if not stalled:
-                        self.mode()
+            captures = base / "captures"
+            captures.mkdir()
+            artifacts = NativeArtifacts(captures, subdirectory="service-lifecycle-" + ("stalled" if stalled else "normal"),
+                                        log_name="runtime.log")
+            evidence = {"schemaVersion": 1, "instrumentation": {
+                "scripts/provider-transport-helper.py": "sleeping owned-process fixture",
+                "scripts/logo-image-helper.py": "sleeping owned-process fixture",
+                "scripts/settings-state-helper.py": "delay wrapper around copied production helper"},
+                "productionSha256": {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
+                    for directory in ("services", "model", "providers", "scripts")
+                    for path in (ROOT / directory).rglob("*")
+                    if path.is_file() and (path.suffix in (".qml", ".js", ".py") or path.name == "qmldir")},
+                "stagedSha256": {str(path.relative_to(config)): hashlib.sha256(path.read_bytes()).hexdigest()
+                    for directory in ("services", "model", "providers", "scripts")
+                    for path in (config / directory).rglob("*")
+                    if path.is_file() and (path.suffix in (".qml", ".js", ".py") or path.name == "qmldir")},
+                "harnessOriginalSha256": hashlib.sha256(harness.encode()).hexdigest(),
+                "harnessStagedSha256": hashlib.sha256((config / "shell.qml").read_bytes()).hexdigest()}
+            artifacts.write_json("source-evidence.json", evidence)
+            command = ["/usr/bin/quickshell", "-n", "--no-color", "-p", str(config)]
+            metadata = {"schemaVersion": 1, "command": command, "status": "starting", "pid": None,
+                        "startedAtUnixMs": int(time.time() * 1000)}
+            artifacts.write_json("native-run.json", metadata)
+            with artifacts.log_path.open("wb", buffering=0) as self.raw_log:
+                process = subprocess.Popen(command,
+                    env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                metadata.update(status="running", pid=process.pid)
+                artifacts.write_json("native-run.json", metadata)
+                self.transcript = bytearray()
+                self.pending = b""
+                self.markers = []
+                self.sequence = 0
+                self.tracked = {}
+                checks_passed = False
+                try:
+                    with selectors.DefaultSelector() as selector:
+                        selector.register(process.stdout, selectors.EVENT_READ)
+                        self.selector = selector
+                        self.process = process
+                        self.home = home
+                        self.wait_marker("inert")
+                        self.assertFalse((home / ".local/state/omarchy/settings").exists())
+                        self.assert_no_children()
                         self.command("acquire", "ready")
                         self.command("release-one", "one-retained")
-                        self.mode(write=0.2)
-                        self.command("drain-reacquire", "reacquired")
-                        self.mode(read=0.2, write=0.2)
-                        self.command("release-read", "workers-stopped")
-                        self.wait_marker("read-drained")
+                        self.command("work", "work-started")
+                        self.wait_helpers({"provider-transport-helper.py", "logo-image-helper.py"})
+                        self.mode(write=30 if stalled else 0.2)
+                        start = time.monotonic()
+                        self.command("release-stall" if stalled else "release-persist", "workers-stopped")
+                        self.wait_marker("drained")
+                        self.assertLess(time.monotonic() - start, 4.5)
                         self.assert_helpers_stopped()
                         self.assert_no_children()
                         state = json.loads((home / ".local/state/omarchy/settings/sportray.json").read_text())
-                        self.assertEqual(state["ticker"]["speed"], "normal")
-                        self.mode()
-                    self.command("rapid", "rapid-stopped")
-                    self.assert_helpers_stopped()
-                    self.assert_no_children()
-            finally:
-                if process.poll() is None:
-                    process.terminate()
-                    try:
-                        process.wait(timeout=2)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                process.wait(timeout=2)
-                process.stdout.close()
+                        self.assertEqual(state["ticker"]["speed"], "normal" if stalled else "fast")
+                        if not stalled:
+                            self.mode()
+                            self.command("acquire", "ready")
+                            self.command("release-one", "one-retained")
+                            self.mode(write=0.2)
+                            self.command("drain-reacquire", "reacquired")
+                            self.mode(read=0.2, write=0.2)
+                            self.command("release-read", "workers-stopped")
+                            self.wait_marker("read-drained")
+                            self.assert_helpers_stopped()
+                            self.assert_no_children()
+                            state = json.loads((home / ".local/state/omarchy/settings/sportray.json").read_text())
+                            self.assertEqual(state["ticker"]["speed"], "normal")
+                            self.mode()
+                        self.command("rapid", "rapid-stopped")
+                        self.assert_helpers_stopped()
+                        self.assert_no_children()
+                    checks_passed = True
+                finally:
+                    if process.poll() is None:
+                        process.terminate()
+                        try:
+                            process.wait(timeout=2)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                    process.wait(timeout=2)
+                    process.stdout.close()
+                    metadata.update(status="finished" if checks_passed else "failed", checksPassed=checks_passed,
+                                    returncode=process.returncode, finishedAtUnixMs=int(time.time() * 1000))
+                    artifacts.write_json("native-run.json", metadata)
 
     def mode(self, **values):
         (self.home / "helper-mode.json").write_text(json.dumps(values))
@@ -148,6 +181,8 @@ class ServiceLifecycleTests(unittest.TestCase):
         if not self.selector.select(timeout=0.02):
             return
         chunk = os.read(self.process.stdout.fileno(), 65536)
+        self.raw_log.write(chunk)
+        self.raw_log.flush()
         self.assertTrue(chunk, self.transcript.decode(errors="replace"))
         self.transcript.extend(chunk)
         self.assertLess(len(self.transcript), 1024 * 1024)
