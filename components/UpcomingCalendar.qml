@@ -814,14 +814,10 @@ FocusScope {
         width: parent.width
         visible: root.globalMode || !root.loading
         spacing: Commons.Style.spacing.sm
-        Text {
+        GameGroupHeading {
           width: parent.width
           visible: root.globalMode
           text: DateModel.shortDateLabel(root.selectedDateKey || root.todayDateKey)
-          textFormat: Text.PlainText
-          color: visual.muted
-          font.family: Typography.family
-          font.pixelSize: Commons.Style.font.caption
         }
         Text {
           width: parent.width

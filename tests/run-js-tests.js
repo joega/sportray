@@ -4663,8 +4663,10 @@ test("league and standings activation use the visible chooser instead of an invi
 
 test("U2.1 section headers avoid a QQuickText implicit-height binding loop", () => {
   const panel = readSource("Panel.qml");
-  assert.match(panel, /height: modelData && modelData\.kind === "section-header" \? font\.pixelSize : 0/);
-  assert.equal(panel.includes("height: visible ? implicitHeight : 0\n                      visible: modelData && modelData.kind === \"section-header\""), false);
+  assert.match(panel, /GameGroupHeading \{\s+width: parent.width\s+height: modelData && modelData\.kind === "section-header" \? implicitHeight : 0/);
+  const heading = readSource("components/GameGroupHeading.qml");
+  assert.match(heading, /Item \{[\s\S]*implicitHeight: label\.implicitHeight/);
+  assert.doesNotMatch(heading.slice(heading.indexOf("  Text {")), /\bheight:/);
 });
 
 test("overlay opens directly below the configured bar region with no gap", () => {

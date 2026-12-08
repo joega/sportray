@@ -2387,19 +2387,11 @@ Panel {
                     width: parent.width
                     spacing: modelData.kind === "game" ? 0 : Style.spacing.sm
 
-                    Text {
-                      textFormat: Text.PlainText
+                    GameGroupHeading {
                       width: parent.width
-                      // Do not bind a QQuickText height to its own
-                      // implicitHeight. The delegate's bounded row height
-                      // makes that self-dependency surface as a runtime loop.
-                      height: modelData && modelData.kind === "section-header" ? font.pixelSize : 0
+                      height: modelData && modelData.kind === "section-header" ? implicitHeight : 0
                       visible: modelData && modelData.kind === "section-header"
                       text: modelData.label || "Scores"
-                      color: UiContrast.foreground(Commons.Color.accent, Commons.Color.popups.text, Commons.Color.popups.background)
-                      font.family: Typography.family
-                      font.pixelSize: visual.section
-                      font.bold: true
                     }
 
                     StandingsHeader {

@@ -7,6 +7,7 @@ import "../.." as Plugin
 import "../../components" as Components
 import "../../model/SettingsModel.js" as SettingsModel
 import "../../model/DateModel.js" as DateModel
+import "../../model/UiContrast.js" as UiContrast
 import "../../providers/NhlTeamCatalog.js" as NhlTeamCatalog
 import "../../providers/EspnTeamCatalog.js" as EspnTeamCatalog
 
@@ -1262,6 +1263,38 @@ ShellRoot {
         same(JSON.stringify(store.settings),preferences,"Schedule shortcuts changed preferences")
         same(panel.navigationStack.length,0,"Schedule shortcuts leaked Back frames")
       }
+      function checkGameGroupHeadings(panel) {
+        var headings = findAll(panel.testList, function(item) {
+          return item.visible && item.objectName === "gameGroupHeading"
+        })
+        check(headings.length > 0, "Busy scores lost their game groups")
+        for (var heading of headings) {
+          var label = findChild(heading, "gameGroupLabel")
+          check(label.paintedWidth <= heading.width + 1 && label.paintedHeight <= heading.height + 1,
+            "Score group label clips: " + heading.text)
+          check(UiContrast.contrastRatio(label.color, Commons.Color.popups.background) >= 4.5,
+            "Quiet group label lost readable contrast")
+          check(!heading.activeFocusOnTab, "Group label added a keyboard stop")
+        }
+        var component = Qt.createComponent(Qt.resolvedUrl("../../components/GameGroupHeading.qml"))
+        same(component.status, Component.Ready, component.errorString())
+        var probe = component.createObject(surface, {width: panel.testList.width, visible: false, text: "Today"})
+        check(probe !== null, component.errorString())
+        wait(20)
+        var singleLineHeight = probe.height
+        // Both the native virtual delegate and agenda depend on the measured
+        // full height, including an unbroken provider-like label or markup.
+        probe.text = "Wednesday, December 31, 2026 · " + "LongGroupLabel".repeat(8) + " <b>literal</b>"
+        wait(20)
+        var wrapped = findChild(probe, "gameGroupLabel")
+        check(probe.height > singleLineHeight * 2, "Long group label did not grow beyond one line")
+        check(wrapped.paintedWidth <= probe.width + 1 && wrapped.paintedHeight <= probe.height + 1,
+          "Wrapped group label escapes its measured area")
+        same(wrapped.textFormat, Text.PlainText, "Group heading interpreted markup")
+        probe.text = "Today"; wait(20)
+        same(probe.height, singleLineHeight, "Group heading retained obsolete wrapped height")
+        probe.destroy()
+      }
       function checkProductionDirection(panel) {
         panel.selectDestination("following")
         panel.setFollowingFilter("all")
@@ -1501,6 +1534,7 @@ ShellRoot {
           panel.testList.positionViewAtBeginning()
           wait(80)
           capture("following")
+          checkGameGroupHeadings(panel)
           checkProductionDirection(panel)
           checkTeamTabs(panel)
           checkFollowingScheduleShortcuts(panel)

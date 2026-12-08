@@ -85,6 +85,8 @@ The selected team leads its card; each game appears once. Completed cards show
 establishes the result. Tied or unavailable scores stay neutral; a penalty winner
 is never guessed from a tied score. Retained results keep their stale label and a
 quieter badge. Live, upcoming, and completed groups keep a busy day easy to scan.
+Quiet group and date labels keep matchups prominent across scores and schedules;
+long labels wrap to stay readable at larger text sizes.
 
 Team tabs filter already loaded scores; they do not request a multi-day schedule.
 For a selected enabled favorite, **Upcoming →** and **Recent results →** open its

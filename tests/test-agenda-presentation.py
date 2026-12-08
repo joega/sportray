@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SPEC = importlib.util.spec_from_file_location("sportray_agenda_staging", ROOT / "tests/test-ui-presentation.py")
 staging = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(staging)
-EXACT = ("components/UpcomingCalendar.qml", "components/AgendaGameRow.qml", "components/NextGameCard.qml",
+EXACT = ("components/UpcomingCalendar.qml", "components/AgendaGameRow.qml", "components/GameGroupHeading.qml", "components/NextGameCard.qml",
          "components/MatchupScoreboard.qml", "components/PresentationTokens.qml", "components/GameRow.qml", "components/OutcomeBadge.qml", "model/GameOutcomePresentation.js", "components/TeamTabs.qml", "model/AgendaPresentation.js")
 
 def fixture():

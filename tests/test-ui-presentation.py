@@ -27,7 +27,7 @@ CASES = (
 
 
 EXACT_COMPONENTS = tuple(Path("components") / name for name in (
-    "UpcomingCalendar.qml", "AgendaGameRow.qml", "ActionFeedback.qml", "ShortcutHelp.qml",
+    "UpcomingCalendar.qml", "AgendaGameRow.qml", "GameGroupHeading.qml", "ActionFeedback.qml", "ShortcutHelp.qml",
     "SettingsHub.qml", "SportsSettings.qml", "TeamPicker.qml", "SettingsView.qml", "TickerSettings.qml", "SettingsToggle.qml",
     "LoadingState.qml", "MonthCalendar.qml", "SportAtmosphere.qml",
     "OutcomeBadge.qml", "GameRow.qml", "MatchupScoreboard.qml", "PresentationTokens.qml", "GameActions.qml", "TeamScheduleLink.qml", "TeamTabs.qml", "DateCarousel.qml",

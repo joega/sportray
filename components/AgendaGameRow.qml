@@ -3,7 +3,6 @@ import QtQuick
 import qs.Commons as Commons
 import "../model/AgendaPresentation.js" as AgendaPresentation
 import "../model/DateModel.js" as DateModel
-import "../model/UiTypography.js" as Typography
 
 Item {
   id: root
@@ -23,7 +22,6 @@ Item {
   readonly property var opposing: AgendaPresentation.opponent(root.modelData, root.teamId)
   objectName: "agenda:" + root.gameId
   signal activated(string dateKey)
-  PresentationTokens { id: visual }
 
   width: parent ? parent.width : implicitWidth
   implicitHeight: (root.sectionLabel ? groupLabel.implicitHeight + Commons.Style.spacing.sm : 0)
@@ -49,16 +47,11 @@ Item {
     + (root.stale ? ". Retained schedule" : "") + ". View day."
   Accessible.onPressAction: root.activated(root.dateKey)
 
-  Text {
+  GameGroupHeading {
     id: groupLabel
     width: parent.width
     visible: root.sectionLabel !== ""
     text: root.sectionLabel
-    textFormat: Text.PlainText
-    color: visual.ink
-    font.family: Typography.family
-    font.pixelSize: visual.section
-    font.weight: Font.DemiBold
     Accessible.ignored: true
   }
 

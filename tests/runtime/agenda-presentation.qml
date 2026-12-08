@@ -6,6 +6,7 @@ import qs.Commons as Commons
 import "../../components" as Components
 import "../../model/CalendarDiskCachePolicy.js" as CalendarCache
 import "../../model/Formatters.js" as Formatters
+import "../../model/UiContrast.js" as UiContrast
 
 ShellRoot {
   id: root
@@ -73,6 +74,15 @@ ShellRoot {
         for(var row of rows()){
             var card=findChild(row,"scheduleMatchup")
             check(card&&card.scheduleCard,"Agenda lost its shared matchup card")
+            if(row.sectionLabel){
+              var heading=findChild(row,"gameGroupHeading"), label=findChild(heading,"gameGroupLabel")
+              check(heading&&label&&label.paintedWidth<=heading.width+1&&label.paintedHeight<=heading.height+1,
+                "Agenda date label escaped its measured bounds")
+              check(card.y>=heading.height,"Agenda date label overlaps its matchup")
+              check(UiContrast.contrastRatio(label.color,Commons.Color.popups.background)>=4.5,
+                "Agenda date label lost readable contrast")
+              check(!heading.activeFocusOnTab,"Agenda date label added a focus stop")
+            }
             if(card.broadcastLabel){
               check(findChild(card,"gameMetadata").text.indexOf(card.broadcastLabel)!==-1,"Schedule card omitted its networks")
               check(row.Accessible.name.indexOf("TV and streaming: "+card.broadcastLabel)!==-1,"Schedule action omitted accessible networks")
