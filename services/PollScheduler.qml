@@ -61,25 +61,14 @@ Item {
     root.requestRefresh("manual")
   }
 
-  onGamesChanged: {
-    if (root.initialized) root.restartTimer()
-  }
-
-  onFavoriteTeamIdsChanged: {
+  // Input change handlers can run before the cadence binding has updated.
+  // Rearm when the interval itself changes so a live slate shortens idle polling.
+  onIntervalMsChanged: {
     if (root.initialized) root.restartTimer()
   }
 
   onEnabledLeaguesChanged: {
     if (root.initialized) root.requestRefresh("enabled-leagues-changed")
-  }
-
-  onPanelOpenChanged: {
-    if (!root.initialized) return
-    root.restartTimer()
-  }
-
-  onSelectedDateKeyChanged: {
-    if (root.initialized) root.restartTimer()
   }
 
   Component.onCompleted: {
