@@ -215,8 +215,36 @@ Item {
   readonly property string cardStateLabel: (root.statusTextOverride || Formatters.formatGameStateLabel(root.game, {
     includeStartTime: false, stale: root.stale, now: root.currentTime
   })) + root.oddsSuffix + (gameActions.alertsActive ? " · Alerts on" : "")
+  readonly property bool inlineLeague: root.leagueLabel !== ""
+    && leagueMetrics.advanceWidth <= names.width * 0.35
+    && leadNameMetrics.advanceWidth + leagueMetrics.advanceWidth + Commons.Style.spacing.xs + 2 <= names.width
+  readonly property bool inlineState: !root.stacked && stateMetrics.advanceWidth
+    + (root.outcome ? outcomeBadge.implicitWidth + Commons.Style.spacing.xs : 0) + 1 <= resultArea.width
+  readonly property color metadataColor: UiContrast.foreground(visual.muted, visual.ink, visual.surface)
+  readonly property color stateColor: UiContrast.foreground(
+    root.unavailable || root.stale || root.game.status === "postponed" || root.game.status === "canceled"
+      ? Commons.Color.urgent : root.live ? visual.accent : visual.muted, visual.ink, visual.surface)
   readonly property real logoSize: Commons.Style.space(34)
   PresentationTokens { id: visual }
+  TextMetrics {
+    id: leagueMetrics
+    text: root.leagueLabel
+    font.family: Typography.family
+    font.pixelSize: Commons.Style.font.caption
+  }
+  TextMetrics {
+    id: stateMetrics
+    text: root.cardStateLabel
+    font.family: Typography.family
+    font.pixelSize: Commons.Style.font.caption
+  }
+  TextMetrics {
+    id: leadNameMetrics
+    text: root.leadAway ? awayLink.text : homeLink.text
+    font.family: Typography.family
+    font.pixelSize: visual.body
+    font.bold: true
+  }
 
   Rectangle {
     id: card
@@ -291,7 +319,7 @@ Item {
           TeamScheduleLink {
             id: awayLink
             enabled: !root.scheduleCard
-            width: parent.width
+            width: root.leadAway && leagueTag.visible ? Math.ceil(leadNameMetrics.advanceWidth) + 1 : parent.width
             team: root.game.awayTeam
             text: (root.leadAway ? "" : "vs ") + (team ? team.shortName || team.name || root.awayLabel : root.awayLabel)
             bold: root.leadAway
@@ -304,7 +332,7 @@ Item {
           TeamScheduleLink {
             id: homeLink
             enabled: !root.scheduleCard
-            width: parent.width
+            width: !root.leadAway && leagueTag.visible ? Math.ceil(leadNameMetrics.advanceWidth) + 1 : parent.width
             team: root.game.homeTeam
             text: (root.leadAway ? "at " : "") + (team ? team.shortName || team.name || root.homeLabel : root.homeLabel)
             bold: !root.leadAway
@@ -313,6 +341,19 @@ Item {
             wrap: true
             y: root.leadAway ? awayLink.height : 0
             onRequested: function(teamId) { root.teamScheduleRequested(teamId) }
+          }
+          Text {
+            id: leagueTag
+            objectName: "gameLeague"
+            visible: root.inlineLeague
+            x: (root.leadAway ? awayLink.width : homeLink.width) + Commons.Style.spacing.xs
+            y: Math.max(0, (Commons.Style.space(24) - implicitHeight) / 2)
+            text: root.leagueLabel
+            textFormat: Text.PlainText
+            font.family: Typography.family
+            font.pixelSize: Commons.Style.font.caption
+            color: root.metadataColor
+            Accessible.ignored: true
           }
           // Explicit geometry allows the same links to swap order without
           // destroying active focus during a score update.
@@ -323,7 +364,7 @@ Item {
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
           width: Math.min(Commons.Style.space(102), matchup.width * 0.31)
-          height: result.implicitHeight + (root.outcome ? outcomeBadge.implicitHeight + Commons.Style.space(2) : 0)
+          height: result.implicitHeight + (resultMeta.implicitHeight > 0 ? resultMeta.implicitHeight + Commons.Style.space(2) : 0)
           visible: !root.stacked
           Text {
             id: result
@@ -345,14 +386,28 @@ Item {
               color: Qt.alpha(Commons.Color.accent, Math.max(root.awayScoreHighlight, root.homeScoreHighlight) * 0.12)
             }
           }
-          OutcomeBadge {
-            id: outcomeBadge
-            objectName: "gameOutcome"
+          Row {
+            id: resultMeta
             anchors.right: parent.right
             y: result.implicitHeight + Commons.Style.space(2)
-            outcome: root.outcome
-            retained: root.stale
-            surface: visual.surface
+            spacing: Commons.Style.spacing.xs
+            Text {
+              objectName: "gameStateInline"
+              visible: root.inlineState
+              anchors.verticalCenter: parent.verticalCenter
+              text: root.cardStateLabel
+              textFormat: Text.PlainText
+              font.family: Typography.family
+              font.pixelSize: Commons.Style.font.caption
+              color: root.stateColor
+            }
+            OutcomeBadge {
+              id: outcomeBadge
+              objectName: "gameOutcome"
+              outcome: root.outcome
+              retained: root.stale
+              surface: visual.surface
+            }
           }
         }
       }
@@ -400,14 +455,24 @@ Item {
             id: detailText
             objectName: "gameMetadata"
             width: parent.width
-            text: (root.leagueLabel ? root.leagueLabel + " · " : "")
+            text: (!root.inlineLeague && root.leagueLabel ? root.leagueLabel + " · " : "")
               + (root.leadAway ? "Away" : "Home")
-              + (root.broadcastLabel ? " · " + root.broadcastLabel : "") + " · " + root.cardStateLabel
+              + (root.broadcastLabel ? " · " + root.broadcastLabel : "")
             textFormat: Text.PlainText
             font.family: Typography.family
             font.pixelSize: Commons.Style.font.caption
-            color: root.unavailable || root.stale || root.game.status === "postponed" || root.game.status === "canceled"
-              ? Commons.Color.urgent : root.live ? visual.accent : visual.muted
+            color: root.metadataColor
+            wrapMode: Text.Wrap
+          }
+          Text {
+            objectName: "gameStateFull"
+            visible: !root.inlineState
+            width: parent.width
+            text: root.cardStateLabel
+            textFormat: Text.PlainText
+            font.family: Typography.family
+            font.pixelSize: Commons.Style.font.caption
+            color: root.stateColor
             wrapMode: Text.Wrap
           }
           Text {

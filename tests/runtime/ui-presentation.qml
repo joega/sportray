@@ -1469,12 +1469,17 @@ ShellRoot {
             lastSuccessAt: root.sample.now}]
           settle(panel)
           first = visibleGame(panel)
-          var state = find(first.row, function(item) { return "text" in item && item.text
+          check(!first.row.inlineState, "Long live context must use the full-width fallback")
+          var state = find(first.row, function(item) { return item.visible && "text" in item && item.text
             && item.text.indexOf(first.row.cardStateLabel) !== -1 })
           check(state !== null, "Live status text not rendered")
           check(!state.truncated, "Live status was elided")
           check(state.wrapMode !== Text.NoWrap, "Live status does not allow wrapping")
           check(state.width <= first.row.width, "Live status exceeds row")
+          check(state.height >= state.implicitHeight - 1, "Wrapped live status lost its full height")
+          var statePoint = state.mapToItem(first.row, 0, 0)
+          check(statePoint.y >= -1 && statePoint.y + state.height <= first.row.height + 1,
+            "Wrapped live status escapes its card")
 
           // Twelve periods remain accessible in the horizontal line table;
           // full last-play content wraps rather than disappearing into ellipsis.

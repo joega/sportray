@@ -168,6 +168,34 @@ ShellRoot {
         return null
       }
       function badgeFor(card) { return findChild(card, card.stacked ? "gameOutcomeStacked" : "gameOutcome") }
+      function checkHierarchy(card) {
+        var league=findChild(card,"gameLeague"), metadata=findChild(card,"gameMetadata")
+        var inline=findChild(card,"gameStateInline"), full=findChild(card,"gameStateFull")
+        same(inline.visible,card.inlineState,"Status column visibility differs from fit decision")
+        same(full.visible,!card.inlineState,"Full-width status fallback differs from fit decision")
+        var state=card.inlineState?inline:full
+        same(state.text,card.cardStateLabel,"Status placement lost complete game context")
+        check(state.textFormat===Text.PlainText && state.height>=state.implicitHeight-1,"Status lost PlainText or wrapped height")
+        check(Contrast.contrastRatio(state.color,card.children[0].color)>=4.5,"Status text lacks contrast")
+        check(metadata.text.indexOf(card.cardStateLabel)===-1,"Timing status still crowds broadcast metadata")
+        if(card.inlineLeague){
+          check(league.visible && league.text===card.leagueLabel,"League missing beside team identity")
+          check(metadata.text.indexOf(card.leagueLabel+" · ")===-1,"League duplicated in metadata")
+        }else if(card.leagueLabel) check(metadata.text.indexOf(card.leagueLabel+" · ")===0,"Long league label lost fallback")
+        for(var item of [league,metadata,state]){
+          if(!item.visible)continue
+          var point=item.mapToItem(card,0,0)
+          check(item.paintedWidth<=item.width+1,"Card hierarchy text escaped width: "+item.text)
+          check(point.x>=-1 && point.y>=-1 && point.x+item.width<=card.width+1 && point.y+item.height<=card.height+1,
+            "Card hierarchy text escaped card: "+item.text)
+        }
+        if(card.inlineState){
+          var score=findChild(card,"gameResult"), a=score.mapToItem(card,0,0), b=state.mapToItem(card,0,0)
+          check(b.y>=a.y+score.height-1,"Status overlaps score")
+          check(Math.abs(b.x+state.width-(a.x+score.width)-(card.outcome?-badgeFor(card).width-Commons.Style.spacing.xs:0))<2,
+            "Status lost its right-hand result column")
+        }
+      }
       function checkOutcome(card, kind, label) {
         var badge=badgeFor(card)
         check(card.outcome && card.outcome.kind===kind && badge && badge.visible, "Final result badge lost its team perspective")
@@ -206,7 +234,7 @@ ShellRoot {
           same(scheduled.broadcastLabel, "NBA TV", "Scheduled card lost supplied network")
           same(final.broadcastLabel, "", "Card invented a network without metadata")
           var broadcastText = findChild(scheduled, "gameMetadata")
-          check(broadcastText.text.indexOf(" · NBA TV · ") !== -1, "Network missing from Home/Away metadata")
+          check(broadcastText.text.indexOf(" · NBA TV") !== -1, "Network missing from Home/Away metadata")
           check(scheduled.accessibleLabel.indexOf("TV and streaming: NBA TV.") !== -1, "Network absent from accessible card name")
           var longMetadata = findChild(longCard, "gameMetadata")
           check(longMetadata.text.indexOf(longCard.broadcastLabel) !== -1, "Long network list was truncated")
@@ -224,6 +252,17 @@ ShellRoot {
             "Network markup was interpreted instead of displayed literally")
           scheduled.game = originalScheduled
           wait(25)
+          for(var card of [live,scheduled,final,longCard])checkHierarchy(card)
+          check(!longCard.inlineState,"Long odds text was squeezed into the result column")
+          var fallbackGame=scheduled.game
+          for(var status of ["postponed","canceled","unknown","malformed"]){
+            scheduled.game=Object.assign({},fallbackGame,{status:status});wait(25);checkHierarchy(scheduled)
+          }
+          scheduled.game=Object.assign({},fallbackGame,{presentation:Object.assign({},fallbackGame.presentation,
+            {leagueLabel:"NCAA Men's Basketball"})});wait(25)
+          check(!scheduled.inlineLeague,"Long league label squeezed the full team name")
+          checkHierarchy(scheduled)
+          scheduled.game=fallbackGame;wait(25)
           var view = 640 - 164
           var oldCount = Math.floor((view + Commons.Style.spacing.md) / (oldScheduled.height + Commons.Style.spacing.md))
           var newCount = Math.floor((view - 48 + Commons.Style.spacing.md) / (scheduled.height + Commons.Style.spacing.md))
@@ -239,7 +278,7 @@ ShellRoot {
           // The dashboard rail deliberately spends one row on team navigation.
           // Keep the per-card compactness gate and three-complete-card minimum.
           if (root.uiCase.name === "light") check(newCount >= 3, "Normal viewport cannot fit three complete uniform cards")
-          var status = find(longCard, function(item) { return "wrapMode" in item && item.text && item.text.indexOf("deliberately long") !== -1 }, [])
+          var status = find(longCard, function(item) { return item.visible && "wrapMode" in item && item.text && item.text.indexOf("deliberately long") !== -1 }, [])
           check(status !== null && status.width > 0 && status.width <= longCard.width, "Status lost full card width")
           check(status.height >= status.implicitHeight - 1, "Long status clipped")
           var perspectiveGame = live.game
@@ -260,8 +299,10 @@ ShellRoot {
           final.game=Object.assign({},originalFinal,{awayScore:3,homeScore:2,status:"final"})
           final.preferredTeamId=final.game.awayTeam.id;wait(25)
           checkOutcome(final,"win","W")
+          checkHierarchy(final)
           final.preferredTeamId=final.game.homeTeam.id;wait(25)
           checkOutcome(final,"loss","L")
+          checkHierarchy(final)
           var badge=badgeFor(final), detailsBefore=root.details
           mouseClick(badge,badge.width/2,badge.height/2,Qt.LeftButton,Qt.NoModifier,20);wait(20)
           same(root.details,detailsBefore+1,"Badge click did not reuse the containing card action exactly once")
@@ -269,9 +310,12 @@ ShellRoot {
           final.stale=true;wait(25)
           checkOutcome(final,"loss","L")
           check(badgeFor(final).retained && final.cardStateLabel.indexOf("STALE")!==-1,"Retained result lost its freshness context")
+          check(!final.inlineState,"Stale freshness context was squeezed into result column")
+          checkHierarchy(final)
           final.stale=false
           final.game=Object.assign({},final.game,{awayScore:2,homeScore:2,statusDetail:"FT-Pens"});wait(25)
           check(final.outcome===null && !badgeFor(final).visible,"Tied penalty final invented an outcome")
+          checkHierarchy(final)
           final.game=Object.assign({},final.game,{awayScore:null});wait(25)
           check(final.outcome===null && !badgeFor(final).visible,"Missing score invented an outcome")
           final.game=Object.assign({},originalFinal,{status:"live",awayScore:3,homeScore:2});wait(25)
