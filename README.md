@@ -382,6 +382,30 @@ schedules are distinct from the dormant legacy calendar hydration route.
 </details>
 
 <details>
+<summary>Measure service performance over time</summary>
+
+Run the isolated service replay on Omarchy with a new artifact directory:
+
+```bash
+python3 tools/soak.py --artifacts /tmp/sportray-soak
+```
+
+The default run spends eight hours cycling through empty, live, offline, and
+recovered NHL score feeds, then checks that releasing the last widget stops
+work. For a shorter check, add `--seconds 150 --cycles 1 --sample-seconds 5`.
+The replay exercises the real scheduler, settings, and notification queue in a
+separate Quickshell instance using local fixtures and a test notification sender.
+
+The report includes Quickshell CPU and RSS, main-thread context switches as a
+proxy for scheduling activity, fixture requests and alerts, and the age of
+the last accepted score snapshot. Compare runs with the same sampling interval.
+These measurements cover the service process. Provider publication latency,
+compositor rendering, and physical display or suspend behavior require separate
+measurements.
+
+</details>
+
+<details>
 <summary>Refresh the documentation screenshots</summary>
 
 Requires the installed Omarchy UI modules, Quickshell, Qt Quick / QtTest,
