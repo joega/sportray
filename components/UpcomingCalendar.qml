@@ -19,6 +19,7 @@ FocusScope {
 
   property var teamOptions: []
   property var scheduleTeams: []
+  property var favoriteTeamIds: []
   property var teamLogos: ({})
   property string teamId: ""
   property string viewId: "upcoming"
@@ -859,7 +860,7 @@ FocusScope {
             required property int index
             width: parent.width
             teamId: root.teamId
-            dashboardCard: !root.globalMode
+            favoriteTeamIds: root.favoriteTeamIds
             currentTime: root.currentTime
             sectionLabel: root.globalMode ? "" : root.agendaSectionLabels[index] || ""
             timeText: root.agendaTime(modelData)

@@ -32,6 +32,7 @@ def fixture():
     for index, source in enumerate(sample["games"][:4]):
         item = json.loads(json.dumps(source))
         item.update(id=item["league"]+":global-agenda-"+str(index), startTime="2026-11-24T23:30:00Z")
+        if index == 0: item["awayTeam"],item["homeTeam"] = item["homeTeam"],item["awayTeam"]
         if index == 3: item.update(status="scheduled", awayScore=None, homeScore=None)
         global_entries.append({"game":item,"dateKey":"2026-11-24","timeKnown":index!=3})
     results = []
@@ -42,6 +43,12 @@ def fixture():
                     statusDetail="FT-Pens" if index == 2 else "Final")
         item["broadcasts"] = ["NESN"]
         results.append({"game":item,"dateKey":day,"timeKnown":True})
+    for index in range(3):
+        item = json.loads(json.dumps(game))
+        item.update(id="nhl:global-final-"+str(index),providerGameId="global-final-"+str(index),status="final",
+                    startTime="2026-11-24T20:00:00Z",awayScore=[3,1,2][index],homeScore=2,
+                    statusDetail="FT-Pens" if index == 2 else "Final")
+        global_entries.append({"game":item,"dateKey":"2026-11-24","timeKnown":True})
     return {"team": entries, "global": global_entries, "results":results}
 
 class AgendaPresentationTests(unittest.TestCase):

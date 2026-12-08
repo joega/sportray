@@ -590,6 +590,15 @@ ShellRoot {
         check(calendar.globalDayLoaded && calendar.agendaEntries.length > 0, "Global selected-day agenda missing")
         check(findAll(calendar, function(item) { return item.visible && "selectedDay" in item }).length === 42,
           "Global calendar must show its complete month grid")
+        var globalCardRows=findAll(calendar,function(item){return item.visible&&"gameId" in item&&"dateKey" in item&&item.activeFocusOnTab})
+        same(globalCardRows.length,calendar.agendaEntries.length,"Global cards lost or duplicated a listed game")
+        for(var agendaRow of globalCardRows){
+          var dayCard=find(agendaRow,function(item){return "scheduleCard" in item&&item.scheduleCard})
+          check(dayCard!==null,"Global calendar retained a legacy matchup row")
+          var awayFavorite=store.settings.favoriteTeamIds.indexOf(dayCard.game.awayTeam.id)!==-1
+          var homeFavorite=store.settings.favoriteTeamIds.indexOf(dayCard.game.homeTeam.id)!==-1
+          same(dayCard.leadAway,awayFavorite&&!homeFavorite,"Global card perspective differs from Following")
+        }
         capture("calendar-global", window.contentItem)
         var leaguesAction = find(panel, function(item) {
           return item.visible && "tooltipText" in item && item.tooltipText === "Choose followed leagues"
@@ -653,6 +662,20 @@ ShellRoot {
         naturalKey(panel, Qt.Key_Escape)
         check(panel.scheduleOpen && calendar.globalMode, "Back from View day did not restore global calendar")
         same(calendar.selectedDateKey, committedDate, "Back lost preview date")
+        var globalCardRow=find(calendar,function(item){return item.visible&&"gameId" in item&&"dateKey" in item&&item.activeFocusOnTab})
+        check(globalCardRow!==null,"Global day has no card action")
+        globalCardRow.forceActiveFocus();settle(panel)
+        var globalCardContext=calendar.captureContext(), beforeCardGlobal=fetch.globalRequests.length
+        naturalKey(panel,Qt.Key_Return)
+        check(!panel.scheduleOpen&&panel.activeDestination==="following","Global card did not open Following scores")
+        same(panel.selectedDateKey,committedDate,"Global card opened a different date")
+        naturalKey(panel,Qt.Key_Escape)
+        check(panel.scheduleOpen&&calendar.globalMode,"Global card Back lost Calendar")
+        same(calendar.captureContext().gameId,globalCardContext.gameId,"Global card Back lost exact action")
+        check(Math.abs(calendar.captureContext().scrollY-globalCardContext.scrollY)<1,"Global card Back lost viewport")
+        check(fetch.globalRequests.slice(beforeCardGlobal).every(function(request){return request.dateKey===committedDate&&!request.force}),
+          "Global card View day/Back requested a different or forced calendar day")
+        same(fetch.upcomingRequests.length,priorTeamRequests,"Global card started a team-schedule request")
         naturalKey(panel, Qt.Key_Escape)
         check(!panel.scheduleOpen && panel.opened, "Calendar Escape did not restore scores")
         same(panel.selectedDateKey, originalDate)

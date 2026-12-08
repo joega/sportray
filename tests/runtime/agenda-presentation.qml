@@ -37,6 +37,7 @@ ShellRoot {
       id:calendar
       x:16;y:48;width:window.width-32;height:window.height-y-16
       teamOptions:[{value:"",label:"All followed leagues"},{value:"nhl:6",label:"Boston Bruins · NHL"}]
+      favoriteTeamIds:["nhl:6"]
       scheduleTeams:[{id:"nhl:6",label:"Boston Bruins",logoUrl:"",enabled:true}]
       teamId:"nhl:6"
       todayDateKey:"2026-11-24"
@@ -70,9 +71,8 @@ ShellRoot {
       }
       function checkColumns(){
         for(var row of rows()){
-          if(row.dashboardCard){
             var card=findChild(row,"scheduleMatchup")
-            check(card&&card.scheduleCard,"Team agenda lost its shared schedule card")
+            check(card&&card.scheduleCard,"Agenda lost its shared matchup card")
             if(card.broadcastLabel){
               check(findChild(card,"gameMetadata").text.indexOf(card.broadcastLabel)!==-1,"Schedule card omitted its networks")
               check(row.Accessible.name.indexOf("TV and streaming: "+card.broadcastLabel)!==-1,"Schedule action omitted accessible networks")
@@ -89,19 +89,7 @@ ShellRoot {
               check(point.x>=-1&&point.x+text.width<=card.width+1,"Schedule text escaped card edge: "+text.text)
               check(point.y>=-1&&point.y+text.height<=card.height+1,"Schedule text escaped card height: "+text.text)
             }
-          }else{
-          var date=findChild(row,"agendaDate"),matchup=findChild(row,"agendaMatchup"),time=findChild(row,"agendaTime")
-          check(date&&matchup&&time,"Missing aligned column")
-          check(date.x+date.width<=matchup.x+1,"Date overlaps matchup")
-          if(row.stackedTime){
-            check(time.y>=matchup.y+matchup.height-1,"Stacked time overlaps matchup")
-            check(Math.abs(time.x-matchup.x)<1,"Stacked time is not aligned with matchup")
-            check(time.y+time.height<=time.parent.height+1,"Stacked time crosses row edge")
-          }else check(matchup.x+matchup.width<=time.x+1,"Matchup overlaps time")
-          check(time.x+time.width<=row.width+1,"Time crosses row edge")
-          check(matchup.width>0&&row.height>0,"Row lost readable space")
-          check(matchup.y>=-1&&matchup.y+matchup.height<=matchup.parent.height+1,"Matchup crosses row height")
-          }
+
         }
       }
       function run(){
@@ -184,7 +172,41 @@ ShellRoot {
           check(monthTitle&&!monthTitle.truncated,"Responsive month title clipped its month/year")
           checkColumns();check(rows().length===root.fixture.global.length,"Global agenda lost games")
           check(rows().some(function(row){return row.timeText==="Time TBD"}),"TBD became a fabricated time")
-          check(rows().some(function(row){return row.timeText==="Live"&&row.scoreText!==""}),"Fresh live score/status missing")
+          check(rows().some(function(row){var card=findChild(row,"scheduleMatchup");return card.live&&card.resultLabel!==""}),"Fresh live score/status missing")
+          var globalRows=rows(), globalCount=globalRows.length
+          for(var row of globalRows){
+            var card=findChild(row,"scheduleMatchup")
+            if(row.game.league==="nhl") check(card.leadAway===(row.game.awayTeam.id==="nhl:6")
+              && (card.awayIsFavorite||card.homeIsFavorite),"Global card lost favorite-team perspective")
+            check(row.Accessible.name.indexOf(row.leagueLabel)!==-1,"Global action lost its league")
+          }
+          var finals=globalRows.filter(function(row){return row.game.status==="final"})
+          check(finals.length===3,"Global result fixture lost finals")
+          check(finals.filter(function(row){return findChild(row,"scheduleMatchup").outcome!==null}).length===2,"Global cards inferred a tied penalty outcome")
+          check(finals.some(function(row){var outcome=findChild(row,"scheduleMatchup").outcome;return outcome&&outcome.kind==="win"})
+            &&finals.some(function(row){var outcome=findChild(row,"scheduleMatchup").outcome;return outcome&&outcome.kind==="loss"}),"Global favorite results lost W/L perspective")
+          var beforeGlobal=root.activations, lastGlobal=globalRows[globalRows.length-1]
+          lastGlobal.forceActiveFocus();wait(30)
+          var globalContext=calendar.captureContext()
+          keyClick(Qt.Key_Return);check(root.activations===beforeGlobal+1,"Global keyboard action did not fire once")
+          calendar.visible=false;wait(15);calendar.visible=true;calendar.restoreContext(globalContext);wait(60)
+          check(calendar.captureContext().gameId===globalContext.gameId,"Global restoration lost canonical card focus")
+          check(Math.abs(calendar.captureContext().scrollY-globalContext.scrollY)<1,"Global restoration lost its viewport")
+          lastGlobal=rows()[rows().length-1]
+          mouseClick(lastGlobal,lastGlobal.width/2,lastGlobal.height*.75);wait(20)
+          check(root.activations===beforeGlobal+2,"Global pointer action did not fire once")
+          calendar.focusCalendar();wait(30)
+          var reachedGlobal={}
+          for(var n=0;n<60;n++){
+            keyClick(Qt.Key_Tab);wait(8)
+            for(var row of rows())if(row.activeFocus)reachedGlobal[row.gameId]=true
+            if(Object.keys(reachedGlobal).length===globalCount)break
+          }
+          check(Object.keys(reachedGlobal).length===globalCount,"Native Tab could not reach every global card")
+          calendar.favoriteTeamIds=[];wait(30)
+          check(globalRows.filter(function(row){return row.game.league==="nhl"}).every(function(row){return !findChild(row,"scheduleMatchup").leadAway}),"Removing favorites did not restore home-first perspective")
+          calendar.favoriteTeamIds=["nhl:6"];wait(30)
+          calendar.focusCalendar();wait(20)
           capture("agenda-global")
           calendar.scheduleState=Object.assign({},calendar.scheduleState,{stale:true});wait(30)
           check(rows().every(function(row){return row.timeText!=="Live"&&row.timeText!=="Intermission"}),"Retained schedule claimed current live state")

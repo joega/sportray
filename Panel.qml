@@ -2056,6 +2056,7 @@ Panel {
             anchors.fill: parent
             teamOptions: root.upcomingTeamOptions
             scheduleTeams: root.scheduleTeams
+            favoriteTeamIds: root.favoriteTeamIds
             teamLogos: FollowingPresentation.teamLogos(root.normalizedGames.concat(
               root.upcomingScheduleState && root.upcomingScheduleState.entries
                 ? root.upcomingScheduleState.entries.map(function(entry) { return entry.game }) : []))

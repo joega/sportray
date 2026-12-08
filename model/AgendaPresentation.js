@@ -60,6 +60,42 @@ function score(entry, teamId) {
 
 function normalizeView(value) { return value === "results" ? "results" : "upcoming"; }
 
+// Copy normalized presentation data for a shared card. Only global day cards
+// receive favorites; selected-team schedules retain their explicit perspective.
+function cardGame(game, leagueLabel, favoriteIds) {
+  var source = game && typeof game === "object" && !Array.isArray(game) ? game : {};
+  var previous = source.presentation && typeof source.presentation === "object"
+    && !Array.isArray(source.presentation) ? source.presentation : {};
+  var presentation = Object.assign({}, previous, {
+    leagueLabel: typeof leagueLabel === "string" ? leagueLabel.slice(0, 64) : ""
+  });
+  if (favoriteIds !== undefined) {
+    var pattern = /^[a-z0-9.-]{1,24}:[a-z0-9-]{1,32}$/;
+    var awayId = source.awayTeam && typeof source.awayTeam.id === "string"
+      && pattern.test(source.awayTeam.id) ? source.awayTeam.id : "";
+    var homeId = source.homeTeam && typeof source.homeTeam.id === "string"
+      && pattern.test(source.homeTeam.id) ? source.homeTeam.id : "";
+    var away = false, home = false;
+    // QML can expose a sequence instead of a JS Array. Preferences admit at
+    // most 32 favorites; inspect no more than that existing settings bound.
+    var ids = favoriteIds && typeof favoriteIds === "object" ? favoriteIds : {};
+    var length = typeof ids.length === "number" && isFinite(ids.length)
+      && ids.length >= 0 && Math.floor(ids.length) === ids.length ? Math.min(ids.length, 32) : 0;
+    for (var i = 0; i < length; i++) {
+      if (typeof ids[i] !== "string" || ids[i].length > 58) continue;
+      var id = ids[i].trim().toLowerCase();
+      if (!pattern.test(id)) continue;
+      if (awayId && id === awayId) away = true;
+      if (homeId && id === homeId) home = true;
+    }
+    presentation.awayIsFavorite = away;
+    presentation.homeIsFavorite = home;
+    presentation.isFavorite = away || home;
+    presentation.showLeagueContext = true;
+  }
+  return Object.assign({}, source, {presentation: presentation});
+}
+
 function dayLabel(key, todayKey) {
   var parts = dateParts(key), today = dateParts(todayKey);
   if (!parts) return "Date unavailable";
@@ -105,5 +141,5 @@ function projectTeam(entries, teamId, viewId, startKey, todayKey) {
 if (typeof module !== "undefined" && module.exports) module.exports = {
   dateParts: dateParts, weekStart: weekStart, weekLabel: weekLabel,
   sectionLabels: sectionLabels, teamLabel: teamLabel, opponent: opponent, score: score,
-  normalizeView: normalizeView, dayLabel: dayLabel, projectTeam: projectTeam
+  normalizeView: normalizeView, dayLabel: dayLabel, projectTeam: projectTeam, cardGame: cardGame
 };

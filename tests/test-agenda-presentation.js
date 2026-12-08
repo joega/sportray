@@ -5,6 +5,45 @@ const agenda = require('../model/AgendaPresentation.js');
 let checks = 0;
 function test(name, body) { body(); console.log('ok '+(++checks)+' - '+name); }
 function entry(id, dateKey, status='scheduled') { return {dateKey, game: {id,status,awayTeam:{id:'nhl:6',shortName:'Bruins'},homeTeam:{id:'nhl:10',name:'Toronto Maple Leafs'},awayScore:3,homeScore:2}}; }
+test('global card projection annotates either favorite side without mutating normalized games', () => {
+  const source=entry('1','2026-12-08').game;
+  source.presentation={custom:'retained',awayIsFavorite:true};
+  const before=JSON.stringify(source);
+  for(const [ids,away,home] of [[['nhl:6'],true,false],[['nhl:10'],false,true],[['nhl:6','nhl:10'],true,true],[[],false,false]]) {
+    const projected=agenda.cardGame(source,'NHL',ids);
+    assert.notEqual(projected,source);
+    assert.notEqual(projected.presentation,source.presentation);
+    assert.equal(projected.presentation.awayIsFavorite,away);
+    assert.equal(projected.presentation.homeIsFavorite,home);
+    assert.equal(projected.presentation.isFavorite,away||home);
+    assert.equal(projected.presentation.showLeagueContext,true);
+    assert.equal(projected.presentation.leagueLabel,'NHL');
+    assert.equal(projected.presentation.custom,'retained');
+  }
+  assert.equal(JSON.stringify(source),before);
+});
+test('card favorites admit bounded canonical preferences and QML sequences', () => {
+  const source=entry('1','2026-12-08').game;
+  assert.equal(agenda.cardGame(source,'NHL',{0:' NHL:6 ',1:'nhl:10',length:2}).presentation.isFavorite,true);
+  for(const ids of [null,'nhl:6',{}, {0:'nhl:6',length:Infinity}, {0:'nhl:6',length:1.5},['nhl:06','nhl:6/x',{},null]])
+    assert.equal(agenda.cardGame(source,'NHL',ids).presentation.isFavorite,false);
+  assert.equal(agenda.cardGame(source,'NHL',Array(32).fill('nfl:2').concat(['nhl:6'])).presentation.isFavorite,false);
+  assert.equal(agenda.cardGame({...source,awayTeam:{id:'nhl:6/x'}},'NHL',['nhl:6/x']).presentation.isFavorite,false);
+});
+test('team cards preserve their supplied annotation and invalid games remain invalid', () => {
+  const source={...entry('1','2026-12-08').game,presentation:{awayIsFavorite:true,showLeagueContext:false}};
+  const result=agenda.cardGame(source,'NHL');
+  assert.equal(result.presentation.awayIsFavorite,true);
+  assert.equal(result.presentation.showLeagueContext,false);
+  assert.equal(result.presentation.leagueLabel,'NHL');
+  for(const game of [null,undefined,42,[]]) assert.equal(agenda.cardGame(game,null,[]).isValid,undefined);
+  assert.equal(agenda.cardGame(source,'x'.repeat(100),[]).presentation.leagueLabel.length,64);
+});
+test('QML require-free card projection matches Node with array-like favorites', () => {
+  const context={};vm.createContext(context);vm.runInContext(fs.readFileSync(require.resolve('../model/AgendaPresentation.js'),'utf8'),context);
+  const source=entry('1','2026-12-08').game, ids={0:'nhl:6',length:1};
+  assert.deepEqual(JSON.parse(JSON.stringify(context.cardGame(source,'NHL',ids))),agenda.cardGame(source,'NHL',ids));
+});
 test('date columns validate actual calendar dates', () => {
   assert.deepEqual(agenda.dateParts('2026-11-27'),{key:'2026-11-27',year:2026,month:11,day:27,weekday:'Fri',monthLabel:'Nov',ordinal:20784,weekDay:5});
   for(const invalid of ['2026-02-30','2025-02-29','date','',null,'2026-11-27extra']) assert.equal(agenda.dateParts(invalid),null);

@@ -121,6 +121,10 @@ a Back action. The month grid lets you choose a day and see its listed games acr
 enabled leagues you follow. Selecting a day previews its agenda; **View day**
 opens that date in Following. **Leagues** opens the controls for choosing what to
 follow. Unloaded days remain unknown; markers identify previously loaded games.
+The day agenda uses the same compact matchup cards as scores, including network
+listings and final W/L badges. A favorite team leads its card; when both or neither
+team is a favorite, the home team leads. Each card opens that day's Following scores;
+Back restores the selected card and its scroll position.
 
 Choose a favorite team in the global calendar's selector, or select a team name
 in scores, game details, or standings, for its **team schedule**. Favorite-team
