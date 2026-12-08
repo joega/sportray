@@ -3,6 +3,8 @@ import Quickshell.Io
 import "../model/DateModel.js" as DateModel
 import "../model/CloseGamePolicy.js" as CloseGamePolicy
 import "../model/NotificationModel.js" as NotificationModel
+import "../model/NotificationDeliveryPolicy.js" as DeliveryPolicy
+import "../model/LifecyclePolicy.js" as LifecyclePolicy
 import "../model/PregameReminderPolicy.js" as PregameReminderPolicy
 import "../model/TransitionDedupe.js" as TransitionDedupe
 import "../model/TransitionDetector.js" as TransitionDetector
@@ -18,6 +20,24 @@ Item {
   property bool hasBaseline: false
   property bool hasReadyBaseline: false
   property var pendingDeliveries: []
+  property var activeDelivery: null
+  property var deliveryOutcome: ({status: "idle"})
+  property int droppedDeliveries: 0
+  property int coalescedDeliveries: 0
+  property bool stoppingDelivery: false
+  property bool deliveryStarted: false
+  readonly property var callbackOwner: LifecyclePolicy.createOwnerState()
+
+  function applyQueue(result) {
+    root.pendingDeliveries = result.pending
+    root.droppedDeliveries += result.dropped + result.expired
+    root.coalescedDeliveries += result.coalesced
+  }
+
+  function enqueue(deliveries) {
+    root.applyQueue(DeliveryPolicy.enqueue(root.pendingDeliveries, deliveries, Date.now()))
+    root.drainQueue()
+  }
 
   function currentGames() {
     return Array.isArray(root.games) ? root.games.slice() : []
@@ -66,8 +86,8 @@ Item {
     if (deliveries.length === 0) return
 
     // Accept only events that pass favorite/watch and preference gating. The store
-    // persists these fingerprints before the helper is launched, so a helper
-    // failure cannot corrupt state or cause an unbounded retry loop.
+    // accepts these fingerprints before launch; failure must not replay them
+    // or cause an unbounded retry loop.
     var accepted = root.settingsStore.acceptTransitionEvents(
       deliveries.map(function(delivery) { return delivery.event; }), Date.now())
     if (!Array.isArray(accepted) || accepted.length === 0) return
@@ -81,25 +101,62 @@ Item {
     var ready = deliveries.filter(function(delivery) {
       return acceptedKeys[delivery.fingerprint] === true
     })
-    root.pendingDeliveries = root.pendingDeliveries.concat(ready)
-    root.drainQueue()
+    root.enqueue(ready)
   }
 
   function drainQueue() {
-    if (notificationProcess.running || root.pendingDeliveries.length === 0) return
-    var next = root.pendingDeliveries[0]
+    if (root.activeDelivery || notificationProcess.running) return
+    root.applyQueue(DeliveryPolicy.prune(root.pendingDeliveries, Date.now()))
+    if (!root.pendingDeliveries.length) return
+    var next = root.pendingDeliveries[0].delivery
     root.pendingDeliveries = root.pendingDeliveries.slice(1)
+    if (next.event) {
+      var store = root.settingsStore
+      var game = root.currentGames().find(function(value) { return value.id === next.gameId })
+      if (!store || !store.ready || !NotificationModel.eventEnabled(next.event, store.settings)
+          || !NotificationModel.isAdmittedGame(game, store.settings, store.watchedGames, Date.now())) {
+        root.droppedDeliveries++
+        root.deliveryOutcome = {status: "suppressed"}
+        root.deferDrain()
+        return
+      }
+    }
+    root.activeDelivery = next
+    root.stoppingDelivery = false
+    root.deliveryStarted = false
+    root.deliveryOutcome = {status: "sending"}
     notificationProcess.command = next.argv
     notificationProcess.running = true
+    deliveryDeadline.restart()
+  }
+
+  function finishDelivery(status, exitCode) {
+    if (!root.activeDelivery) return
+    deliveryDeadline.stop()
+    deliveryKill.stop()
+    root.activeDelivery = null
+    root.deliveryOutcome = {status: status, exitCode: exitCode}
+    if (status !== "delivered") console.warn("Sportray notification helper failed", status, exitCode)
+    root.deferDrain()
+  }
+
+  function deferDrain() {
+    var owner = root.callbackOwner
+    Qt.callLater(function() {
+      if (!owner || !owner.alive) return
+      // FailedToStart emits runningChanged but no exited on installed Quickshell.
+      if (root.activeDelivery && !notificationProcess.running && !root.deliveryStarted)
+        root.finishDelivery(root.stoppingDelivery ? "timeout" : "unavailable", -1)
+      else root.drainQueue()
+    })
   }
 
   // Settings preview deliberately bypasses event preferences and dedupe. It
-  // exercises the same Omarchy helper and direct Process argument boundary as
+  // exercises the same desktop notification interface and typed argv boundary as
   // real alerts without changing persisted notification state.
   function sendTestNotification() {
     var delivery = NotificationModel.buildTestDelivery()
-    root.pendingDeliveries = root.pendingDeliveries.concat([delivery])
-    root.drainQueue()
+    root.enqueue([delivery])
   }
 
   onGamesChanged: root.handleGamesChanged()
@@ -113,18 +170,38 @@ Item {
 
   Process {
     id: notificationProcess
+    objectName: "notificationProcess"
     running: false
 
-    onExited: function(exitCode) {
-      var outcome = NotificationModel.helperOutcome(exitCode, null)
-      if (!outcome.ok) {
-        console.warn("Sportray notification helper failed", outcome.exitCode)
-      }
-      root.drainQueue()
+    onStarted: root.deliveryStarted = true
+    onRunningChanged: if (!running) root.deferDrain()
+    onExited: function(exitCode, exitStatus) {
+      root.finishDelivery(root.stoppingDelivery ? "timeout"
+        : exitCode === 0 && exitStatus === 0 ? "delivered" : "failed", exitCode)
     }
   }
 
+  Timer {
+    id: deliveryDeadline
+    objectName: "notificationDeadline"
+    interval: 6000
+    onTriggered: {
+      root.stoppingDelivery = true
+      if (notificationProcess.running) notificationProcess.signal(15)
+      deliveryKill.restart()
+    }
+  }
+  Timer {
+    id: deliveryKill
+    objectName: "notificationKill"
+    interval: 1000
+    onTriggered: if (notificationProcess.running) notificationProcess.signal(9)
+  }
+
   Component.onDestruction: {
+    LifecyclePolicy.invalidate(root.callbackOwner)
+    deliveryDeadline.stop()
+    deliveryKill.stop()
     root.pendingDeliveries = []
     if (notificationProcess.running) notificationProcess.running = false
   }

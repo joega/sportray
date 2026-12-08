@@ -40,11 +40,27 @@
     "homeScore": 3
   },
   "expectedArgv": [
-    "/usr/bin/omarchy-notification-send",
-    "--app-name", "Sportray",
-    "-u", "normal",
+    "/usr/bin/busctl",
+    "--user",
+    "--timeout=5s",
+    "--",
+    "call",
+    "org.freedesktop.Notifications",
+    "/org/freedesktop/Notifications",
+    "org.freedesktop.Notifications",
+    "Notify",
+    "susssasa{sv}i",
+    "Sportray",
+    "0",
+    "",
     "Sportray · Close game",
-    "BOS 4–3 TOR · 3rd · 04:12"
+    "BOS 4–3 TOR · 3rd · 04:12",
+    "0",
+    "1",
+    "urgency",
+    "y",
+    "1",
+    "-1"
   ],
   "disabled": {
     "favoriteTeamIds": ["nhl:6"],

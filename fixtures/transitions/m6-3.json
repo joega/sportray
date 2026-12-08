@@ -38,11 +38,27 @@
     {"type": "score-change", "gameId": "nhl:m6-3-other", "league": "nhl", "currentStatus": "live", "awayScore": 1, "homeScore": 0}
   ],
   "expectedScoreArgv": [
-    "/usr/bin/omarchy-notification-send",
-    "--app-name", "Sportray",
-    "-u", "normal",
+    "/usr/bin/busctl",
+    "--user",
+    "--timeout=5s",
+    "--",
+    "call",
+    "org.freedesktop.Notifications",
+    "/org/freedesktop/Notifications",
+    "org.freedesktop.Notifications",
+    "Notify",
+    "susssasa{sv}i",
+    "Sportray",
+    "0",
+    "",
     "Sportray · Score change",
-    "BOS 3–2 TOR · 2nd · 08:42"
+    "BOS 3–2 TOR · 2nd · 08:42",
+    "0",
+    "1",
+    "urgency",
+    "y",
+    "1",
+    "-1"
   ],
   "scorePlusFinal": {
     "previous": {

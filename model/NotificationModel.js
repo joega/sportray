@@ -198,13 +198,7 @@ function buildDelivery(event, game) {
     gameId: game.id,
     headline: headline,
     description: description,
-    argv: [
-      "/usr/bin/omarchy-notification-send",
-      "--app-name", "Sportray",
-      "-u", "normal",
-      headline,
-      description
-    ]
+    argv: notificationArgv(headline, description)
   };
 }
 
@@ -228,14 +222,17 @@ function buildTestDelivery() {
   return {
     headline: headline,
     description: description,
-    argv: [
-      "/usr/bin/omarchy-notification-send",
-      "--app-name", "Sportray",
-      "-u", "normal",
-      headline,
-      description
-    ]
+    argv: notificationArgv(headline, description)
   };
+}
+
+// Same typed Notify payload as Omarchy's helper, sent by one bounded process.
+// No shell or helper descendants can outlive the notification service.
+function notificationArgv(headline, description) {
+  return ["/usr/bin/busctl", "--user", "--timeout=5s", "--", "call",
+    "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+    "org.freedesktop.Notifications", "Notify", "susssasa{sv}i",
+    "Sportray", "0", "", headline, description, "0", "1", "urgency", "y", "1", "-1"];
 }
 
 function helperOutcome(exitCode, exitStatus) {

@@ -75,10 +75,26 @@
     "remainingMs": 900000
   },
   "expectedArgv": [
-    "/usr/bin/omarchy-notification-send",
-    "--app-name", "Sportray",
-    "-u", "normal",
+    "/usr/bin/busctl",
+    "--user",
+    "--timeout=5s",
+    "--",
+    "call",
+    "org.freedesktop.Notifications",
+    "/org/freedesktop/Notifications",
+    "org.freedesktop.Notifications",
+    "Notify",
+    "susssasa{sv}i",
+    "Sportray",
+    "0",
+    "",
     "Sportray · Upcoming game",
-    "BOS vs TOR · Starts in 15 min"
+    "BOS vs TOR · Starts in 15 min",
+    "0",
+    "1",
+    "urgency",
+    "y",
+    "1",
+    "-1"
   ]
 }

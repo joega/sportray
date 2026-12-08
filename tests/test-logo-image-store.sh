@@ -67,7 +67,8 @@ QtObject {
   property int starts: 0
   property var commands: []
   property var signalsSent: []
-  function signal(value) { signalsSent = signalsSent.concat([value]); running = false }
+  property bool deferSignalExit: false
+  function signal(value) { signalsSent = signalsSent.concat([value]); if (!deferSignalExit) running = false }
   signal exited(int exitCode, int exitStatus)
   onRunningChanged: if (running) {
     if (stdout && "text" in stdout) stdout.text = ""

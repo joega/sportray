@@ -240,6 +240,12 @@ Alerts follow favorite teams and watched games. Requests adapt to the slate and
 stay infrequent when nothing is live. Disabling or removing Sportray stops its
 background score requests and alerts; a settings save already in progress gets
 up to 2.5 seconds to finish.
+Notification delivery uses the desktop's standard notification interface with a
+five-second call timeout and one active sender. At most 16 alerts wait for delivery;
+pending score changes for the same game are combined, pending finals are protected
+from lower-priority queue eviction, and queued alerts expire after two minutes.
+Failed or expired deliveries are not
+automatically replayed. Local shell logs record delivery failures.
 
 ## Keyboard
 

@@ -1,0 +1,182 @@
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import "../../services" as Services
+import "../../model/NotificationModel.js" as NotificationModel
+
+// Only the copied model's fixed sender executable is instrumented by Python.
+// Queue, watchdog, callbacks and Quickshell.Io.Process are production sources.
+ShellRoot {
+  id: root
+  property int sequence: -1
+  property string phase: ""
+  property var outcomes: []
+  property var destroyedOwner: null
+  property double phaseStarted: 0
+  property int processExits: 0
+  property var observedProcess: null
+
+  function require(condition, message) {
+    if (!condition) throw new Error(message)
+  }
+  function fail(message) {
+    root.phase = "failed"
+    console.error("NOTIFICATION_TEST FAIL " + message)
+  }
+  function reply(message) { console.log("NOTIFICATION_TEST " + message) }
+  function child(name) {
+    if (!serviceLoader.item) return null
+    for (var item of serviceLoader.item.data) {
+      if (item.objectName === name) return item
+    }
+    return null
+  }
+  function idle() {
+    var service = serviceLoader.item
+    return service && service.activeDelivery === null
+      && service.pendingDeliveries.length === 0 && !root.child("notificationProcess").running
+  }
+  function expectRecovery(firstStatus, marker) {
+    if (!root.idle()) return
+    var finished = root.outcomes.filter(function(status) { return status !== "sending" })
+    require(JSON.stringify(finished) === JSON.stringify([firstStatus, "delivered"]),
+      marker + " outcomes: " + JSON.stringify(root.outcomes))
+    require(root.processExits === (firstStatus === "unavailable" ? 1 : 2),
+      marker + " emitted unexpected native exited count: " + root.processExits)
+    root.phase = ""
+    root.reply(marker)
+  }
+  function execute(command) {
+    try {
+      var service = serviceLoader.item
+      if (command.action === "failure") {
+        require(root.idle(), "failure precondition")
+        root.outcomes = []
+        root.processExits = 0
+        service.sendTestNotification()
+        service.sendTestNotification()
+        root.phase = "failure"
+      } else if (command.action === "failed-start") {
+        require(root.idle(), "failed-start precondition")
+        root.outcomes = []
+        root.processExits = 0
+        var missing = NotificationModel.buildTestDelivery()
+        missing.argv = [Quickshell.env("HOME") + "/sender-does-not-exist"]
+        service.enqueue([missing])
+        service.sendTestNotification()
+        root.phase = "failed-start"
+      } else if (command.action === "stall") {
+        require(root.idle(), "stall precondition")
+        root.outcomes = []
+        root.processExits = 0
+        require(root.child("notificationDeadline").interval === 6000, "production deadline changed")
+        require(root.child("notificationKill").interval === 1000, "production kill grace changed")
+        root.phaseStarted = Date.now()
+        service.sendTestNotification()
+        service.sendTestNotification()
+        root.phase = "stall"
+      } else if (command.action === "destroy-start") {
+        require(root.idle(), "destruction precondition")
+        root.outcomes = []
+        service.sendTestNotification()
+        service.sendTestNotification()
+        root.phase = "destroy-start"
+      } else if (command.action === "destroy") {
+        require(service.activeDelivery !== null && service.pendingDeliveries.length === 1,
+          "destruction must discard both active and queued delivery")
+        root.destroyedOwner = service.callbackOwner
+        service.deferDrain()
+        service.deferDrain()
+        root.observedProcess = null
+        serviceLoader.active = false
+        require(serviceLoader.item === null, "notification owner survived Loader teardown")
+        require(!root.destroyedOwner.alive, "destroyed callbacks were not invalidated")
+        root.reply("destroyed")
+      } else if (command.action === "recreate") {
+        root.outcomes = []
+        serviceLoader.active = true
+        root.phase = "recreate"
+      } else if (command.action === "finish") {
+        require(root.idle(), "final delivery queue not idle")
+        root.reply("PASS")
+        Qt.quit()
+      }
+    } catch (error) { root.fail(String(error)) }
+  }
+
+  QtObject {
+    id: settings
+    property bool ready: true
+    property var settings: ({favoriteTeamIds: ["nhl:away"], notifications: {
+      enabled: true, gameStart: true, scoreChange: true, gameFinal: true,
+      pregameReminder: false, closeGame: false}})
+    property var watchedGames: []
+    function acceptTransitionEvents(events, now) { return events }
+  }
+  Loader {
+    id: serviceLoader
+    active: true
+    sourceComponent: Services.NotificationService { settingsStore: settings }
+    onLoaded: root.observedProcess = root.child("notificationProcess")
+  }
+  Connections {
+    target: serviceLoader.item
+    function onDeliveryOutcomeChanged() {
+      root.outcomes = root.outcomes.concat([serviceLoader.item.deliveryOutcome.status])
+    }
+  }
+  Connections {
+    target: root.observedProcess
+    function onExited(exitCode, exitStatus) { root.processExits++ }
+  }
+  FileView {
+    id: control
+    path: Quickshell.env("HOME") + "/control.json"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: {
+      var command = JSON.parse(text())
+      if (command.sequence <= root.sequence) return
+      root.sequence = command.sequence
+      root.execute(command)
+    }
+  }
+  Timer {
+    interval: 20
+    repeat: true
+    running: true
+    onTriggered: {
+      try {
+        if (root.phase === "failure") root.expectRecovery("failed", "failure-recovered")
+        else if (root.phase === "failed-start") root.expectRecovery("unavailable", "failed-start-recovered")
+        else if (root.phase === "stall" && root.idle()) {
+          require(Date.now() - root.phaseStarted >= 6800, "TERM-resistant sender bypassed kill grace")
+          root.expectRecovery("timeout", "timeout-recovered")
+        } else if (root.phase === "destroy-start") {
+          var process = root.child("notificationProcess")
+          if (process.running && Number(process.processId) > 0) {
+            require(serviceLoader.item.pendingDeliveries.length === 1, "queued preview missing")
+            root.phase = ""
+            root.reply("destroy-started")
+          }
+        } else if (root.phase === "recreate" && serviceLoader.item) {
+          require(root.idle(), "new notification service inherited pending work")
+          require(serviceLoader.item.previousGames.length === 0, "new owner inherited a baseline")
+          // Discovering a final after recreation is a silent initial snapshot.
+          serviceLoader.item.games = [{id: "nhl:already-final", league: "nhl",
+            providerGameId: "already-final", isValid: true, status: "final",
+            awayScore: 2, homeScore: 1, awayTeam: {id: "nhl:away", abbreviation: "AWY"},
+            homeTeam: {id: "nhl:home", abbreviation: "HOM"}}]
+          root.phaseStarted = Date.now()
+          root.phase = "quiet-recreate"
+        } else if (root.phase === "quiet-recreate" && Date.now() - root.phaseStarted >= 400) {
+          require(root.idle() && root.outcomes.length === 0, "destroyed or baseline delivery replayed")
+          root.phase = ""
+          root.reply("recreated-quiet")
+        }
+      } catch (error) { root.fail(String(error)) }
+    }
+  }
+  Component.onCompleted: root.reply("ready")
+}

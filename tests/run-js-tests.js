@@ -1267,22 +1267,10 @@ test("provider notification text cannot become helper options", () => {
   assert.equal(delivery.description.startsWith("· --hint="), true);
   assert.equal(delivery.description.includes("\u0000"), false);
   assert.equal(delivery.description.length <= 320, true);
-  assert.equal(delivery.argv[delivery.argv.length - 1].startsWith("-"), false);
-
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "sportray-notification-"));
-  const capturePath = path.join(tempDir, "argv.json");
-  const stubPath = path.join(tempDir, "busctl");
-  fs.writeFileSync(stubPath, "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$CAPTURE_PATH\"\n");
-  fs.chmodSync(stubPath, 0o700);
-  const result = childProcess.spawnSync("/bin/bash", ["/usr/bin/omarchy-notification-send", ...delivery.argv.slice(1)], {
-    env: {...process.env, PATH: tempDir, CAPTURE_PATH: capturePath},
-    encoding: "utf8"
-  });
-  assert.equal(result.status, 0, result.stderr);
-  const helperArgs = fs.readFileSync(capturePath, "utf8").trim().split("\n");
-  assert.equal(helperArgs.includes(delivery.description), true);
-  assert.equal(helperArgs.includes("--hint=string:omarchy-exec:touch /tmp/should-not-run"), false);
-  fs.rmSync(tempDir, {recursive: true, force: true});
+  assert.equal(delivery.argv[14], delivery.description);
+  assert.deepEqual(delivery.argv.slice(15), ["0", "1", "urgency", "y", "1", "-1"]);
+  assert.equal(delivery.argv.includes("--hint=string:omarchy-exec:touch /tmp/should-not-run"), false);
+  assert.deepEqual(delivery.argv.slice(0, 5), ["/usr/bin/busctl", "--user", "--timeout=5s", "--", "call"]);
 });
 
 test("provider notification markup, controls, and bidi text are plain before helper argv", () => {
@@ -1296,18 +1284,17 @@ test("provider notification markup, controls, and bidi text are plain before hel
   game.clock = fixture.clock;
 
   const delivery = notificationModel.buildDelivery(base.events[1], game);
-  const helperText = delivery.argv.slice(-2).join(" ");
+  const helperText = delivery.argv.slice(13, 15).join(" ");
   assert.equal(delivery.description, "img src='https://attacker.invalid/leak' --AWAY 3–2 HOME scriptalert(1)/script · b2nd/b remaining · 08:42 svg/");
   assert.equal(/[<>&\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(helperText), false);
   assert.deepEqual(delivery.argv.slice(0, 4), [
-    "/usr/bin/omarchy-notification-send", "--app-name", "Sportray", "-u"
+    "/usr/bin/busctl", "--user", "--timeout=5s", "--"
   ]);
 });
 
 test("notification preview uses the real helper boundary without preferences", () => {
   const preview = notificationModel.buildTestDelivery();
-  assert.deepEqual(preview.argv, [
-    "/usr/bin/omarchy-notification-send", "--app-name", "Sportray", "-u", "normal",
+  assert.deepEqual(preview.argv.slice(13, 15), [
     "Sportray · Test notification",
     "Alerts are working. This is a preview from Sportray."
   ]);
@@ -7298,7 +7285,7 @@ test("standings states retain tables and expose only available retry actions", (
 for (const suite of ["test-following-presentation.js", "test-navigation-context.js",
     "test-notice-presentation.js", "test-ticket-model.js", "test-ui-contrast.js", "test-agenda-presentation.js",
     "test-settings-preservation.js", "test-action-feedback.js", "test-score-change-presentation.js",
-    "test-shortcut-presentation.js", "test-game-outcome-presentation.js", "test-broadcasts.js"]) {
+    "test-shortcut-presentation.js", "test-game-outcome-presentation.js", "test-broadcasts.js", "test-notification-delivery.js"]) {
   require(path.join(__dirname, suite));
 }
 
