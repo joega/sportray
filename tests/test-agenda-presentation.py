@@ -15,7 +15,7 @@ SPEC = importlib.util.spec_from_file_location("sportray_agenda_staging", ROOT / 
 staging = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(staging)
 EXACT = ("components/UpcomingCalendar.qml", "components/AgendaGameRow.qml", "components/NextGameCard.qml",
-         "components/MatchupScoreboard.qml", "components/PresentationTokens.qml", "components/GameRow.qml", "model/AgendaPresentation.js")
+         "components/MatchupScoreboard.qml", "components/PresentationTokens.qml", "components/GameRow.qml", "components/TeamTabs.qml", "model/AgendaPresentation.js")
 
 def fixture():
     sample = json.loads((ROOT / "tools/readme/sample-state.json").read_text())

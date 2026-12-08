@@ -73,12 +73,38 @@ test('team resolution never changes catalog or enabled preferences', () => {
   const before=JSON.stringify(catalog), enabled=Object.freeze(['nhl']);
   teams.resolve('nhl:6',catalog,enabled); assert.equal(JSON.stringify(catalog),before); assert.deepEqual(enabled,['nhl']);
 });
+test('schedule memory preserves separate team/mode windows and updates latest without mutation', () => {
+  const first={teamId:'nhl:6',viewId:'results',windowStart:'2026-10-01',context:{gameId:'nhl:1',scrollY:123}};
+  const upcoming={teamId:'nhl:6',viewId:'upcoming',windowStart:'2026-12-07',context:{scrollY:8}};
+  const peer={teamId:'nba:2',viewId:'results',windowStart:'2026-11-03',context:{scrollY:77}};
+  const original=Object.freeze([Object.freeze(first),Object.freeze(upcoming)]);
+  const added=navigation.rememberSchedule(original,peer);
+  assert.equal(original.length,2);assert.equal(added.length,3);
+  assert.equal(navigation.scheduleContext(added,'nhl:6','results'),first);
+  assert.equal(navigation.scheduleContext(added,'nhl:6','upcoming'),upcoming);
+  assert.equal(navigation.scheduleContext(added,'nba:2','results'),peer);
+  assert.equal(navigation.scheduleContext(added,'nba:2','upcoming'),null);
+  const replacement={...first,context:{gameId:'nhl:9',scrollY:200}};
+  const updated=navigation.rememberSchedule(added,replacement);
+  assert.equal(updated.length,3);assert.equal(updated[updated.length-1],replacement);
+  assert.equal(navigation.scheduleContext(added,'nhl:6','results'),first);
+});
+test('schedule memory evicts only oldest contexts and rejects invalid selections', () => {
+  let values=[];
+  for(let i=0;i<24;i++) values=navigation.rememberSchedule(values,{teamId:'nhl:'+i,viewId:i%2?'results':'upcoming'});
+  assert.equal(values.length,16);assert.equal(values[0].teamId,'nhl:8');
+  for(const frame of [null,{}, {teamId:'bad',viewId:'results'}, {teamId:'nhl:6',viewId:'unknown'}])
+    assert.deepEqual(navigation.rememberSchedule(values,frame),values);
+  assert.equal(navigation.scheduleContext(null,'nhl:6','results'),null);
+});
 test('QML require-free helpers preserve Node behavior', () => {
   const navScope={}; vm.createContext(navScope); vm.runInContext(fs.readFileSync(require.resolve('../model/NavigationContext.js'),'utf8'),navScope);
   const teamScope={};vm.createContext(teamScope);vm.runInContext(fs.readFileSync(require.resolve('../model/TeamSchedulePolicy.js'),'utf8'),teamScope);
   assert.equal(JSON.stringify(navScope.pop(navScope.push([],{surface:'scores',destination:'following'}))),
     JSON.stringify(navigation.pop(navigation.push([],{surface:'scores',destination:'following'}))));
   assert.equal(navScope.destination({destination:'nhl'},{0:'nhl',length:1}),'nhl');
+  const frame={teamId:'nhl:6',viewId:'results',context:{scrollY:91}};
+  assert.equal(JSON.stringify(navScope.scheduleContext(navScope.rememberSchedule([],frame),'nhl:6','results')),JSON.stringify(frame));
   assert.equal(teamScope.resolve('nhl:6',catalog,{0:'nhl',length:1}).id,'nhl:6');
 });
 console.log('Navigation context and team policy: '+count+' checks passed');

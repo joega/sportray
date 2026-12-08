@@ -114,16 +114,21 @@ enabled leagues you follow. Selecting a day previews its agenda; **View day**
 opens that date in Following. **Leagues** opens the controls for choosing what to
 follow. Unloaded days remain unknown; markers identify previously loaded games.
 
-Choose a favorite team in the same selector, or select a team name in scores,
-game details, or standings, for its **team schedule**. Opening a team's schedule
-does not add it to favorites. **Upcoming** shows listed live and scheduled games
+Choose a favorite team in the global calendar's selector, or select a team name
+in scores, game details, or standings, for its **team schedule**. Favorite-team
+tabs replace the selector inside a team schedule; **Calendar** returns to the
+global calendar. Switch teams directly while
+keeping Upcoming or Recent results selected; recently visited team views remember their
+range, selected game, and scroll position during this visit. A nonfavorite team
+opened from a game or standings appears as a temporary tab. Opening a team's
+schedule does not add it to favorites. **Upcoming** shows listed live and scheduled games
 in date groups. **Recent results** shows completed games newest first, starting
 with the 35 days ending today. Both use the same compact matchup cards as scores,
 with the selected team's score first. Provider-supplied final details, including
 penalty finishes, stay visible; Sportray does not infer a win or draw from a tied
 score alone.
 
-The selector, view switch, and date range stay visible while games scroll. Switch
+The team tabs, view switch, and date range stay visible while games scroll. Switch
 views to restore each view's range and scroll position. **View day** opens the
 team's league on that game's local date; Back returns to the same view, game,
 and viewport. Range arrows browse 35 days at a time; Recent results stops at the
@@ -225,7 +230,7 @@ up to 2.5 seconds to finish.
 | `Menu` / `Shift+F10` | Open Game actions for the selected score row. |
 | `Ctrl+Z` | Undo the latest favorite or alert change outside editors and menus. |
 | `?` | Show shortcuts for the current view outside editors and menus. |
-| `B` | Focus favorite-team tabs in Following. Left/Right selects a team; Down or Escape returns to scores. |
+| `B` | Focus favorite-team tabs in Following or team schedules. Left/Right selects a team; Down or Escape leaves the rail. |
 | `V` | Review leagues while browsing Favorite teams. |
 | `F` / `/` | Filter leagues / search while browsing Favorite teams. |
 | Arrow keys | Move through the active chooser, rows, or detail/settings actions. Left/Right scrolls a long scoring table in details. |
@@ -243,8 +248,10 @@ closes the help sheet and returns focus to the control you were using.
 
 Inside the global calendar, arrows move between dates, Page Up / Page Down change
 months, and Enter previews the focused day. In a team schedule, Page Up / Page Down
-change the 35-day range. Left/Right switches views when a schedule tab is focused;
-Down moves into its games. Tab reaches the selector, view switch, and matchup actions; Escape
+change the 35-day range. B focuses the team tabs; Left/Right selects a team and
+Down moves to the current view control. Left/Right switches Upcoming / Recent
+results when a view control is focused; Down moves into its games. Tab reaches
+the team tabs, view switch, and matchup actions; Escape
 returns to the previous view.
 
 ## Data sources and privacy

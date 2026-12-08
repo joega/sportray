@@ -35,6 +35,7 @@ ShellRoot {
       id:calendar
       x:16;y:48;width:window.width-32;height:window.height-y-16
       teamOptions:[{value:"",label:"All followed leagues"},{value:"nhl:6",label:"Boston Bruins · NHL"}]
+      scheduleTeams:[{id:"nhl:6",label:"Boston Bruins",logoUrl:"",enabled:true}]
       teamId:"nhl:6"
       todayDateKey:"2026-11-24"
       selectedDateKey:"2026-11-24"
@@ -138,13 +139,15 @@ ShellRoot {
           last=rows()[rows().length-1];mouseClick(last,last.width/2,last.height*.75,Qt.LeftButton,Qt.NoModifier,20);wait(20)
           check(root.activations===before+2,"Pointer agenda action fired more than once")
           calendar.focusCalendar();wait(30)
-          var reached={}
+          var reached={}, focusTrail=[]
           for(var n=0;n<40;n++){
             keyClick(Qt.Key_Tab);wait(8)
+            var focused=window.activeFocusItem
+            focusTrail.push(focused ? String(focused)+":"+(focused.text || focused.gameId || focused.teamId || focused.objectName || "") : "none")
             for(var row of rows())if(row.activeFocus)reached[row.gameId]=true
             if(Object.keys(reached).length===gameRows.length)break
           }
-          check(Object.keys(reached).length===gameRows.length,"Native Tab could not reach every canonical game")
+          check(Object.keys(reached).length===gameRows.length,"Native Tab could not reach every canonical game: "+JSON.stringify(focusTrail))
           var resultTab=items(calendar,function(item){return item.visible&&"text"in item&&item.text==="Recent results"&&"clicked"in item},[])[0]
           check(resultTab,"Recent results tab missing")
           mouseClick(resultTab,resultTab.width/2,resultTab.height/2);wait(60)

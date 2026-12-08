@@ -5,19 +5,21 @@ import QtQuick.Controls as QQC
 import qs.Commons as Commons
 import "../model/UiTypography.js" as Typography
 
-// A view over canonical favorites. Selecting a tab filters loaded scores;
-// fetching and favorite mutations stay with their existing owners.
+// Canonical team navigation. The caller owns selection, requests and preferences.
 FocusScope {
   id: root
   property var teams: []
+  property string allTeamsLabel: "All teams"
+  property bool nativeTabNavigation: false
   property string selectedTeamId: ""
   property var imageStore: null
   property var teamLogos: ({})
-  readonly property var options: [{id: "", label: "All teams", logoUrl: "", enabled: true}].concat(root.teams)
+  readonly property var options: [{id: "", label: root.allTeamsLabel, logoUrl: "", enabled: true}].concat(root.teams)
   readonly property bool inputActive: root.activeFocus && root.visible
   signal teamSelected(string teamId)
   signal exitRequested()
   signal panelSwitchRequested(int direction)
+  signal controlNavigationRequested(int direction)
   signal helpRequested()
   implicitHeight: Commons.Style.space(42)
   clip: true
@@ -41,7 +43,12 @@ FocusScope {
       }
     }
   }
+  function handleTab(event, direction) {
+    if (root.nativeTabNavigation) root.controlNavigationRequested(direction)
+    else root.panelSwitchRequested(direction)
+  }
   function moveSelection(delta) {
+    if (!root.options.length) return
     var index = root.options.findIndex(function(option) { return option.id === root.selectedTeamId })
     index = Math.max(0, Math.min(root.options.length - 1, index + delta))
     root.teamSelected(root.options[index].id)
@@ -52,8 +59,8 @@ FocusScope {
   Keys.onDownPressed: root.exitRequested()
   Keys.onUpPressed: root.exitRequested()
   Keys.onEscapePressed: root.exitRequested()
-  Keys.onTabPressed: root.panelSwitchRequested(1)
-  Keys.onBacktabPressed: root.panelSwitchRequested(-1)
+  Keys.onTabPressed: function(event) { root.handleTab(event, 1) }
+  Keys.onBacktabPressed: function(event) { root.handleTab(event, -1) }
   Keys.onPressed: function(event) {
     if (event.text === "?") { root.helpRequested(); event.accepted = true }
   }
@@ -88,7 +95,7 @@ FocusScope {
           width: Math.min(root.width, Math.max(Commons.Style.space(88), label.implicitWidth
             + (teamId ? Commons.Style.space(22) + Commons.Style.space(6) : 0) + Commons.Style.space(16)))
           height: tabRow.height
-          activeFocusOnTab: true
+          activeFocusOnTab: !root.nativeTabNavigation || current || activeFocus
           Accessible.role: Accessible.PageTab
           Accessible.name: modelData.label
           Accessible.selected: current
@@ -96,8 +103,8 @@ FocusScope {
           Keys.onReturnPressed: root.teamSelected(tab.teamId)
           Keys.onEnterPressed: root.teamSelected(tab.teamId)
           Keys.onSpacePressed: root.teamSelected(tab.teamId)
-          Keys.onTabPressed: root.panelSwitchRequested(1)
-          Keys.onBacktabPressed: root.panelSwitchRequested(-1)
+          Keys.onTabPressed: function(event) { root.handleTab(event, 1) }
+          Keys.onBacktabPressed: function(event) { root.handleTab(event, -1) }
           onActiveFocusChanged: if (activeFocus) root.reveal(tab)
           Rectangle {
             anchors.fill: parent

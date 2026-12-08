@@ -26,5 +26,25 @@ function destination(frame, enabledLeagues) {
   }
   return "following";
 }
+// UI memory only: sixteen recently visited team/view combinations. This is
+// independent of the provider's bounded data cache and owns no fetching.
+var MAX_SCHEDULE_CONTEXTS = 16;
+function scheduleContext(contexts, teamId, viewId) {
+  var values = Array.isArray(contexts) ? contexts.slice(-MAX_SCHEDULE_CONTEXTS) : [];
+  for (var i = values.length - 1; i >= 0; i--) {
+    var frame = values[i];
+    if (frame && frame.teamId === teamId && frame.viewId === viewId) return frame;
+  }
+  return null;
+}
+function rememberSchedule(contexts, frame) {
+  var values = Array.isArray(contexts) ? contexts.slice(-MAX_SCHEDULE_CONTEXTS) : [];
+  if (!frame || typeof frame.teamId !== "string" || !/^[a-z0-9.-]{1,24}:\d+$/.test(frame.teamId)
+      || ["upcoming", "results"].indexOf(frame.viewId) === -1) return values;
+  return values.filter(function(value) {
+    return value && (value.teamId !== frame.teamId || value.viewId !== frame.viewId);
+  }).concat([frame]).slice(-MAX_SCHEDULE_CONTEXTS);
+}
 if (typeof module !== "undefined" && module.exports)
-  module.exports = {MAX_DEPTH: MAX_DEPTH, push: push, pop: pop, label: label, destination: destination};
+  module.exports = {MAX_DEPTH: MAX_DEPTH, push: push, pop: pop, label: label, destination: destination, MAX_SCHEDULE_CONTEXTS: MAX_SCHEDULE_CONTEXTS,
+    scheduleContext: scheduleContext, rememberSchedule: rememberSchedule};

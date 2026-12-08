@@ -69,7 +69,7 @@ Panel {
   property int scheduleGeneration: 0
   property string upcomingTeamId: ""
   property string upcomingViewId: "upcoming"
-  property var upcomingViewContexts: ({})
+  property var upcomingViewContexts: []
   property string upcomingMonthKey: ""
   property string upcomingWindowStart: ""
   property string upcomingBrowseDate: ""
@@ -302,6 +302,14 @@ Panel {
     return {value: team.id, label: team.name + " · "
       + (league ? league.displayName : team.league.toUpperCase())}
   }))
+  readonly property var scheduleTeams: {
+    var teams = root.followingTeams.filter(function(team) { return team.enabled })
+    var current = TeamSchedulePolicy.resolve(root.upcomingTeamId, root.pickerTeams, root.enabledLeagues)
+    if (current && !teams.some(function(team) { return team.id === current.id }))
+      teams = teams.concat([{id: current.id, label: current.shortName || current.name,
+        logoUrl: current.logoUrl || "", enabled: true}])
+    return teams
+  }
   readonly property var upcomingScheduleState: root.upcomingLocalError !== ""
     ? {teamId: root.upcomingTeamId, scope: root.upcomingTeamId ? "team" : "global",
       dateKey: root.upcomingBrowseDate, loading: false, hasData: false,
@@ -353,28 +361,36 @@ Panel {
   }
 
   function setTeamScheduleView(value) {
-    var next = AgendaPresentation.normalizeView(value)
-    if (!root.scheduleOpen || !root.upcomingTeamId || next === root.upcomingViewId) return
-    var contexts = Object.assign({}, root.upcomingViewContexts)
-    contexts[root.upcomingViewId] = {teamId: root.upcomingTeamId,
-      windowStart: root.upcomingWindowStart, context: upcomingCalendar.captureContext()}
-    root.upcomingViewContexts = contexts
-    var saved = contexts[next]
+    root.switchTeamSchedule(root.upcomingTeamId, AgendaPresentation.normalizeView(value), false)
+  }
+
+  function switchTeamSchedule(teamId, viewId, focusTeams) {
+    if (!root.scheduleOpen || (teamId && !TeamSchedulePolicy.resolve(teamId, root.pickerTeams, root.enabledLeagues))) return false
+    focusTeams = focusTeams && Boolean(teamId)
+    var next = teamId ? AgendaPresentation.normalizeView(viewId) : "upcoming"
+    if (teamId === root.upcomingTeamId && next === root.upcomingViewId) return false
+    var fallbackWindow = next === root.upcomingViewId && root.upcomingTeamId
+      ? root.upcomingWindowStart : next === "results" ? DateModel.addDays(root.todayDateKey, -34) : root.todayDateKey
+    root.upcomingViewContexts = NavigationContext.rememberSchedule(root.upcomingViewContexts,
+      {teamId: root.upcomingTeamId, viewId: root.upcomingViewId,
+        windowStart: root.upcomingWindowStart, context: upcomingCalendar.captureContext()})
+    var saved = NavigationContext.scheduleContext(root.upcomingViewContexts, teamId, next)
+    root.upcomingTeamId = teamId
     root.upcomingViewId = next
-    root.upcomingWindowStart = saved && saved.teamId === root.upcomingTeamId
-      && DateModel.isDateKey(saved.windowStart) ? saved.windowStart
-      : next === "results" ? DateModel.addDays(root.todayDateKey, -34) : root.todayDateKey
+    root.upcomingWindowStart = saved && DateModel.isDateKey(saved.windowStart) ? saved.windowStart : fallbackWindow
     upcomingCalendar.pendingContext = null
     root.requestUpcoming(false)
     var generation = ++root.scheduleGeneration
-    var teamId = root.upcomingTeamId
     root.deferPanelCallback(function() {
       if (!root.scheduleOpen || root.scheduleGeneration !== generation
           || root.upcomingTeamId !== teamId || root.upcomingViewId !== next) return
-      if (saved && saved.teamId === root.upcomingTeamId) upcomingCalendar.restoreContext(saved.context)
+      if (saved) upcomingCalendar.restoreContext(Object.assign({}, saved.context,
+        focusTeams ? {focusKind: "teams"} : {}))
+      else if (focusTeams) upcomingCalendar.focusTeamTabs()
       else upcomingCalendar.focusCalendar()
       root.recalculatePanelHeight()
     })
+    return true
   }
 
   function openUpcomingCalendar() {
@@ -384,7 +400,7 @@ Panel {
     root.pushNavigation(root.captureNavigationContext())
     root.upcomingTeamId = ""
     root.upcomingViewId = "upcoming"
-    root.upcomingViewContexts = ({})
+    root.upcomingViewContexts = []
     root.upcomingBrowseDate = root.selectedDateKey
     root.upcomingMonthKey = CalendarModel.monthKey(root.selectedDateKey)
     root.upcomingWindowStart = root.todayDateKey
@@ -560,7 +576,7 @@ Panel {
         ? TeamSchedulePolicy.resolve(frame.upcomingTeamId, root.pickerTeams, root.enabledLeagues) : null
       root.upcomingTeamId = validTeam ? validTeam.id : ""
       root.upcomingViewId = validTeam ? AgendaPresentation.normalizeView(frame.upcomingViewId) : "upcoming"
-      root.upcomingViewContexts = frame.upcomingViewContexts || ({})
+      root.upcomingViewContexts = frame.upcomingViewContexts || []
       root.upcomingMonthKey = frame.upcomingMonthKey || CalendarModel.monthKey(root.todayDateKey)
       root.upcomingWindowStart = frame.upcomingWindowStart || root.todayDateKey
       root.upcomingBrowseDate = frame.upcomingBrowseDate || root.todayDateKey
@@ -607,7 +623,7 @@ Panel {
     root.closeGameActions()
     root.upcomingTeamId = team.id
     root.upcomingViewId = "upcoming"
-    root.upcomingViewContexts = ({})
+    root.upcomingViewContexts = []
     root.upcomingWindowStart = root.todayDateKey
     root.upcomingBrowseDate = root.selectedDateKey
     root.upcomingMonthKey = CalendarModel.monthKey(root.todayDateKey)
@@ -621,8 +637,7 @@ Panel {
     if (root.upcomingTeamOptions.some(function(option) { return option.value === root.upcomingTeamId })) return
     if (root.fetchService && typeof root.fetchService.cancelUpcoming === "function")
       root.fetchService.cancelUpcoming(root.panelToken)
-    root.upcomingTeamId = root.upcomingTeamOptions.length ? root.upcomingTeamOptions[0].value : ""
-    root.requestUpcoming(false)
+    root.switchTeamSchedule("", "upcoming", false)
   }
 
   onFollowedLeagueIdsChanged: {
@@ -1658,6 +1673,7 @@ Panel {
           if (upcomingCalendar.chooserOpen) return
           if (event.key === Qt.Key_Escape) root.closeSchedule()
           else if (!upcomingCalendar.inputActive && event.text === "?") root.openShortcutHelp()
+          else if (!upcomingCalendar.globalMode && event.key === Qt.Key_B) upcomingCalendar.focusTeamTabs()
           else if (!upcomingCalendar.inputActive && event.key === Qt.Key_R) root.refresh()
           else if (!upcomingCalendar.inputActive && event.key === Qt.Key_N) root.openSettings()
           else return
@@ -1826,6 +1842,7 @@ Panel {
             spacing: header.spacing
 
             SemanticActionButton {
+              id: scheduleBackButton
               visible: (root.scheduleOpen || root.navigationStack.length > 0) && !root.settingsOpen && !root.detailOpen
               iconName: "chevronLeft"
               fallbackText: "<"
@@ -2038,6 +2055,10 @@ Panel {
             id: upcomingCalendar
             anchors.fill: parent
             teamOptions: root.upcomingTeamOptions
+            scheduleTeams: root.scheduleTeams
+            teamLogos: FollowingPresentation.teamLogos(root.normalizedGames.concat(
+              root.upcomingScheduleState && root.upcomingScheduleState.entries
+                ? root.upcomingScheduleState.entries.map(function(entry) { return entry.game }) : []))
             teamId: root.upcomingTeamId
             viewId: root.upcomingViewId
             globalSelectionEmpty: root.followedLeagueIds.filter(function(id) {
@@ -2051,13 +2072,10 @@ Panel {
             imageStore: root.logoImageStore
             onImplicitHeightChanged: if (root.scheduleOpen) root.deferPanelCallback(root.recalculatePanelHeight)
             onTeamSelected: function(teamId) {
-              upcomingCalendar.pendingContext = null
-              root.upcomingTeamId = teamId
-              root.upcomingViewId = "upcoming"
-              root.upcomingViewContexts = ({})
-              if (teamId) root.upcomingWindowStart = root.todayDateKey
-              root.requestUpcoming(false)
+              root.switchTeamSchedule(teamId, root.upcomingTeamId ? root.upcomingViewId : "upcoming", true)
             }
+            onHelpRequested: root.openShortcutHelp()
+            onHeaderFocusRequested: scheduleBackButton.forceActiveFocus()
             onViewSelected: function(viewId) { root.setTeamScheduleView(viewId) }
             onMonthRequested: function(monthKey) {
               upcomingCalendar.pendingContext = null

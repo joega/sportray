@@ -719,7 +719,7 @@ ShellRoot {
         same(calendar.nextEntry.dateKey, futureDate)
         var firstRow = find(calendar, function(item) {
           return item.visible && item.activeFocusOnTab && "modelData" in item
-            && item.modelData && item.modelData.game.id === calendar.agendaEntries[0].game.id
+            && item.modelData && item.modelData.game && item.modelData.game.id === calendar.agendaEntries[0].game.id
         })
         check(firstRow !== null, "First upcoming game was not rendered")
         firstRow.forceActiveFocus()
@@ -745,7 +745,7 @@ ShellRoot {
         check(calendar.agendaEntries.every(function(entry) { return entry.game.status === "final" }), "Results mixed upcoming games")
         var resultEntry = calendar.agendaEntries[calendar.agendaEntries.length-1]
         var resultRow = find(calendar, function(item) {
-          return item.visible && item.activeFocusOnTab && "modelData" in item && item.modelData
+          return item.visible && item.activeFocusOnTab && "modelData" in item && item.modelData && item.modelData.game
             && item.modelData.game.id === resultEntry.game.id
         })
         capture("team-results", window.contentItem)
@@ -771,6 +771,61 @@ ShellRoot {
         mouseClick(resultsButton, resultsButton.width/2, resultsButton.height/2); settle(panel)
         same(calendar.windowStartKey, resultContext.selectedDateKey, "Mode switch lost results window")
         check(Math.abs(calendar.captureContext().scrollY-resultContext.scrollY)<1, "Mode switch lost results viewport")
+        // The schedule rail owns team selection, keeps the current mode, and
+        // restores each team's independent window/game/viewport. One team is
+        // requested at a time through the existing owner.
+        var rail = findChild(calendar, "scheduleTeamTabs")
+        check(rail && rail.visible && rail.allTeamsLabel === "Calendar", "Team schedule rail missing or advertising an aggregate")
+        check(!teamPicker.visible, "Team mode retained a duplicate selector")
+        check(rail.options.length > 2 && rail.options.every(function(team) { return team.enabled }), "Schedule rail lost enabled favorites")
+        var preferences = JSON.stringify(store.settings)
+        var beforeTeams = calendar.captureContext()
+        var secondTeam = rail.options.filter(function(team) { return team.id && team.id !== expectedTeam })[0].id
+        var secondTab = find(rail, function(item) { return item.visible && "teamId" in item && item.teamId === secondTeam && "current" in item })
+        check(secondTab, "Second schedule team was not rendered")
+        rail.reveal(secondTab); wait(30)
+        mouseClick(secondTab, secondTab.width/2, secondTab.height/2); settle(panel)
+        same(calendar.teamId, secondTeam, "Team tab did not select its canonical schedule")
+        same(calendar.viewId, "results", "Changing teams reset Recent results")
+        same(calendar.windowStartKey, beforeTeams.selectedDateKey, "New team lost the compared date range")
+        check(rail.inputActive, "Switching teams lost keyboard ownership of the rail")
+        same(fetch.upcomingRequests[fetch.upcomingRequests.length-1].teamId, secondTeam)
+        var originalTab = find(rail, function(item) { return item.visible && "teamId" in item && item.teamId === expectedTeam && "current" in item })
+        rail.reveal(originalTab); wait(30)
+        mouseClick(originalTab, originalTab.width/2, originalTab.height/2); settle(panel)
+        same(calendar.teamId, expectedTeam)
+        same(calendar.captureContext().gameId, beforeTeams.gameId, "Team switch lost the remembered result")
+        check(Math.abs(calendar.captureContext().scrollY-beforeTeams.scrollY)<1, "Team switch lost the remembered viewport")
+        check(rail.inputActive, "Restored team stole focus from its rail")
+        naturalKey(panel, Qt.Key_Down)
+        check(resultsButton.activeFocus, "Down from team rail did not reach the selected view")
+        naturalKey(panel, Qt.Key_B)
+        check(rail.inputActive, "B did not reach the team rail")
+        var teamIndex=rail.options.findIndex(function(team) { return team.id === expectedTeam })
+        var direction=teamIndex < rail.options.length-1 ? Qt.Key_Right : Qt.Key_Left
+        var adjacent=rail.options[teamIndex+(direction===Qt.Key_Right?1:-1)].id
+        naturalKey(panel, direction)
+        same(calendar.teamId, adjacent, "Arrow did not select the adjacent schedule team")
+        same(calendar.viewId, "results")
+        check(rail.inputActive, "Arrow switching abandoned team navigation")
+        naturalKey(panel, direction===Qt.Key_Right?Qt.Key_Left:Qt.Key_Right)
+        same(calendar.teamId, expectedTeam)
+        // Rapid selections cannot let a deferred earlier team reclaim focus.
+        rail.teamSelected(secondTeam); rail.teamSelected(expectedTeam); settle(panel)
+        same(calendar.teamId, expectedTeam)
+        check(rail.inputActive && calendar.stateMatchesTeam, "Rapid team switching restored an obsolete selection")
+        naturalKey(panel, Qt.Key_Tab)
+        check(upcomingButton.activeFocus || resultsButton.activeFocus, "Native Tab did not leave the team rail for view controls")
+        naturalKey(panel, Qt.Key_B)
+        naturalKey(panel, Qt.Key_Backtab, Qt.ShiftModifier)
+        check(!rail.inputActive && window.activeFocusItem !== null,
+          "Backtab did not leave the team rail for the header")
+        naturalKey(panel, Qt.Key_B)
+        check(rail.inputActive, "Header B did not return to schedule team navigation")
+        naturalKey(panel, Qt.Key_Down)
+        check(resultsButton.activeFocus, "Rail Down lost the selected view after header focus")
+        same(JSON.stringify(store.settings), preferences, "Schedule tabs changed preferences")
+        check(panel.upcomingViewContexts.length <= 16, "Schedule navigation memory exceeded its bound")
         naturalKey(panel, Qt.Key_Escape)
         same(panel.selectedDateKey, originalDate)
         naturalKey(panel, Qt.Key_G)
@@ -1171,14 +1226,13 @@ ShellRoot {
           panel.openTeamSchedule(gameRow.game.homeTeam.id)
           settle(panel)
           var calendar = panel.testUpcomingCalendar
-          var selector = find(calendar, function(item) { return item.visible && "popupOpen" in item && "options" in item })
-          selector.open(); wait(50)
-          var selectedIndex = selector.options.map(function(option) { return option.value }).indexOf(calendar.teamId)
-          check(selectedIndex > 0)
-          for (var i = 0; i < selectedIndex; i++) keyClick(Qt.Key_Up)
-          keyClick(Qt.Key_Return); wait(150)
+          var rail = findChild(calendar, "scheduleTeamTabs")
+          var calendarTab = find(rail, function(item) { return item.visible && "teamId" in item && item.teamId === "" && "current" in item })
+          check(calendarTab, "Team schedule lost its Calendar route")
+          rail.reveal(calendarTab); wait(30)
+          mouseClick(calendarTab, calendarTab.width/2, calendarTab.height/2); wait(150)
           check(panel.scheduleOpen && calendar.globalMode && panel.navigationStack.length > 0,
-            "Nested team selector did not expose global calendar")
+            "Nested team rail did not expose global calendar")
         }
         nestedCalendar()
         clickTab("Scores")

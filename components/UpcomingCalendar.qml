@@ -18,6 +18,8 @@ FocusScope {
   id: root
 
   property var teamOptions: []
+  property var scheduleTeams: []
+  property var teamLogos: ({})
   property string teamId: ""
   property string viewId: "upcoming"
   property bool globalMode: root.teamId === ""
@@ -109,6 +111,8 @@ FocusScope {
     lastSuccessAt: root.stateMatchesTeam ? root.scheduleState.lastSuccessAt || "" : ""
   }, root.currentTime)
 
+  signal helpRequested()
+  signal headerFocusRequested()
   signal teamSelected(string teamId)
   signal viewSelected(string viewId)
   signal monthRequested(string monthKey)
@@ -270,7 +274,7 @@ FocusScope {
   }
 
   function currentFocusContext() {
-    var focusKind = upcomingViewButton.activeFocus || resultsViewButton.activeFocus ? "view" : root.inputActive ? "selector"
+    var focusKind = scheduleTeamTabs.inputActive ? "teams" : upcomingViewButton.activeFocus || resultsViewButton.activeFocus ? "view" : root.inputActive ? "selector"
       : calendarKeys.activeFocus ? "dates" : ""
     var gameId = root.lastAgendaGameId
     for (var i = 0; i < root.agendaEntries.length; i++) {
@@ -319,14 +323,16 @@ FocusScope {
       teamRangeControls.forceLayout()
       contentColumn.forceLayout()
       var target = root.globalMode ? calendarKeys : root.viewId === "results" ? resultsViewButton : upcomingViewButton
-      if (context.focusKind === "selector") target = teamPicker
+      if (context.focusKind === "teams" && !root.globalMode) target = null
+      else if (context.focusKind === "selector") target = teamPicker
       else if (context.focusKind === "notice" && root.notice.visible) target = scheduleNotice
       else if (context.focusKind === "agenda") {
         for (var i = 0; i < root.agendaEntries.length; i++) {
           if (root.agendaEntries[i].game.id === context.gameId) { target = agendaRepeater.itemAt(i); break }
         }
       }
-      if (target) target.forceActiveFocus()
+      if (context.focusKind === "teams" && !root.globalMode) scheduleTeamTabs.focusSelected()
+      else if (target) target.forceActiveFocus()
       viewport.contentY = Math.max(0, Math.min(Number(context.scrollY) || 0,
         Math.max(0, viewport.contentHeight - viewport.height)))
       root.pendingContext = null
@@ -345,6 +351,10 @@ FocusScope {
       else upcomingViewButton.forceActiveFocus()
       viewport.contentY = 0
     }
+  }
+
+  function focusTeamTabs() {
+    if (!root.globalMode) scheduleTeamTabs.focusSelected()
   }
 
   function focusAgenda() {
@@ -420,7 +430,12 @@ FocusScope {
   Keys.priority: Keys.BeforeItem
   Keys.onPressed: function(event) {
     root.pendingContext = null
-    if (teamPicker.popupOpen) return
+    if (teamPicker.popupOpen || scheduleTeamTabs.inputActive) return
+    if (!root.globalMode && event.key === Qt.Key_B) {
+      root.focusTeamTabs()
+      event.accepted = true
+      return
+    }
     if (event.key === Qt.Key_Escape) {
       root.closeRequested()
       event.accepted = true
@@ -470,9 +485,142 @@ FocusScope {
   Item {
     id: teamChrome
     width: parent.width
-    implicitHeight: teamScope.height + (root.globalMode ? 0
+    implicitHeight: (root.globalMode ? teamScope.height : scheduleTeamTabs.height) + (root.globalMode ? 0
       : scheduleViewTabs.height + teamRangeControls.height + Commons.Style.spacing.md * 2)
     height: implicitHeight
+
+    FocusScope {
+      id: teamScope
+      y: 0
+      width: parent.width
+      visible: root.globalMode
+      height: visible ? teamPicker.implicitHeight : 0
+      Dropdown {
+        id: teamPicker
+        anchors.fill: parent
+        label: "Schedule"
+        showLabel: false
+        value: root.teamId
+        options: root.teamOptions
+        fontFamily: Typography.family
+        onChanged: function(value) { root.teamSelected(value) }
+        onPopupOpenChanged: if (!popupOpen) root.defer(root.focusCalendar)
+        Accessible.name: "Choose all followed leagues or a team schedule"
+        Accessible.role: Accessible.ComboBox
+        Accessible.onPressAction: teamPicker.open()
+      }
+    }
+
+    TeamTabs {
+      id: scheduleTeamTabs
+      objectName: "scheduleTeamTabs"
+      y: 0
+      width: parent.width
+      height: visible ? implicitHeight : 0
+      visible: !root.globalMode
+      allTeamsLabel: "Calendar"
+      nativeTabNavigation: true
+      teams: root.scheduleTeams
+      teamLogos: root.teamLogos
+      imageStore: root.imageStore
+      selectedTeamId: root.teamId
+      Accessible.name: "Team schedules"
+      onTeamSelected: function(teamId) { root.teamSelected(teamId) }
+      onExitRequested: {
+        if (root.viewId === "results") resultsViewButton.forceActiveFocus()
+        else upcomingViewButton.forceActiveFocus()
+      }
+      onHelpRequested: root.helpRequested()
+      onControlNavigationRequested: function(direction) {
+        if (direction > 0) upcomingViewButton.forceActiveFocus()
+        else root.headerFocusRequested()
+      }
+    }
+
+    Row {
+      id: scheduleViewTabs
+      y: scheduleTeamTabs.height + Commons.Style.spacing.md
+      width: parent.width
+      visible: !root.globalMode
+      height: visible ? Commons.Style.space(36) : 0
+      spacing: Commons.Style.space(4)
+      Accessible.role: Accessible.PageTabList
+      Accessible.name: "Team schedule view"
+      SemanticActionButton {
+        id: upcomingViewButton
+        width: (parent.width - parent.spacing) / 2
+        height: parent.height
+        text: "Upcoming"
+        textFontSize: Commons.Style.font.bodySmall
+        textBold: root.viewId === "upcoming"
+        selected: root.viewId === "upcoming"
+        focusable: true
+        Accessible.name: "Upcoming games"
+        Accessible.role: Accessible.PageTab
+        Accessible.selected: root.viewId === "upcoming"
+        onClicked: root.viewSelected("upcoming")
+        Keys.onRightPressed: root.viewSelected("results")
+        Keys.onDownPressed: root.focusAgenda()
+        KeyNavigation.tab: resultsViewButton
+        Keys.onBacktabPressed: root.focusTeamTabs()
+      }
+      SemanticActionButton {
+        id: resultsViewButton
+        width: (parent.width - parent.spacing) / 2
+        height: parent.height
+        text: "Recent results"
+        textFontSize: Commons.Style.font.bodySmall
+        textBold: root.viewId === "results"
+        selected: root.viewId === "results"
+        focusable: true
+        Accessible.name: "Recent results"
+        Accessible.role: Accessible.PageTab
+        Accessible.selected: root.viewId === "results"
+        onClicked: root.viewSelected("results")
+        Keys.onLeftPressed: root.viewSelected("upcoming")
+        Keys.onDownPressed: root.focusAgenda()
+        KeyNavigation.tab: previousWindow
+      }
+    }
+
+    Row {
+      id: teamRangeControls
+      y: scheduleTeamTabs.height + scheduleViewTabs.height + Commons.Style.spacing.md * 2
+      width: parent.width
+      visible: !root.globalMode
+      spacing: Commons.Style.spacing.sm
+      SemanticActionButton {
+        id: previousWindow
+        iconName: "chevronLeft"
+        size: Commons.Style.space(28)
+        tooltipText: "Previous 35 days"
+        focusable: true
+        onClicked: root.changeWindow(-1)
+      }
+      Text {
+        width: Math.max(0, parent.width - previousWindow.width - nextWindow.width - parent.spacing * 2)
+        height: Math.max(previousWindow.height, implicitHeight)
+        text: Qt.formatDate(DateModel.parseDateKey(root.windowStartKey), "MMM d") + " – "
+          + Qt.formatDate(DateModel.parseDateKey(DateModel.addDays(root.windowStartKey, 34)), "MMM d, yyyy")
+        textFormat: Text.PlainText
+        color: visual.muted
+        font.family: Typography.family
+        font.pixelSize: Commons.Style.font.caption
+        wrapMode: Text.WordWrap
+        verticalAlignment: Text.AlignVCenter
+        horizontalAlignment: Text.AlignHCenter
+      }
+      SemanticActionButton {
+        id: nextWindow
+        iconName: "chevronRight"
+        size: Commons.Style.space(28)
+        tooltipText: "Next 35 days"
+        enabled: root.viewId !== "results" || root.windowStartKey < DateModel.addDays(root.todayDateKey, -34)
+        focusable: true
+        onClicked: root.changeWindow(1)
+      }
+    }
+
   }
 
   Flickable {
@@ -494,111 +642,6 @@ FocusScope {
       id: contentColumn
       width: viewport.width
       spacing: Commons.Style.spacing.md
-
-      FocusScope {
-        id: teamScope
-        parent: teamChrome
-        y: 0
-        width: parent.width
-        height: teamPicker.implicitHeight
-        Dropdown {
-          id: teamPicker
-          anchors.fill: parent
-          label: "Schedule"
-          showLabel: false
-          value: root.teamId
-          options: root.teamOptions
-          fontFamily: Typography.family
-          onChanged: function(value) { root.teamSelected(value) }
-          onPopupOpenChanged: if (!popupOpen) root.defer(root.focusCalendar)
-          Accessible.name: "Choose all followed leagues or a team schedule"
-          Accessible.role: Accessible.ComboBox
-          Accessible.onPressAction: teamPicker.open()
-        }
-      }
-
-      Row {
-        id: scheduleViewTabs
-        parent: teamChrome
-        y: teamScope.height + Commons.Style.spacing.md
-        width: parent.width
-        visible: !root.globalMode
-        height: visible ? Commons.Style.space(36) : 0
-        spacing: Commons.Style.space(4)
-        Accessible.role: Accessible.PageTabList
-        Accessible.name: "Team schedule view"
-        SemanticActionButton {
-          id: upcomingViewButton
-          width: (parent.width - parent.spacing) / 2
-          height: parent.height
-          text: "Upcoming"
-          textFontSize: Commons.Style.font.bodySmall
-          textBold: root.viewId === "upcoming"
-          selected: root.viewId === "upcoming"
-          focusable: true
-          Accessible.name: "Upcoming games"
-          Accessible.role: Accessible.PageTab
-          Accessible.selected: root.viewId === "upcoming"
-          onClicked: root.viewSelected("upcoming")
-          Keys.onRightPressed: root.viewSelected("results")
-          Keys.onDownPressed: root.focusAgenda()
-        }
-        SemanticActionButton {
-          id: resultsViewButton
-          width: (parent.width - parent.spacing) / 2
-          height: parent.height
-          text: "Recent results"
-          textFontSize: Commons.Style.font.bodySmall
-          textBold: root.viewId === "results"
-          selected: root.viewId === "results"
-          focusable: true
-          Accessible.name: "Recent results"
-          Accessible.role: Accessible.PageTab
-          Accessible.selected: root.viewId === "results"
-          onClicked: root.viewSelected("results")
-          Keys.onLeftPressed: root.viewSelected("upcoming")
-          Keys.onDownPressed: root.focusAgenda()
-        }
-      }
-
-      Row {
-        id: teamRangeControls
-        parent: teamChrome
-        y: teamScope.height + scheduleViewTabs.height + Commons.Style.spacing.md * 2
-        width: parent.width
-        visible: !root.globalMode
-        spacing: Commons.Style.spacing.sm
-        SemanticActionButton {
-          id: previousWindow
-          iconName: "chevronLeft"
-          size: Commons.Style.space(28)
-          tooltipText: "Previous 35 days"
-          focusable: true
-          onClicked: root.changeWindow(-1)
-        }
-        Text {
-          width: Math.max(0, parent.width - previousWindow.width - nextWindow.width - parent.spacing * 2)
-          height: Math.max(previousWindow.height, implicitHeight)
-          text: Qt.formatDate(DateModel.parseDateKey(root.windowStartKey), "MMM d") + " – "
-            + Qt.formatDate(DateModel.parseDateKey(DateModel.addDays(root.windowStartKey, 34)), "MMM d, yyyy")
-          textFormat: Text.PlainText
-          color: visual.muted
-          font.family: Typography.family
-          font.pixelSize: Commons.Style.font.caption
-          wrapMode: Text.WordWrap
-          verticalAlignment: Text.AlignVCenter
-          horizontalAlignment: Text.AlignHCenter
-        }
-        SemanticActionButton {
-          id: nextWindow
-          iconName: "chevronRight"
-          size: Commons.Style.space(28)
-          tooltipText: "Next 35 days"
-          enabled: root.viewId !== "results" || root.windowStartKey < DateModel.addDays(root.todayDateKey, -34)
-          focusable: true
-          onClicked: root.changeWindow(1)
-        }
-      }
 
       Row {
         visible: root.globalMode

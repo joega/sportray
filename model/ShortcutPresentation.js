@@ -8,7 +8,7 @@ function forContext(context) {
     view.push(row("Page Up / Down", surface === "team" ? "Browse the previous or next 35 days" : "Browse months"));
     view.push(row("Enter / Space", "Preview a date or open the selected action"));
     view.push(row("R", "Refresh the schedule"));
-    if (surface === "team") view.push(row("Left / Right", "Switch views while a schedule tab is focused"), row("Down", "Browse games from a schedule tab"));
+    if (surface === "team") view.push(row("B", "Browse team schedules"), row("Left / Right", "Switch the focused team or schedule view"), row("Down", "Leave team tabs or browse games from a view tab"));
     navigation.push(row("Tab / Shift+Tab", "Move between calendar controls"));
   } else if (surface === "detail") {
     view = [row("Up / Down", "Choose a game action"), row("Left / Right", "Scroll the scoring table or choose an action"),
