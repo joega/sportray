@@ -114,9 +114,15 @@ Item {
 
   function updateClock(now) {
     root.nowMs = now
-    var today = DateModel.localDateKey(new Date(now))
     var fetch = root.fetchService
     if (!fetch) return
+    var selectedDate = root.selectedDateKey
+    root.updateScoreDate(DateModel.localDateKey(new Date(now)), fetch)
+    // Changing dates already starts the normal date refresh.
+    if (root.selectedDateKey === selectedDate) fetch.refreshIfDue(now)
+  }
+
+  function updateScoreDate(today, fetch) {
     if (today !== root.todayDateKey) {
       var date = root.ambientScoreDateKey
       var followsDate = root.selectedDateKey === date || root.selectedDateKey === root.todayDateKey

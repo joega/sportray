@@ -154,6 +154,10 @@ Item {
     return pollScheduler.requestRefresh(reason || "manual")
   }
 
+  function refreshIfDue(now) {
+    pollScheduler.refreshIfDue(now)
+  }
+
   function monthNeedsHydration(monthKey) {
     if (!root.calendarFeatureEnabled) return false
     var requested = DateModel.monthKey(monthKey)

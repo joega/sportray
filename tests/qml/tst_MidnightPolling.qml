@@ -144,6 +144,8 @@ TestCase {
 
   function test_finalSlateRollsWithoutAnotherPreviousDayPoll() {
     finishGame("FINAL", 2)
+    var scheduler = Array.from(service.fetchService.children).find(function(child) { return "timerDueAtMs" in child })
+    scheduler.timerDueAtMs = midnightMs - 1
     var starts = request.starts
     service.updateClock(midnightMs + 60000)
     compare(service.selectedDateKey, today)
@@ -162,5 +164,41 @@ TestCase {
     compare(service.ambientScoreDateKey, previousDay)
     compare(service.ambientGames[0].status, "live")
     compare(request.starts, starts, "rollover started a second score request while browsing")
+  }
+
+  function test_wakeCatchesUpAnOverduePollOnceAndKeepsTheLiveSlate() {
+    finishGame("LIVE", 1)
+    var panel = service.registerPanel()
+    service.updatePanel(panel, true, "")
+    var scheduler = Array.from(service.fetchService.children).find(function(child) { return "timerDueAtMs" in child })
+    var now = Date.now()
+    scheduler.timerDueAtMs = now + 2000
+    var starts = request.starts
+    service.updateClock(now)
+    compare(request.starts, starts, "wake refreshed before eligibility")
+
+    // Let the wall-clock deadlines elapse while the real Qt timer is armed.
+    letScoreIntervalElapse()
+    scheduler.timerDueAtMs = now - 120000
+    service.updateClock(now)
+    compare(request.starts, starts + 1, "wake left an overdue poll waiting on the old timer")
+    compare(service.selectedDateKey, previousDay)
+    verify(service.panelOpen)
+    verify(request.command[2].endsWith("/score/" + previousDay))
+
+    service.updateClock(now)
+    verify(!score.refreshQueued, "the same missed deadline queued another fetch")
+    compare(request.starts, starts + 1)
+
+    ignoreWarning("Sportray league fetch nhl rate-limited")
+    request.finish(4, JSON.stringify({sportrayTransport: 1, code: "rate-limited", status: 429, retryAfterMs: 90000}))
+    tryCompare(service.fetchService, "stale", true)
+    var retryAt = scheduler.timerDueAtMs
+    verify(retryAt > now + 60000)
+    service.updateClock(Date.now())
+    compare(request.starts, starts + 1, "wake bypassed the provider pause")
+    compare(scheduler.timerDueAtMs, retryAt)
+    compare(service.ambientGames[0].awayScore, 1)
+    service.unregisterPanel(panel)
   }
 }

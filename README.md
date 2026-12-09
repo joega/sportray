@@ -240,6 +240,8 @@ Alerts follow favorite teams and watched games. Requests adapt to the slate and
 stay infrequent when nothing is live. Disabling or removing Sportray stops its
 background score requests and alerts; a settings save already in progress gets
 up to 2.5 seconds to finish.
+After the system wakes, the next clock tick picks up an overdue score refresh
+through the usual request pacing and provider cooldowns.
 If a game on the current slate is still live or in intermission at midnight,
 Sportray keeps polling that slate at the usual cadence and can deliver its final
 alert. It returns to today once those games and alerts settle and the panel is

@@ -59,6 +59,15 @@ Item {
     root.refreshRequested(reason)
   }
 
+  function refreshIfDue(now) {
+    if (!pollTimer.running || root.enabledLeagues.length === 0 || root.timerDueAtMs <= 0
+        || now < Math.max(root.timerDueAtMs, root.allLeaguesRetryAtMs)) return
+    // A suspended session can advance wall time while the relative Qt timer
+    // is still armed. Consume the missed deadline once through the normal path.
+    pollTimer.stop()
+    root.requestRefresh("timer")
+  }
+
   function manualRefresh() {
     root.requestRefresh("manual")
   }
