@@ -2,9 +2,9 @@
 
 All notable changes to Sportray are documented here.
 
-## 1.0.0-rc.10
+## 1.0.0
 
-- Switch favorite teams from the **Following** tab and jump straight to their
+- Switch favorite teams in **Following** and jump straight to their
   **Upcoming** games or **Recent results**. Team logos load as tabs come into
   view, even on days with no games for that team.
 - Browse upcoming games and recent results for all favorites in one agenda,
@@ -20,6 +20,7 @@ All notable changes to Sportray are documented here.
 - Keep live games updating across local midnight and catch up on overdue scores
   after wake. Requests run one at a time per host and share provider cooldowns.
   Failed updates mark retained scores and schedules as stale.
+- Show freshly loaded schedules as current as soon as they arrive.
 - Recover from stalled notification delivery and discard expired queued alerts.
 
 ## 1.0.0-rc.9

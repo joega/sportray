@@ -56,7 +56,7 @@ omarchy plugin add https://github.com/joega/sportray.git --enable
 
 Sportray uses the system Python runtime included by Omarchy. It does not install
 packages, request privileged access, create a service, or overwrite user
-configuration. This candidate is tested with **Omarchy 4.6.0**, **Quickshell
+configuration. Sportray 1.0.0 was tested with **Omarchy 4.6.0**, **Quickshell
 0.3.2.r7**, and **Qt 6.12**.
 
 Click the bar widget to open today's scores. On Omarchy 4.6, the panel follows
