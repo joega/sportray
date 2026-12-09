@@ -1,4 +1,5 @@
-var SCHEMA_VERSION = 2;
+var Legacy = typeof require === "function" ? require("./FavoriteIdentity.js") : null;
+var SCHEMA_VERSION = 3;
 var MIN_SUPPORTED_SCHEMA_VERSION = 1;
 var MAX_ENABLED_LEAGUES = 8;
 var MAX_FOLLOWED_LEAGUES = 8;
@@ -26,6 +27,7 @@ function createDefaults() {
     enabledLeagues: ["nhl"],
     followedLeagueIds: [],
     favoriteTeamIds: [],
+    favoriteTeamReviewIds: [],
     notifications: {
       enabled: false,
       gameStart: false,
@@ -106,7 +108,7 @@ function normalizeTicker(value) {
   };
 }
 
-function normalizeSettings(value) {
+function normalizeSettings(value, identityApi) {
   var out = createDefaults();
   var invalidFields = [];
   var missingFields = [];
@@ -135,6 +137,13 @@ function normalizeSettings(value) {
     else invalidFields.push("favoriteTeamIds");
   } else {
     out.favoriteTeamIds = favoriteTeamIds;
+  }
+
+  if (value.favoriteTeamReviewIds !== undefined) {
+    var reviewIds = normalizeFavoriteTeamIds(value.favoriteTeamReviewIds);
+    var Identity = identityApi || Legacy;
+    if (reviewIds === null) invalidFields.push("favoriteTeamReviewIds");
+    else out.favoriteTeamReviewIds = Identity ? reviewIds.filter(Identity.needsReview) : reviewIds;
   }
 
   var followedLeagueIds = normalizeFollowedLeagueIds(value.followedLeagueIds, out.enabledLeagues);
@@ -174,7 +183,8 @@ function normalizeSettings(value) {
     }
   }
 
-  var knownFields = ["schemaVersion", "enabledLeagues", "followedLeagueIds", "favoriteTeamIds", "notifications", "ticker"];
+  var knownFields = ["schemaVersion", "enabledLeagues", "followedLeagueIds", "favoriteTeamIds",
+    "favoriteTeamReviewIds", "notifications", "ticker"];
   var unknownFields = [];
   for (var key in value) {
     if (knownFields.indexOf(key) === -1) unknownFields.push(key);
@@ -196,19 +206,37 @@ function toggleFavoriteTeam(value, teamId) {
   if (typeof teamId !== "string") return normalized;
 
   var id = teamId.trim().toLowerCase();
-  var favorites = normalized.favoriteTeamIds.slice();
+  var favorites = normalized.favoriteTeamIds;
   var index = favorites.indexOf(id);
   if (index === -1) favorites.push(id);
   else favorites.splice(index, 1);
 
-  return normalizeSettings({
-    schemaVersion: SCHEMA_VERSION,
-    enabledLeagues: normalized.enabledLeagues,
-    followedLeagueIds: normalized.followedLeagueIds,
-    favoriteTeamIds: favorites,
-    notifications: normalized.notifications,
-    ticker: normalized.ticker
-  }).settings;
+  normalized.favoriteTeamIds = normalizeFavoriteTeamIds(favorites);
+  return normalized;
+}
+
+function migrateLegacyFavorites(settings, identityApi) {
+  var Identity = identityApi || Legacy;
+  settings.favoriteTeamReviewIds = [];
+  settings.favoriteTeamIds = settings.favoriteTeamIds.filter(function(id) {
+    if (!Identity.needsReview(id)) return true;
+    settings.favoriteTeamReviewIds.push(id);
+    return false;
+  });
+}
+
+function resolveFavoriteReview(value, legacyId, chosenId, identityApi) {
+  var Identity = identityApi || Legacy;
+  var normalized = normalizeSettings(value, Identity).settings;
+  var index = normalized.favoriteTeamReviewIds.indexOf(legacyId);
+  if (index === -1 || !Identity || (chosenId !== "" && Identity.choices(legacyId).indexOf(chosenId) === -1))
+    return normalized;
+  if (chosenId && normalized.favoriteTeamIds.indexOf(chosenId) === -1) {
+    if (normalized.favoriteTeamIds.length === MAX_FAVORITE_TEAM_IDS) return normalized;
+    normalized.favoriteTeamIds.push(chosenId);
+  }
+  normalized.favoriteTeamReviewIds.splice(index, 1);
+  return normalized;
 }
 
 function toggleLeague(value, leagueId) {
@@ -218,7 +246,7 @@ function toggleLeague(value, leagueId) {
   var id = leagueId.trim().toLowerCase();
   if (ALLOWED_LEAGUE_IDS.indexOf(id) === -1) return normalized;
 
-  var enabled = normalized.enabledLeagues.slice();
+  var enabled = normalized.enabledLeagues;
   var index = enabled.indexOf(id);
   if (index === -1) enabled.push(id);
   else {
@@ -228,14 +256,7 @@ function toggleLeague(value, leagueId) {
     });
   }
 
-  return normalizeSettings({
-    schemaVersion: SCHEMA_VERSION,
-    enabledLeagues: enabled,
-    followedLeagueIds: normalized.followedLeagueIds,
-    favoriteTeamIds: normalized.favoriteTeamIds,
-    notifications: normalized.notifications,
-    ticker: normalized.ticker
-  }).settings;
+  return normalized;
 }
 
 function toggleFollowedLeague(value, leagueId) {
@@ -243,14 +264,11 @@ function toggleFollowedLeague(value, leagueId) {
   if (typeof leagueId !== "string") return normalized;
   var id = leagueId.trim().toLowerCase();
   if (normalized.enabledLeagues.indexOf(id) === -1) return normalized;
-  var followed = normalized.followedLeagueIds.slice();
+  var followed = normalized.followedLeagueIds;
   var index = followed.indexOf(id);
   if (index === -1) followed.push(id);
   else followed.splice(index, 1);
-  return normalizeSettings({schemaVersion: SCHEMA_VERSION,
-    enabledLeagues: normalized.enabledLeagues, followedLeagueIds: followed,
-    favoriteTeamIds: normalized.favoriteTeamIds, notifications: normalized.notifications,
-    ticker: normalized.ticker}).settings;
+  return normalized;
 }
 
 function moveFollowedLeague(value, leagueId, direction) {
@@ -261,13 +279,10 @@ function moveFollowedLeague(value, leagueId, direction) {
   var target = index + delta;
   if (index < 0 || delta === 0 || target < 0 || target >= normalized.followedLeagueIds.length)
     return normalized;
-  var followed = normalized.followedLeagueIds.slice();
+  var followed = normalized.followedLeagueIds;
   followed[index] = followed[target];
   followed[target] = id;
-  return normalizeSettings({schemaVersion: SCHEMA_VERSION,
-    enabledLeagues: normalized.enabledLeagues, followedLeagueIds: followed,
-    favoriteTeamIds: normalized.favoriteTeamIds, notifications: normalized.notifications,
-    ticker: normalized.ticker}).settings;
+  return normalized;
 }
 
 function toggleNotification(value, key) {
@@ -275,24 +290,15 @@ function toggleNotification(value, key) {
   var keys = ["enabled", "gameStart", "scoreChange", "gameFinal", "pregameReminder", "closeGame"];
   if (typeof key !== "string" || keys.indexOf(key) === -1) return normalized;
 
-  var notifications = {};
-  for (var i = 0; i < keys.length; i++) {
-    var notificationKey = keys[i];
-    notifications[notificationKey] = normalized.notifications[notificationKey];
-  }
-  notifications[key] = !notifications[key];
-
-  return normalizeSettings({
-    schemaVersion: SCHEMA_VERSION,
-    enabledLeagues: normalized.enabledLeagues,
-    followedLeagueIds: normalized.followedLeagueIds,
-    favoriteTeamIds: normalized.favoriteTeamIds,
-    notifications: notifications,
-    ticker: normalized.ticker
-  }).settings;
+  normalized.notifications[key] = !normalized.notifications[key];
+  return normalized;
 }
 
-function parseSettingsText(raw) {
+function isSupportedSchema(version) {
+  return Number.isInteger(version) && version >= MIN_SUPPORTED_SCHEMA_VERSION && version <= SCHEMA_VERSION;
+}
+
+function parseSettingsText(raw, identityApi) {
   var originalText = String(raw === undefined || raw === null ? "" : raw);
   var text = originalText.trim();
   if (!text) {
@@ -331,21 +337,22 @@ function parseSettingsText(raw) {
     };
   }
 
-  if (value.schemaVersion !== SCHEMA_VERSION && value.schemaVersion !== MIN_SUPPORTED_SCHEMA_VERSION) {
+  if (!isSupportedSchema(value.schemaVersion)) {
     var preserveFuture = isFutureSchema(value);
     return {
       settings: createDefaults(),
       status: "unsupported-schema",
       recovered: true,
       needsWrite: !preserveFuture,
-      error: "expected schema version " + SCHEMA_VERSION + " or " + MIN_SUPPORTED_SCHEMA_VERSION,
+      error: "expected schema version " + MIN_SUPPORTED_SCHEMA_VERSION + " through " + SCHEMA_VERSION,
       preservedRawText: preserveFuture ? originalText : ""
     };
   }
 
-  var normalized = normalizeSettings(value);
+  var normalized = normalizeSettings(value, identityApi);
   var recovered = normalized.invalidFields.length > 0 || normalized.missingFields.length > 0;
-  var migrated = value.schemaVersion === MIN_SUPPORTED_SCHEMA_VERSION;
+  var migrated = value.schemaVersion < SCHEMA_VERSION;
+  if (migrated) migrateLegacyFavorites(normalized.settings, identityApi);
   return {
     settings: normalized.settings,
     status: migrated && !recovered ? "migrated" : (recovered ? "field-recovered" : (normalized.unknownFields.length ? "unknown-fields-dropped" : "valid")),
@@ -367,11 +374,14 @@ var exported = {
   createDefaults: createDefaults,
   normalizeSettings: normalizeSettings,
   toggleFavoriteTeam: toggleFavoriteTeam,
+  migrateLegacyFavorites: migrateLegacyFavorites,
+  resolveFavoriteReview: resolveFavoriteReview,
   toggleLeague: toggleLeague,
   toggleFollowedLeague: toggleFollowedLeague,
   moveFollowedLeague: moveFollowedLeague,
   toggleNotification: toggleNotification,
   normalizeTicker: normalizeTicker,
+  isSupportedSchema: isSupportedSchema,
   parseSettingsText: parseSettingsText
 };
 

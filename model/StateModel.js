@@ -7,9 +7,9 @@ if (typeof require === "function") {
   WatchPolicy = require("./WatchPolicy.js");
 }
 
-var SCHEMA_VERSION = 2;
-var MIN_SUPPORTED_SCHEMA_VERSION = 1;
-var SETTINGS_FIELDS = ["schemaVersion", "enabledLeagues", "followedLeagueIds", "favoriteTeamIds", "notifications", "ticker"];
+var SCHEMA_VERSION = 3;
+var SETTINGS_FIELDS = ["schemaVersion", "enabledLeagues", "followedLeagueIds", "favoriteTeamIds",
+  "favoriteTeamReviewIds", "notifications", "ticker"];
 var STATE_FIELDS = SETTINGS_FIELDS.concat(["transitionDedupe", "watchedGames"]);
 
 function isRecord(value) {
@@ -29,6 +29,7 @@ function copySettingsFields(value) {
     enabledLeagues: source.enabledLeagues,
     followedLeagueIds: source.followedLeagueIds,
     favoriteTeamIds: source.favoriteTeamIds,
+    favoriteTeamReviewIds: source.favoriteTeamReviewIds,
     notifications: source.notifications,
     ticker: source.ticker
   };
@@ -42,10 +43,10 @@ function dedupeModule(value) {
   return value || TransitionDedupe;
 }
 
-function createState(settings, dedupeState, settingsApi, dedupeApi, currentTime, watchedGames, watchApi) {
+function createState(settings, dedupeState, settingsApi, dedupeApi, currentTime, watchedGames, watchApi, identityApi) {
   var Settings = settingsModule(settingsApi);
   var Dedupe = dedupeModule(dedupeApi);
-  var normalizedSettings = Settings.normalizeSettings(settings).settings;
+  var normalizedSettings = Settings.normalizeSettings(settings, identityApi).settings;
   var normalizedDedupe = Dedupe.normalizeState(dedupeState, currentTime).state;
   var Watches = watchApi || WatchPolicy;
   var normalizedWatches = Watches.normalizeWatches(watchedGames, currentTime).watches;
@@ -54,6 +55,7 @@ function createState(settings, dedupeState, settingsApi, dedupeApi, currentTime,
     enabledLeagues: normalizedSettings.enabledLeagues,
     followedLeagueIds: normalizedSettings.followedLeagueIds,
     favoriteTeamIds: normalizedSettings.favoriteTeamIds,
+    favoriteTeamReviewIds: normalizedSettings.favoriteTeamReviewIds,
     notifications: normalizedSettings.notifications,
     ticker: normalizedSettings.ticker,
     transitionDedupe: normalizedDedupe,
@@ -61,7 +63,7 @@ function createState(settings, dedupeState, settingsApi, dedupeApi, currentTime,
   };
 }
 
-function parseStateText(raw, currentTime, settingsApi, dedupeApi, watchApi) {
+function parseStateText(raw, currentTime, settingsApi, dedupeApi, watchApi, identityApi) {
   var Settings = settingsModule(settingsApi);
   var Dedupe = dedupeModule(dedupeApi);
   var Watches = watchApi || WatchPolicy;
@@ -99,8 +101,7 @@ function parseStateText(raw, currentTime, settingsApi, dedupeApi, watchApi) {
     };
   }
 
-  if (!isRecord(value)
-      || (value.schemaVersion !== SCHEMA_VERSION && value.schemaVersion !== MIN_SUPPORTED_SCHEMA_VERSION)) {
+  if (!isRecord(value) || !Settings.isSupportedSchema(value.schemaVersion)) {
     var preserveFuture = isFutureSchema(value);
     var unsupported = createState(Settings.createDefaults(), Dedupe.createDefaults(), Settings, Dedupe, currentTime, [], Watches);
     return {
@@ -115,7 +116,7 @@ function parseStateText(raw, currentTime, settingsApi, dedupeApi, watchApi) {
     };
   }
 
-  var settingsResult = Settings.normalizeSettings(copySettingsFields(value));
+  var settingsResult = Settings.normalizeSettings(copySettingsFields(value), identityApi);
   var dedupeResult = Dedupe.normalizeState(value.transitionDedupe, currentTime);
   var watchResult = Watches.normalizeWatches(value.watchedGames, currentTime);
   var unknownFields = [];
@@ -123,10 +124,12 @@ function parseStateText(raw, currentTime, settingsApi, dedupeApi, watchApi) {
     if (STATE_FIELDS.indexOf(key) === -1) unknownFields.push(key);
   }
 
-  var state = createState(settingsResult.settings, dedupeResult.state, Settings, Dedupe, currentTime, watchResult.watches, Watches);
+  var migrated = value.schemaVersion < SCHEMA_VERSION;
+  if (migrated) Settings.migrateLegacyFavorites(settingsResult.settings, identityApi);
+  var state = createState(settingsResult.settings, dedupeResult.state, Settings, Dedupe, currentTime,
+    watchResult.watches, Watches, identityApi);
   var recovered = settingsResult.invalidFields.length > 0
     || settingsResult.missingFields.length > 0 || dedupeResult.recovered || watchResult.recovered;
-  var migrated = value.schemaVersion === MIN_SUPPORTED_SCHEMA_VERSION;
   var needsWrite = migrated || settingsResult.changed || dedupeResult.changed || watchResult.changed
     || unknownFields.length > 0;
   return {

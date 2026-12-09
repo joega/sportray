@@ -7,7 +7,8 @@ ShellRoot {
   id: root
   property var store: null
   property var watcher: null
-  property string stage: "creation"
+  readonly property bool testFavoriteMigration: Quickshell.env("SPORTRAY_TEST_FAVORITE_MIGRATION") === "1"
+  property string stage: testFavoriteMigration ? "migration" : "creation"
   property int ticks: 0
 
   function fail(message) {
@@ -46,7 +47,23 @@ ShellRoot {
       }
       if (!root.store.ready || root.store.helperOperation !== "" || root.store.writePending) return
       if (root.watcher.path !== root.store.statePath) { root.fail("watcher path not admitted"); return }
-      if (root.stage === "creation" && root.store.loadStatus === "valid") {
+      if (root.stage === "migration" && root.store.loadStatus === "valid") {
+        var settings = root.store.settings
+        if (JSON.stringify(settings.favoriteTeamIds) !== '["mlb:2"]'
+            || JSON.stringify(settings.favoriteTeamReviewIds) !== '["nfl:6","nba:18"]'
+            || !settings.notifications.enabled) {
+          root.fail("legacy favorite migration")
+          return
+        }
+        if (!root.store.resolveFavoriteReview("nfl:6", "nfl:3")) {
+          root.fail("explicit favorite selection")
+          return
+        }
+        root.stage = "selection"
+      } else if (root.stage === "selection" && root.store.loadStatus === "valid") {
+        console.log("SETTINGS_TEST favorite-migration")
+        stop()
+      } else if (root.stage === "creation" && root.store.loadStatus === "valid") {
         // Initial missing-file recovery writes defaults. A valid reload proves
         // the real parent-directory watcher delivered file-creation notification.
         root.stage = "atomic"

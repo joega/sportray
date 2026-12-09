@@ -29,6 +29,7 @@ function forContext(context) {
     if (surface !== "standings") {
       view.push(row("[ / ]", "Browse score dates"), row("T", "Return to today"), row("G", "Open Calendar"), row("Menu / Shift+F10", "Open the selected game's actions"));
       if (c.following) view.push(row("F", "Cycle All, Live, and Favorites"), row("B", "Browse favorite teams and schedule shortcuts"));
+      if (c.following && c.canReviewFavorites) view.push(row("V", "Review saved favorites"));
     }
     view.push(row("S", "Switch scores and standings for a supported league"), row("N", "Open Settings"));
     navigation.push(row("Tab / Shift+Tab", "Switch neighboring bar panels"));

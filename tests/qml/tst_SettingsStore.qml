@@ -116,7 +116,7 @@ TestCase {
     compare(store.loadStatus, data.status)
     compare(store.recovered, true)
     compare(store.helperOperation, "write")
-    compare(JSON.parse(process.command[4]).schemaVersion, 2)
+    compare(JSON.parse(process.command[4]).schemaVersion, SettingsModel.SCHEMA_VERSION)
     process.finish(0, "")
     // The real watcher supplies this signal after creation/replacement. Here
     // only its delivery into the actual store's helper path is under test.
@@ -125,6 +125,82 @@ TestCase {
     process.finish(0, stateText("slow"))
     compare(store.loadStatus, "valid")
     compare(store.settings.ticker.speed, "slow")
+  }
+
+  function test_legacyFavoriteReview_data() {
+    return [{tag: "schema-1", version: 1}, {tag: "schema-2", version: 2}]
+  }
+
+  function test_legacyFavoriteReview(data) {
+    var legacy = JSON.parse(stateText())
+    legacy.schemaVersion = data.version
+    legacy.favoriteTeamIds = ["nhl:6", "nfl:6", "nba:20", "nfl:17"]
+    delete legacy.favoriteTeamReviewIds
+    loadInitialState(0, JSON.stringify(legacy))
+    compare(store.loadStatus, "migrated")
+    compare(store.settings.favoriteTeamIds, ["nhl:6", "nfl:17"])
+    compare(store.settings.favoriteTeamReviewIds, ["nfl:6", "nba:20"])
+    verify(!store.isFavoriteTeam("nfl:6"))
+    verify(!store.isFavoriteTeam("nfl:3"))
+    compare(store.helperOperation, "write")
+    var migrated = process.command[4]
+    compare(JSON.parse(migrated).schemaVersion, 3)
+    compare(JSON.parse(migrated).favoriteTeamReviewIds, ["nfl:6", "nba:20"])
+    process.finish(0, "")
+    watcher.fileChanged()
+    process.finish(0, migrated)
+    compare(store.loadStatus, "valid")
+    compare(store.helperOperation, "")
+    verify(!store.resolveFavoriteReview("nfl:6", "nfl:17"))
+    verify(!store.resolveFavoriteReview("nfl:6"))
+    verify(store.resolveFavoriteReview("nfl:6", "nfl:6"))
+    process.finish(0, "")
+    verify(store.resolveFavoriteReview("nba:20", ""))
+    var resolved = process.command[4]
+    compare(JSON.parse(resolved).favoriteTeamIds, ["nhl:6", "nfl:17", "nfl:6"])
+    compare(JSON.parse(resolved).favoriteTeamReviewIds, [])
+    process.finish(0, "")
+    watcher.fileChanged()
+    process.finish(0, resolved)
+    compare(store.loadStatus, "valid")
+    verify(store.isFavoriteTeam("nfl:6"))
+  }
+
+  function test_reviewSurvivesPendingPreferenceChanges() {
+    var saved = JSON.parse(stateText())
+    saved.favoriteTeamReviewIds = ["nfl:6", "nba:20"]
+    loadInitialState(0, JSON.stringify(saved))
+    watcher.fileChanged()
+    verify(store.setTicker("speed", "fast"))
+    verify(store.toggleNotification("gameStart"))
+    verify(store.resolveFavoriteReview("nfl:6", "nfl:3"))
+    saved.enabledLeagues.push("mlb")
+    saved.favoriteTeamReviewIds.push("mlb:3")
+    process.finish(0, JSON.stringify(saved))
+    compare(store.helperOperation, "write")
+    var merged = JSON.parse(process.command[4])
+    compare(merged.enabledLeagues, ["nhl", "mlb"])
+    compare(merged.favoriteTeamIds, ["nfl:3"])
+    compare(merged.favoriteTeamReviewIds, ["nba:20", "mlb:3"])
+    compare(merged.ticker.speed, "fast")
+    compare(merged.notifications.gameStart, true)
+  }
+
+  function test_reviewSelectionCannotExceedFavoritesLimit() {
+    var saved = JSON.parse(stateText())
+    saved.favoriteTeamReviewIds = ["nfl:6"]
+    for (var i = 1; i <= 31; i++) saved.favoriteTeamIds.push("nhl:" + i)
+    loadInitialState(0, JSON.stringify(saved))
+    watcher.fileChanged()
+    verify(store.resolveFavoriteReview("nfl:6", "nfl:3"))
+    saved.favoriteTeamIds.push("nhl:32")
+    process.finish(0, JSON.stringify(saved))
+    compare(store.helperOperation, "write")
+    compare(JSON.parse(process.command[4]).favoriteTeamIds, saved.favoriteTeamIds)
+    compare(JSON.parse(process.command[4]).favoriteTeamReviewIds, ["nfl:6"])
+    process.finish(0, "")
+    verify(!store.resolveFavoriteReview("nfl:6", "nfl:3"))
+    compare(store.settings.favoriteTeamReviewIds, ["nfl:6"])
   }
 
   function test_futureStateRemainsOpaqueUntilCompatibleReload() {

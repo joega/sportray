@@ -52,6 +52,7 @@ Panel {
     surface: root.settingsOpen ? "settings" : root.scheduleOpen ? root.scheduleSurface
       : root.detailOpen ? "detail" : root.standingsOpen ? "standings" : "scores",
     section: settingsHub.destination, following: root.activeDestination === "following",
+    canReviewFavorites: root.favoritesNeedingReview > 0,
     canUndo: root.actionUndoAvailable})
   property var settingsStore: null
   readonly property var actionFeedbackState: root.settingsStore
@@ -187,6 +188,8 @@ Panel {
 
   readonly property var favoriteTeamIds: root.copyStringList(
     root.settingsStore && root.settingsStore.settings ? root.settingsStore.settings.favoriteTeamIds : [], [])
+  readonly property int favoritesNeedingReview: root.copyStringList(root.settingsStore && root.settingsStore.settings
+    ? root.settingsStore.settings.favoriteTeamReviewIds : [], []).length
   // The final argument is an invalidation token; the provider-neutral JS
   // boundary ignores extra arguments.
   readonly property var scoreboard: ScoreboardModel.compose(
@@ -1472,6 +1475,13 @@ Panel {
     root.openUtility(destination || "sports")
   }
 
+  function openFavoriteReview() {
+    root.openSettings("teams")
+    root.deferPanelCallback(function() {
+      if (root.settingsOpen && root.settingsDestination === "teams") settingsHub.focusContent()
+    })
+  }
+
   function openUtility(destination) {
     root.utilityReturnContext = root.captureNavigationContext()
     root.detailOpen = false
@@ -1733,6 +1743,10 @@ Panel {
         }
         if (root.followingControlsVisible && (text === "f" || text === "F")) {
           root.setFollowingFilter(FollowingPresentation.nextFilter(root.followingFilterId))
+          return
+        }
+        if (root.followingControlsVisible && root.favoritesNeedingReview > 0 && (text === "v" || text === "V")) {
+          root.openFavoriteReview()
           return
         }
         if (!root.standingsOpen && (text === "g" || text === "G")) root.openUpcomingCalendar()
@@ -2350,6 +2364,20 @@ Panel {
                   root.moveResultCursor(1)
                   keyCatcher.forceActiveFocus()
                 }
+              }
+
+              SemanticActionButton {
+                objectName: "reviewSavedFavorites"
+                visible: root.followingControlsVisible && root.favoritesNeedingReview > 0
+                width: Math.min(implicitWidth, parent.width)
+                height: visible ? implicitHeight : 0
+                text: "Review saved favorites (" + root.favoritesNeedingReview + ")"
+                tooltipText: text
+                textFontSize: Style.font.bodySmall
+                focusable: true
+                bordered: true
+                onClicked: root.openFavoriteReview()
+                onVisibleChanged: root.queuePanelHeightRecalculation()
               }
 
               Item {

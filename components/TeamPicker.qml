@@ -6,6 +6,8 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "../model/TeamPickerModel.js" as PickerModel
+import "../model/FavoriteIdentity.js" as FavoriteIdentity
+import "../model/SettingsModel.js" as SettingsModel
 import "../model/LifecyclePolicy.js" as LifecyclePolicy
 
 Item {
@@ -31,6 +33,15 @@ Item {
       ? root.settings.settings.favoriteTeamIds : []
     return Array.isArray(value) ? value.slice() : []
   }
+  readonly property var favoriteReviewIds: {
+    var revision = root.settingsRevision
+    var value = root.settings && root.settings.settings ? root.settings.settings.favoriteTeamReviewIds : null
+    return Array.isArray(value) ? value : []
+  }
+  readonly property string favoriteReviewId: root.favoriteReviewIds[0] || ""
+  readonly property var favoriteReviewTeams: FavoriteIdentity.choices(root.favoriteReviewId).map(function(id) {
+    return root.teams.find(function(team) { return team.id === id })
+  }).filter(Boolean)
   readonly property var visibleTeams: PickerModel.filterAndOrderTeams(
     root.teams, root.query, root.leagueFilter, root.favoriteIds, root.leagues)
   readonly property int selectedCount: PickerModel.selectedCount(root.teams, root.favoriteIds)
@@ -42,7 +53,7 @@ Item {
     return count
   }
   readonly property bool inputActive: searchInput.activeFocus || clearButton.activeFocus
-    || filterFocus.activeFocus || leagueFilterPicker.popupOpen || reviewLeaguesButton.activeFocus
+    || filterFocus.activeFocus || leagueFilterPicker.popupOpen || reviewLeaguesButton.activeFocus || favoriteReview.activeFocus
 
   signal escapeRequested()
   signal browseRequested()
@@ -157,6 +168,30 @@ Item {
     searchInput.forceActiveFocus()
   }
 
+  function focusFavoriteReview() {
+    if (!favoriteReview.visible || !root.favoriteReviewId) return false
+    reviewHeading.forceActiveFocus()
+    return true
+  }
+
+  function moveFavoriteReviewFocus(index, step) {
+    for (var i = index; i >= 0 && i < reviewChoices.count; i += step) {
+      var option = reviewChoices.itemAt(i)
+      if (option && option.enabled) { option.forceActiveFocus(); return }
+    }
+    if (step > 0) discardFavoriteReview.forceActiveFocus()
+    else root.focusFavoriteReview()
+  }
+
+  function resolveFavoriteReview(id) {
+    if (!root.settings || typeof root.settings.resolveFavoriteReview !== "function"
+        || !root.settings.resolveFavoriteReview(root.favoriteReviewId, id)) return
+    root.deferCallback(function() {
+      if (!root.visible) return
+      if (!root.focusFavoriteReview()) root.focusSearch()
+    })
+  }
+
   function browseTeams() {
     searchInput.focus = false
     root.browseRequested()
@@ -197,6 +232,7 @@ Item {
     searchInput.focus = false
     clearButton.focus = false
     reviewLeaguesButton.focus = false
+    favoriteReview.focus = false
     filterFocus.focus = false
     leagueFilterPicker.close()
   }
@@ -208,10 +244,82 @@ Item {
     width: parent.width
     spacing: Style.spacing.sm
 
+    FocusScope {
+      id: favoriteReview
+      objectName: "favoriteTeamReview"
+      width: parent.width
+      visible: root.favoriteReviewId !== ""
+      height: visible ? reviewColumn.implicitHeight : 0
+
+      Column {
+        id: reviewColumn
+        width: parent.width
+        spacing: Style.spacing.xs
+
+        Text {
+          id: reviewHeading
+          width: parent.width
+          text: "Review saved favorites (" + root.favoriteReviewIds.length + ")"
+          textFormat: Text.PlainText
+          color: visual.ink
+          font.family: Typography.family
+          font.pixelSize: visual.section
+          font.weight: Font.DemiBold
+          wrapMode: Text.Wrap
+          Accessible.role: Accessible.Heading
+          Keys.onDownPressed: root.moveFavoriteReviewFocus(0, 1)
+        }
+
+        Text {
+          width: parent.width
+          text: "Which team did you mean to follow?" + (root.favoriteIds.length >= SettingsModel.MAX_FAVORITE_TEAM_IDS
+            ? " Remove a favorite to make room for another team." : "")
+          textFormat: Text.PlainText
+          color: visual.muted
+          font.family: Typography.family
+          font.pixelSize: Style.font.bodySmall
+          wrapMode: Text.Wrap
+        }
+
+        Repeater {
+          id: reviewChoices
+          model: root.favoriteReviewTeams
+          SemanticActionButton {
+            required property var modelData
+            required property int index
+            objectName: "favoriteReviewTeam-" + modelData.id
+            width: reviewColumn.width
+            text: "Keep " + (modelData.name || modelData.shortName)
+            tooltipText: text
+            textFontSize: Style.font.bodySmall
+            focusable: true
+            bordered: true
+            enabled: root.favoriteIds.length < SettingsModel.MAX_FAVORITE_TEAM_IDS || root.favoriteIds.indexOf(modelData.id) !== -1
+            onClicked: root.resolveFavoriteReview(modelData.id)
+            Keys.onDownPressed: root.moveFavoriteReviewFocus(index + 1, 1)
+            Keys.onUpPressed: root.moveFavoriteReviewFocus(index - 1, -1)
+          }
+        }
+
+        SemanticActionButton {
+          id: discardFavoriteReview
+          objectName: "discardFavoriteReview"
+          width: reviewColumn.width
+          text: "Remove saved favorite"
+          tooltipText: text
+          textFontSize: Style.font.bodySmall
+          focusable: true
+          onClicked: root.resolveFavoriteReview("")
+          Keys.onUpPressed: root.moveFavoriteReviewFocus(reviewChoices.count - 1, -1)
+          Keys.onDownPressed: root.focusSearch()
+        }
+      }
+    }
+
     Column {
       id: setupGuide
       width: parent.width
-      visible: root.setupGuideVisible
+      visible: root.setupGuideVisible && !favoriteReview.visible
       spacing: Style.spacing.xxs
       height: setupTitle.implicitHeight + setupBody.implicitHeight + spacing
       Text {

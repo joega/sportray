@@ -1,5 +1,6 @@
 // Transient action feedback and field-level reconciliation only. No provider
 // objects, whole-settings Undo snapshots, or feedback enter persistent state.
+var Legacy = typeof require === "function" ? require("./FavoriteIdentity.js") : null;
 var FEEDBACK_TTL_MS = 8000;
 var MAX_WATCHES = 32;
 var MAX_FAVORITES = 32;
@@ -68,19 +69,32 @@ function patchIds(base, incoming, desired, preserveOrder) {
 }
 // A helper read may complete after a local intent was queued. Rebase only
 // explicitly changed fields, retaining unrelated external preference changes.
-function mergeSettings(base, incoming, desired, settingsApi) {
-  var before = settingsApi.normalizeSettings(base).settings;
-  var current = settingsApi.normalizeSettings(incoming).settings;
-  var pending = settingsApi.normalizeSettings(desired).settings;
+function mergeSettings(base, incoming, desired, settingsApi, identityApi) {
+  var Identity = identityApi || Legacy;
+  var before = settingsApi.normalizeSettings(base, Identity).settings;
+  var current = settingsApi.normalizeSettings(incoming, Identity).settings;
+  var pending = settingsApi.normalizeSettings(desired, Identity).settings;
   ["enabledLeagues", "followedLeagueIds", "favoriteTeamIds"].forEach(function(key) {
     current[key] = patchIds(before[key], current[key], pending[key], key === "followedLeagueIds");
   });
+  // A concurrent external edit can fill the favorites list before a queued
+  // selection is saved. Keep the unresolved entry when its candidate cannot fit.
+  var overflow = current.favoriteTeamIds.slice(MAX_FAVORITES);
+  var reviewIds = pending.favoriteTeamReviewIds;
+  if (Identity && overflow.length) {
+    var stillPending = current.favoriteTeamReviewIds.filter(function(id) {
+      return before.favoriteTeamReviewIds.indexOf(id) !== -1 && reviewIds.indexOf(id) === -1
+        && Identity.choices(id).some(function(choice) { return overflow.indexOf(choice) !== -1; });
+    });
+    reviewIds = reviewIds.concat(stillPending);
+  }
+  current.favoriteTeamReviewIds = patchIds(before.favoriteTeamReviewIds, current.favoriteTeamReviewIds, reviewIds, false);
   ["notifications", "ticker"].forEach(function(group) {
     Object.keys(pending[group]).forEach(function(key) {
       if (before[group][key] !== pending[group][key]) current[group][key] = pending[group][key];
     });
   });
-  return settingsApi.normalizeSettings(current).settings;
+  return settingsApi.normalizeSettings(current, Identity).settings;
 }
 function mergeWatches(base, incoming, desired, now, watchApi, enabledLeagues) {
   var before = watchApi.removeExpired(base, now);

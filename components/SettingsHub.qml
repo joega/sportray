@@ -120,7 +120,7 @@ Item {
 
   function focusContent() {
     root.contentFocused = true
-    if (root.destination === "teams") favoriteTeams.focusSearch()
+    if (root.destination === "teams" && !favoriteTeams.focusFavoriteReview()) favoriteTeams.focusSearch()
   }
 
   function ensureCursorVisible() {

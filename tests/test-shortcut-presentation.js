@@ -22,6 +22,10 @@ test('Undo is contextual and team review is scoped',()=>{
   assert(!keys({}).includes('Ctrl+Z')); assert(keys({canUndo:true}).includes('Ctrl+Z'));
   assert(keys({surface:'settings',section:'teams'}).includes('V'));
   assert(!keys({surface:'settings',section:'sports'}).includes('V'));
+  assert(keys({following:true,canReviewFavorites:true}).includes('V'));
+  assert(!keys({following:true}).includes('V'));
+  assert(!keys({following:false,canReviewFavorites:true}).includes('V'));
+  assert(!keys({surface:'standings',following:true,canReviewFavorites:true}).includes('V'));
 });
 test('static groups remain bounded and do not mutate context',()=>{
   for(const surface of ['scores','standings','calendar','team','detail','settings']) {

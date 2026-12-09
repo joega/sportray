@@ -24,7 +24,10 @@ class SettingsStoreRuntimeTests(unittest.TestCase):
     def test_first_install_metadata_watcher_and_helper_reload(self):
         self.exercise_metadata_watcher(parent_exists=False)
 
-    def exercise_metadata_watcher(self, parent_exists):
+    def test_legacy_favorites_migrate_before_explicit_choice(self):
+        self.exercise_metadata_watcher(parent_exists=True, favorite_migration=True)
+
+    def exercise_metadata_watcher(self, parent_exists, favorite_migration=False):
         with tempfile.TemporaryDirectory(prefix="sportray-settings-test-") as temporary:
             isolated = Path(temporary)
             fixture_home = isolated / "home"
@@ -37,6 +40,13 @@ class SettingsStoreRuntimeTests(unittest.TestCase):
             else:
                 self.assertFalse(state_dir.exists())
             state_file = state_dir / "sportray.json"
+            if favorite_migration:
+                state_file.write_text(json.dumps({
+                    "schemaVersion": 2, "enabledLeagues": ["nhl", "nfl", "nba", "mlb"],
+                    "followedLeagueIds": ["mlb"], "favoriteTeamIds": ["nfl:6", "mlb:2", "nba:18"],
+                    "notifications": {"enabled": True}, "transitionDedupe": {"schemaVersion": 1, "fingerprints": []},
+                    "watchedGames": [],
+                }))
             runtime_dir = isolated / "runtime"
             runtime_dir.mkdir(mode=0o700)
             config_dir = isolated / "config"
@@ -55,6 +65,7 @@ class SettingsStoreRuntimeTests(unittest.TestCase):
                 "XDG_STATE_HOME": str(fixture_home / ".local/state"),
                 "QT_QPA_PLATFORM": "offscreen", "QT_QPA_PLATFORMTHEME": "",
                 "QT_QUICK_CONTROLS_STYLE": "Basic", "QS_DISABLE_FILE_WATCHER": "1",
+                "SPORTRAY_TEST_FAVORITE_MIGRATION": "1" if favorite_migration else "",
             })
             for name in ("WAYLAND_DISPLAY", "DISPLAY", "QS_CONFIG_NAME", "QS_MANIFEST"):
                 environment.pop(name, None)
@@ -62,8 +73,9 @@ class SettingsStoreRuntimeTests(unittest.TestCase):
                 str(config_dir)]
             captures = isolated / "captures"
             captures.mkdir()
-            artifacts = NativeArtifacts(captures,
-                subdirectory="settings-store-" + ("existing-parent" if parent_exists else "first-install"),
+            case = ("favorite-migration" if favorite_migration
+                    else "existing-parent" if parent_exists else "first-install")
+            artifacts = NativeArtifacts(captures, subdirectory="settings-store-" + case,
                 log_name="runtime.log")
             artifacts.write_json("source-evidence.json", {"schemaVersion": 1,
                 "productionSha256": {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
@@ -83,7 +95,7 @@ class SettingsStoreRuntimeTests(unittest.TestCase):
                 artifacts.write_json("native-run.json", metadata)
                 checks_passed = False
                 try:
-                    self.observe(process, state_file, environment, raw_log)
+                    self.observe(process, state_file, environment, raw_log, favorite_migration)
                     checks_passed = True
                 finally:
                     if process.poll() is None:
@@ -98,7 +110,7 @@ class SettingsStoreRuntimeTests(unittest.TestCase):
                                     returncode=process.returncode, finishedAtUnixMs=int(time.time() * 1000))
                     artifacts.write_json("native-run.json", metadata)
 
-    def observe(self, process, state_file, environment, raw_log):
+    def observe(self, process, state_file, environment, raw_log, favorite_migration):
         transcript = bytearray()
         pending = b""
         stages = []
@@ -120,6 +132,14 @@ class SettingsStoreRuntimeTests(unittest.TestCase):
                     line, pending = pending.split(b"\n", 1)
                     self.assertNotIn(b"SETTINGS_TEST FAIL", line, transcript.decode(errors="replace"))
                     marker = line.partition(b"SETTINGS_TEST ")[2].strip().decode()
+                    if favorite_migration and marker == "favorite-migration":
+                        state = json.loads(state_file.read_text())
+                        self.assertEqual(state["schemaVersion"], 3)
+                        self.assertEqual(state["favoriteTeamIds"], ["mlb:2", "nfl:3"])
+                        self.assertEqual(state["favoriteTeamReviewIds"], ["nba:18"])
+                        self.assertEqual(state["followedLeagueIds"], ["mlb"])
+                        self.assertTrue(state["notifications"]["enabled"])
+                        return
                     if marker not in ("created", "atomic", "changed", "PASS"):
                         continue
                     stages.append(marker)

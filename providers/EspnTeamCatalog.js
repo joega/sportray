@@ -9,37 +9,37 @@ var ESPN_TEAM_BASE_URL = "https://site.api.espn.com/apis/site/v2/sports";
 var CURRENT_TEAMS = {
   nfl: [
     [1, "ATL", "Atlanta Falcons"], [2, "BUF", "Buffalo Bills"],
-    [3, "CIN", "Cincinnati Bengals"], [4, "CLE", "Cleveland Browns"],
-    [5, "DAL", "Dallas Cowboys"], [6, "CHI", "Chicago Bears"],
-    [7, "SEA", "Seattle Seahawks"], [8, "DET", "Detroit Lions"],
+    [4, "CIN", "Cincinnati Bengals"], [5, "CLE", "Cleveland Browns"],
+    [6, "DAL", "Dallas Cowboys"], [3, "CHI", "Chicago Bears"],
+    [26, "SEA", "Seattle Seahawks"], [8, "DET", "Detroit Lions"],
     [9, "GB", "Green Bay Packers"], [10, "TEN", "Tennessee Titans"],
     [11, "IND", "Indianapolis Colts"], [12, "KC", "Kansas City Chiefs"],
-    [13, "LV", "Las Vegas Raiders"], [14, "LAC", "Los Angeles Chargers"],
+    [13, "LV", "Las Vegas Raiders"], [24, "LAC", "Los Angeles Chargers"],
     [15, "MIA", "Miami Dolphins"], [16, "MIN", "Minnesota Vikings"],
     [17, "NE", "New England Patriots"], [18, "NO", "New Orleans Saints"],
-    [19, "LAR", "Los Angeles Rams"], [20, "DEN", "Denver Broncos"],
-    [21, "TB", "Tampa Bay Buccaneers"], [22, "ARI", "Arizona Cardinals"],
-    [23, "PIT", "Pittsburgh Steelers"], [24, "SF", "San Francisco 49ers"],
-    [25, "NYG", "New York Giants"], [26, "NYJ", "New York Jets"],
-    [27, "PHI", "Philadelphia Eagles"], [28, "WSH", "Washington Commanders"],
+    [14, "LAR", "Los Angeles Rams"], [7, "DEN", "Denver Broncos"],
+    [27, "TB", "Tampa Bay Buccaneers"], [22, "ARI", "Arizona Cardinals"],
+    [23, "PIT", "Pittsburgh Steelers"], [25, "SF", "San Francisco 49ers"],
+    [19, "NYG", "New York Giants"], [20, "NYJ", "New York Jets"],
+    [21, "PHI", "Philadelphia Eagles"], [28, "WSH", "Washington Commanders"],
     [29, "CAR", "Carolina Panthers"], [30, "JAX", "Jacksonville Jaguars"],
     [33, "BAL", "Baltimore Ravens"], [34, "HOU", "Houston Texans"]
   ],
   mlb: [
     [29, "ARI", "Arizona Diamondbacks"], [11, "ATH", "Athletics"],
-    [8, "ATL", "Atlanta Braves"], [1, "BAL", "Baltimore Orioles"],
+    [15, "ATL", "Atlanta Braves"], [1, "BAL", "Baltimore Orioles"],
     [2, "BOS", "Boston Red Sox"], [16, "CHC", "Chicago Cubs"],
     [4, "CHW", "Chicago White Sox"], [17, "CIN", "Cincinnati Reds"],
     [5, "CLE", "Cleveland Guardians"], [27, "COL", "Colorado Rockies"],
-    [3, "DET", "Detroit Tigers"], [18, "HOU", "Houston Astros"],
-    [7, "KC", "Kansas City Royals"], [22, "LAA", "Los Angeles Angels"],
-    [19, "LAD", "Los Angeles Dodgers"], [6, "MIA", "Miami Marlins"],
-    [15, "MIL", "Milwaukee Brewers"], [24, "MIN", "Minnesota Twins"],
+    [6, "DET", "Detroit Tigers"], [18, "HOU", "Houston Astros"],
+    [7, "KC", "Kansas City Royals"], [3, "LAA", "Los Angeles Angels"],
+    [19, "LAD", "Los Angeles Dodgers"], [28, "MIA", "Miami Marlins"],
+    [8, "MIL", "Milwaukee Brewers"], [9, "MIN", "Minnesota Twins"],
     [21, "NYM", "New York Mets"], [10, "NYY", "New York Yankees"],
-    [26, "PHI", "Philadelphia Phillies"], [23, "PIT", "Pittsburgh Pirates"],
+    [22, "PHI", "Philadelphia Phillies"], [23, "PIT", "Pittsburgh Pirates"],
     [25, "SD", "San Diego Padres"], [12, "SEA", "Seattle Mariners"],
-    [30, "SF", "San Francisco Giants"], [28, "STL", "St. Louis Cardinals"],
-    [9, "TB", "Tampa Bay Rays"], [13, "TEX", "Texas Rangers"],
+    [26, "SF", "San Francisco Giants"], [24, "STL", "St. Louis Cardinals"],
+    [30, "TB", "Tampa Bay Rays"], [13, "TEX", "Texas Rangers"],
     [14, "TOR", "Toronto Blue Jays"], [20, "WSH", "Washington Nationals"]
   ],
   nba: [
@@ -51,8 +51,8 @@ var CURRENT_TEAMS = {
     [12, "LAC", "Los Angeles Clippers"], [13, "LAL", "Los Angeles Lakers"],
     [14, "MIA", "Miami Heat"], [15, "MIL", "Milwaukee Bucks"],
     [16, "MIN", "Minnesota Timberwolves"], [17, "BKN", "Brooklyn Nets"],
-    [18, "ORL", "Orlando Magic"], [19, "PHI", "Philadelphia 76ers"],
-    [20, "NY", "New York Knicks"], [21, "PHX", "Phoenix Suns"],
+    [19, "ORL", "Orlando Magic"], [20, "PHI", "Philadelphia 76ers"],
+    [18, "NY", "New York Knicks"], [21, "PHX", "Phoenix Suns"],
     [22, "POR", "Portland Trail Blazers"], [23, "SAC", "Sacramento Kings"],
     [25, "OKC", "Oklahoma City Thunder"],
     [26, "UTA", "Utah Jazz"], [27, "WAS", "Washington Wizards"],
@@ -60,7 +60,7 @@ var CURRENT_TEAMS = {
     [9, "GS", "Golden State Warriors"], [3, "NOP", "New Orleans Pelicans"],
     [24, "SAS", "San Antonio Spurs"]
   ],
-  // ESPN exposes 759 NCAA records, including lower-division and historical
+  // ESPN exposes NCAA records that include lower-division and historical
   // entries. Keep the picker bounded to a reviewed FBS-focused catalog and
   // retain the endpoint parser below for future catalog refreshes.
   "college-football": [
@@ -103,9 +103,8 @@ var CURRENT_TEAMS = {
     [361, "NEW", "Newcastle United"], [393, "NFO", "Nottingham Forest"],
     [366, "SUN", "Sunderland"], [367, "TOT", "Tottenham Hotspur"]
   ],
-  // The current no-key MLS endpoint returns 30 records. Keep this reviewed
-  // roster provider-owned so favorite identities remain stable when ESPN's
-  // undocumented catalog response changes.
+  // Keep this reviewed MLS roster provider-owned so favorite identities
+  // remain stable when ESPN's undocumented catalog response changes.
   "usa.1": [
     [18418, "ATL", "Atlanta United FC"], [20906, "ATX", "Austin FC"],
     [9720, "MTL", "CF Montréal"], [21300, "CLT", "Charlotte FC"],

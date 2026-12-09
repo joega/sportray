@@ -70,6 +70,12 @@ When no teams are selected, a short guide helps you get started. **Review league
 explains Enable and Follow; selected teams whose scores are disabled are labeled.
 Picking a team never silently enables or follows its league.
 
+After an update that corrects team IDs, **Following → Review saved favorites**
+shows any saved picks that could refer to two different teams. Choose the team
+you meant to follow or remove the saved pick. Until you choose, the ambiguous
+pick is paused. Your other favorites stay active. You can also review these
+picks in **Settings → Favorite teams**.
+
 **Following** brings together favorite-team games, temporary game watches, and
 slates from leagues you follow. **All teams** and favorite-team tabs narrow the
 selected day's games. Each matchup has the same compact card: team logo and

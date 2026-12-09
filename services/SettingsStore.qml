@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "../model/SettingsModel.js" as SettingsModel
+import "../model/FavoriteIdentity.js" as FavoriteIdentity
 import "../model/StateModel.js" as StateModel
 import "../model/TransitionDedupe.js" as TransitionDedupe
 import "../model/WatchPolicy.js" as WatchPolicy
@@ -63,9 +64,10 @@ Item {
 
   function applyText(raw) {
     var pending = root.pendingWrite
-    var result = StateModel.parseStateText(raw, Date.now(), SettingsModel, TransitionDedupe, WatchPolicy)
+    var result = StateModel.parseStateText(raw, Date.now(), SettingsModel, TransitionDedupe, WatchPolicy, FavoriteIdentity)
     if (pending && root.readBaseSettings && !result.preservedRawText) {
-      result.settings = ActionFeedbackPolicy.mergeSettings(root.readBaseSettings, result.settings, pending.settings, SettingsModel)
+      result.settings = ActionFeedbackPolicy.mergeSettings(root.readBaseSettings, result.settings, pending.settings,
+        SettingsModel, FavoriteIdentity)
       result.watchedGames = ActionFeedbackPolicy.mergeWatches(root.readBaseWatches, result.watchedGames || [],
         pending.watchedGames, Date.now(), WatchPolicy, result.settings.enabledLeagues)
       result.transitionDedupe = TransitionDedupe.normalizeState({schemaVersion: 1,
@@ -96,7 +98,7 @@ Item {
   // enter the state file.
   function writeSettings(candidate) {
     if (!root.mutationReady()) return false
-    var normalized = SettingsModel.normalizeSettings(candidate)
+    var normalized = SettingsModel.normalizeSettings(candidate, FavoriteIdentity)
     if (JSON.stringify(normalized.settings) === JSON.stringify(root.settings)) return false
     root.settings = normalized.settings
     root.writeState(normalized.settings, root.transitionDedupe)
@@ -115,13 +117,14 @@ Item {
       return false
     }
     var state = StateModel.createState(candidateSettings, candidateDedupe, SettingsModel, TransitionDedupe,
-      Date.now(), candidateWatches || root.watchedGames, WatchPolicy)
+      Date.now(), candidateWatches || root.watchedGames, WatchPolicy, FavoriteIdentity)
     if (candidateSettings !== root.settings) {
       root.settings = {
         schemaVersion: state.schemaVersion,
         enabledLeagues: state.enabledLeagues,
         followedLeagueIds: state.followedLeagueIds,
         favoriteTeamIds: state.favoriteTeamIds,
+        favoriteTeamReviewIds: state.favoriteTeamReviewIds,
         notifications: state.notifications,
         ticker: state.ticker
       }
@@ -237,6 +240,11 @@ Item {
     return root.setFavoriteTeam(teamId, !root.isFavoriteTeam(teamId), label)
   }
 
+  function resolveFavoriteReview(legacyId, chosenId) {
+    var next = SettingsModel.resolveFavoriteReview(root.settings, legacyId, chosenId, FavoriteIdentity)
+    return root.writeSettings(next)
+  }
+
   function toggleNotification(key) {
     var next = SettingsModel.toggleNotification(root.settings, key)
     return root.writeSettings(next)
@@ -256,6 +264,7 @@ Item {
       enabledLeagues: root.settings.enabledLeagues,
       followedLeagueIds: root.settings.followedLeagueIds,
       favoriteTeamIds: root.settings.favoriteTeamIds,
+      favoriteTeamReviewIds: root.settings.favoriteTeamReviewIds,
       notifications: root.settings.notifications,
       ticker: next
     }

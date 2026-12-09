@@ -6,6 +6,7 @@ import qs.Commons as Commons
 import "../.." as Plugin
 import "../../components" as Components
 import "../../model/SettingsModel.js" as SettingsModel
+import "../../model/FavoriteIdentity.js" as FavoriteIdentity
 import "../../model/DateModel.js" as DateModel
 import "../../model/UiContrast.js" as UiContrast
 import "../../providers/NhlTeamCatalog.js" as NhlTeamCatalog
@@ -37,6 +38,7 @@ ShellRoot {
     property var watchedGames: []
     property int watchCalls: 0
     property int favoriteCalls: 0
+    property var favoriteReviewCalls: []
     property var tickerCalls: []
     property var leagueCalls: []
     property var feedbackAction: null
@@ -73,6 +75,13 @@ ShellRoot {
       if (index === -1) ids.push(id)
       else ids.splice(index, 1)
       settings = Object.assign({}, settings, {favoriteTeamIds: ids})
+      return true
+    }
+    function resolveFavoriteReview(legacyId, chosenId) {
+      var next = SettingsModel.resolveFavoriteReview(settings, legacyId, chosenId, FavoriteIdentity)
+      if (next.favoriteTeamReviewIds.length === settings.favoriteTeamReviewIds.length) return false
+      favoriteReviewCalls = favoriteReviewCalls.concat([[legacyId, chosenId]])
+      settings = next
       return true
     }
   }
@@ -1083,6 +1092,49 @@ ShellRoot {
         fetch.leagueStates = leagueStates
         settle(panel)
       }
+      function checkFavoriteReview(panel) {
+        var preferences = store.settings
+        store.favoriteReviewCalls = []
+        store.settings = Object.assign({}, preferences, {
+          favoriteTeamIds: ["nhl:6", "mlb:2"],
+          favoriteTeamReviewIds: ["nfl:6", "nba:18"]
+        })
+        panel.selectDestination("following")
+        panel.testCatcher.forceActiveFocus()
+        settle(panel)
+        var entry = findChild(panel, "reviewSavedFavorites")
+        check(entry && entry.visible, "Following did not offer review for ambiguous favorites")
+        same(entry.text, "Review saved favorites (2)")
+        same(JSON.stringify(panel.favoriteTeamIds), '["nhl:6","mlb:2"]', "A pending ID became an active favorite")
+
+        naturalKey(panel, Qt.Key_V)
+        check(panel.settingsOpen && panel.settingsDestination === "teams", "Review did not open Favorite teams")
+        var review = findChild(panel, "favoriteTeamReview")
+        check(review && review.visible && review.activeFocus, "Keyboard review did not focus the prompt")
+        var chicago = findChild(review, "favoriteReviewTeam-nfl:3")
+        var dallas = findChild(review, "favoriteReviewTeam-nfl:6")
+        check(chicago && dallas && chicago.enabled && dallas.enabled, "Missing one of the two choices")
+        same(chicago.text, "Keep Chicago Bears")
+        same(dallas.text, "Keep Dallas Cowboys")
+        naturalKey(panel, Qt.Key_Down)
+        check(chicago.activeFocus, "Down did not focus the first choice")
+        naturalKey(panel, Qt.Key_Return)
+        same(JSON.stringify(store.settings.favoriteTeamIds), '["nhl:6","mlb:2","nfl:3"]')
+        same(JSON.stringify(store.settings.favoriteTeamReviewIds), '["nba:18"]')
+        check(review.activeFocus, "The next unresolved favorite lost keyboard focus")
+        var discard = findChild(review, "discardFavoriteReview")
+        check(discard && discard.visible, "The next unresolved favorite cannot be discarded")
+        mouseClick(discard, discard.width / 2, discard.height / 2)
+        settle(panel)
+        same(JSON.stringify(store.favoriteReviewCalls), '[["nfl:6","nfl:3"],["nba:18",""]]')
+        same(JSON.stringify(store.settings.favoriteTeamIds), '["nhl:6","mlb:2","nfl:3"]')
+        check(!review.visible, "Review stayed open after the final decision")
+        panel.closeUtility()
+        settle(panel)
+        check(!entry.visible, "Following retained a review prompt with no pending choices")
+        store.settings = preferences
+        settle(panel)
+      }
       function checkTeamTabs(panel) {
         panel.selectDestination("following")
         panel.setFollowingFilter("all")
@@ -1698,6 +1750,7 @@ ShellRoot {
           checkGameGroupHeadings(panel)
           checkProductionDirection(panel)
           checkFavoriteTeamLogos(panel)
+          checkFavoriteReview(panel)
           checkTeamTabs(panel)
           checkFollowingScheduleShortcuts(panel)
           checkFavoriteAgenda(panel)
