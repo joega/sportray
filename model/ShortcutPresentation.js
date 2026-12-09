@@ -3,7 +3,12 @@ function row(keys, description) { return {keys: keys, description: description};
 function forContext(context) {
   var c = context || {}, surface = c.surface || "scores", view = [];
   var navigation = [row("Escape", "Go back or close the panel")];
-  if (surface === "calendar" || surface === "team") {
+  if (surface === "favorites") {
+    view = [row("Page Up / Down", "Browse the previous or next 35 days"),
+      row("B", "Filter by favorite team"), row("Up / Down", "Choose a game"),
+      row("Enter / Space", "Open the selected action or view a game's day")];
+    navigation.push(row("Tab / Shift+Tab", "Move between agenda controls"));
+  } else if (surface === "calendar" || surface === "team") {
     if (surface === "calendar") view.push(row("Arrows", "Choose a calendar date"));
     view.push(row("Page Up / Down", surface === "team" ? "Browse the previous or next 35 days" : "Browse months"));
     view.push(row("Enter / Space", "Preview a date or open the selected action"));
@@ -23,7 +28,7 @@ function forContext(context) {
       row("Page Up / Down", "Page through results"), row("Home / End", "Go to the first or last result"), row("R", "Refresh the current view")];
     if (surface !== "standings") {
       view.push(row("[ / ]", "Browse score dates"), row("T", "Return to today"), row("G", "Open Calendar"), row("Menu / Shift+F10", "Open the selected game's actions"));
-      if (c.following) view.push(row("F", "Cycle All, Live, and Favorites"), row("B", "Browse favorite teams; Down reaches an enabled team's schedule shortcuts"));
+      if (c.following) view.push(row("F", "Cycle All, Live, and Favorites"), row("B", "Browse favorite teams and schedule shortcuts"));
     }
     view.push(row("S", "Switch scores and standings for a supported league"), row("N", "Open Settings"));
     navigation.push(row("Tab / Shift+Tab", "Switch neighboring bar panels"));

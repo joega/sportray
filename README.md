@@ -89,6 +89,16 @@ Quiet group and date labels keep matchups prominent across scores and schedules;
 long labels wrap to stay readable at larger text sizes.
 
 Team tabs filter already loaded scores; they do not request a multi-day schedule.
+From **All teams**, **Upcoming →** and **Recent results →** open the agenda for
+your favorite teams. Each matchup appears once, even when both teams are favorites.
+Filter by team or browse 35-day ranges. **View day** opens the game's league and
+date. Back restores the agenda's view, filter, and selected game.
+
+The agenda opens from cached schedules. Select **Load schedules** to use up to
+eight agenda requests during the open popup. The allowance carries across team
+filters, date ranges, and both agenda views. **Coverage** shows which teams are
+loaded, partial, retained, unavailable, or still unloaded.
+
 For a selected enabled favorite, **Upcoming →** and **Recent results →** open its
 35-day team agenda directly, including on an empty score day. Upcoming starts at
 today; Recent results ends today. Back restores the selected team, score date,

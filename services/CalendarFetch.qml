@@ -13,6 +13,7 @@ import "../model/ChunkPolicy.js" as ChunkPolicy
 import "../model/DateModel.js" as DateModel
 import "../model/ResponsePolicy.js" as ResponsePolicy
 import "../model/LifecyclePolicy.js" as LifecyclePolicy
+import "../model/FavoriteAgenda.js" as FavoriteAgenda
 
 Item {
   id: root
@@ -84,6 +85,10 @@ Item {
   property var upcomingCacheOrder: []
   readonly property int upcomingCacheLimit: 8
   readonly property int upcomingCacheTtlMs: 15 * 60 * 1000
+  readonly property int favoriteAgendaRequestLimit: 8
+  property var favoriteTeamIds: []
+  property var favoriteAgendaSessions: ({})
+  property var favoriteAgendaRun: null
   readonly property var upcomingLockedLeagues: {
     var leagues = []
     if (root.upcomingProcessLeague) leagues.push(root.upcomingProcessLeague)
@@ -113,6 +118,73 @@ Item {
     var hit = root.upcomingCache[root.upcomingKey(plan)]
     var age = hit ? Date.now() - hit.updatedAtMs : -1
     return hit && age >= 0 && age < hit.ttlMs ? hit.state : null
+  }
+
+  function requestFavoriteAgenda(owner, startDate, endDate, filterId) {
+    if (!root.upcomingEnabled || root.ownerDestroyed || !/^panel-[1-9]\d{0,15}$/.test(owner)
+        || root.calendarFeatureEnabled && root.calendarEnabled || root.favoriteAgendaRun
+        || root.planKind !== "" || root.queuedUpcoming || root.stoppingRequest || calendarProcess.running) return false
+    var session = root.favoriteAgendaSessions[owner]
+    if (!session && Object.keys(root.favoriteAgendaSessions).length >= 16) return false
+    var remaining = session ? session.remaining : root.favoriteAgendaRequestLimit
+    var windows = session ? session.windows : ({})
+    var now = Date.now()
+    var plans = FavoriteAgenda.admit({favoriteTeamIds: root.favoriteTeamIds, enabledLeagues: root.enabledLeagues,
+      catalog: root.upcomingCatalogTeams, filterId: filterId, startDate: startDate, endDate: endDate,
+      windows: windows, sharedCache: root.upcomingCache, nowMs: now, remaining: remaining},
+      function(teamId, start, end) {
+        return UpcomingScheduleProvider.buildPlan(teamId, start, end,
+          root.upcomingCatalogTeams, MlbStatsProvider.TEAM_IDS_BY_STATS_ID)
+      }, function(url) { return TransportOutcome.remaining(root.transportState, url, now) > 0 })
+    var cost = plans.reduce(function(total, plan) { return total + plan.requests.length }, 0)
+    if (!cost || cost > remaining) return false
+    // Reserve before starting. Cancellation or a range switch cannot refund
+    // the same popup's allowance or admit a second batch while this one runs.
+    var sessions = Object.assign({}, root.favoriteAgendaSessions)
+    sessions[owner] = {remaining: remaining - cost, windows: windows}
+    root.favoriteAgendaSessions = sessions
+    root.favoriteAgendaRun = {owner: owner, plans: plans, index: 0}
+    root.advanceFavoriteAgenda(root.favoriteAgendaRun)
+    return true
+  }
+
+  function endFavoriteAgenda(owner) {
+    if (root.favoriteAgendaRun && root.favoriteAgendaRun.owner === owner) root.cancelUpcoming(owner)
+    if (!root.favoriteAgendaSessions[owner]) return
+    var sessions = Object.assign({}, root.favoriteAgendaSessions)
+    delete sessions[owner]
+    root.favoriteAgendaSessions = sessions
+  }
+
+  function advanceFavoriteAgenda(run) {
+    if (root.favoriteAgendaRun !== run) return
+    if (run.index >= run.plans.length) {
+      root.favoriteAgendaRun = null
+      return
+    }
+    var plan = run.plans[run.index]
+    root.requestUpcomingPlan(run.owner, plan, true, true)
+  }
+
+  function saveFavoriteAgendaWindow(record) {
+    var run = root.favoriteAgendaRun
+    if (!run || run.owner !== root.upcomingOwner || !root.upcomingPlan
+        || !run.plans[run.index] || root.upcomingKey(run.plans[run.index]) !== root.upcomingKey(root.upcomingPlan)) return
+    var session = root.favoriteAgendaSessions[run.owner]
+    if (!session) return
+    var windows = Object.assign({}, session.windows)
+    windows[root.upcomingPlan.teamId] = record
+    var sessions = Object.assign({}, root.favoriteAgendaSessions)
+    sessions[run.owner] = {remaining: session.remaining, windows: windows}
+    root.favoriteAgendaSessions = sessions
+    var next = {owner: run.owner, plans: run.plans, index: run.index + 1}
+    root.favoriteAgendaRun = next
+    // Yield the league lock to score work between independent team plans.
+    var owner = root.callbackOwner
+    var generation = LifecyclePolicy.captureGeneration(owner)
+    Qt.callLater(function() {
+      if (LifecyclePolicy.canRun(owner, generation)) root.advanceFavoriteAgenda(next)
+    })
   }
 
   function requestUpcoming(owner, teamId, startDate, endDate, force) {
@@ -145,8 +217,9 @@ Item {
     return root.requestUpcomingPlan(owner, plan, force)
   }
 
-  function requestUpcomingPlan(owner, plan, force) {
+  function requestUpcomingPlan(owner, plan, force, favoriteAgenda) {
     if (!plan || plan.kind !== "plan" || !plan.requests.length || plan.requests.length > 8) return false
+    if (!favoriteAgenda && root.favoriteAgendaRun) root.cancelUpcoming(root.favoriteAgendaRun.owner)
     if (!force && root.planKind === "upcoming" && root.upcomingPlan
         && root.upcomingKey(plan) === root.upcomingKey(root.upcomingPlan)) {
       root.upcomingOwner = owner
@@ -155,6 +228,8 @@ Item {
     }
     var hit = root.upcomingCached(plan)
     var saved = root.upcomingCache[root.upcomingKey(plan)]
+    if (favoriteAgenda) saved = FavoriteAgenda.recordFor(plan.teamId, plan.startDate, plan.endDate,
+      root.favoriteAgendaSessions[owner].windows, root.upcomingCache)
     var retained = saved ? saved.state : null
     root.upcomingOwner = owner
     root.queuedUpcoming = null
@@ -214,6 +289,7 @@ Item {
   }
 
   function cancelUpcoming(owner) {
+    if (root.favoriteAgendaRun && (!owner || owner === root.favoriteAgendaRun.owner)) root.favoriteAgendaRun = null
     if (owner && owner !== root.upcomingOwner) return false
     root.upcomingOwner = ""
     root.queuedUpcoming = null
@@ -251,16 +327,19 @@ Item {
   }
 
   function rememberUpcoming() {
-    if (!root.upcomingPlan || !root.upcomingState.hasData) return
+    if (!root.upcomingPlan) return
     var key = root.upcomingKey(root.upcomingPlan)
-    var cache = Object.assign({}, root.upcomingCache)
-    cache[key] = {updatedAtMs: Date.now(), ttlMs: root.upcomingFailures > 0 ? 30000 : root.upcomingCacheTtlMs,
+    var record = {updatedAtMs: Date.now(), ttlMs: root.upcomingFailures > 0 ? 30000 : root.upcomingCacheTtlMs,
       state: Object.assign({}, root.upcomingState, {loading: false})}
+    if (!root.upcomingState.hasData) return record
+    var cache = Object.assign({}, root.upcomingCache)
+    cache[key] = record
     var order = root.upcomingCacheOrder.filter(function(value) { return value !== key })
     order.push(key)
     while (order.length > root.upcomingCacheLimit) delete cache[order.shift()]
     root.upcomingCache = cache
     root.upcomingCacheOrder = order
+    return record
   }
 
   function startUpcomingNext() {
@@ -269,8 +348,9 @@ Item {
         || root.upcomingProcessLeague !== "") return
     if (root.planIndex >= root.planWindows.length) {
       root.publishUpcoming(false)
-      root.rememberUpcoming()
+      var record = root.rememberUpcoming()
       root.planKind = ""
+      root.saveFavoriteAgendaWindow(record)
       return
     }
     // An already-running score/lookahead request keeps its slot. The shared
@@ -336,6 +416,11 @@ Item {
       return team.id === root.upcomingState.teamId
     })) root.cancelUpcoming()
   }
+  onFavoriteTeamIdsChanged: {
+    if (root.favoriteAgendaRun && root.favoriteAgendaRun.plans.some(function(plan) {
+      return root.favoriteTeamIds.indexOf(plan.teamId) === -1
+    })) root.cancelUpcoming(root.favoriteAgendaRun.owner)
+  }
   function validateGlobalSelection() {
     if (!root.upcomingOwner || root.upcomingState.scope !== "global") return
     var plan = GlobalCalendarProvider.buildPlan(root.followedLeagueIds, root.enabledLeagues,
@@ -350,7 +435,12 @@ Item {
     }
   }
   onFollowedLeagueIdsChanged: root.validateGlobalSelection()
-  onEnabledLeaguesChanged: root.validateGlobalSelection()
+  onEnabledLeaguesChanged: {
+    if (root.favoriteAgendaRun && root.favoriteAgendaRun.plans.some(function(plan) {
+      return root.enabledLeagues.indexOf(plan.leagueId) === -1
+    })) root.cancelUpcoming(root.favoriteAgendaRun.owner)
+    root.validateGlobalSelection()
+  }
   function queueUpcomingPump() {
     if (root.upcomingPumpPending || root.ownerDestroyed || root.planKind !== "upcoming") return
     root.upcomingPumpPending = true

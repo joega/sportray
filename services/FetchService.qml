@@ -76,6 +76,10 @@ Item {
     })
   }
   readonly property var upcomingState: calendarFetch.upcomingState
+  readonly property var favoriteAgendaSessions: calendarFetch.favoriteAgendaSessions
+  readonly property var favoriteAgendaCache: calendarFetch.upcomingCache
+  readonly property string favoriteAgendaLoadingOwner: calendarFetch.favoriteAgendaRun ? calendarFetch.favoriteAgendaRun.owner : ""
+  readonly property int favoriteAgendaRequestLimit: calendarFetch.favoriteAgendaRequestLimit
   readonly property var enabledScheduleTeams: NhlTeamCatalog.listTeams().concat(
     EspnTeamCatalog.listTeamsForLeagues(root.enabledLeagues)).filter(function(team) {
       return root.enabledLeagues.indexOf(team.league) !== -1
@@ -114,6 +118,15 @@ Item {
     }
     return canceled
   }
+  function requestFavoriteAgenda(owner, startDate, endDate, filterId) {
+    if (!root.settingsReady || !root.panelOpen || root.calendarFeatureEnabled) return false
+    return calendarFetch.requestFavoriteAgenda(owner, startDate, endDate, filterId)
+  }
+
+  function endFavoriteAgenda(owner) {
+    calendarFetch.endFavoriteAgenda(owner)
+  }
+
   function requestGlobalCalendar(owner, dateKey, force) {
     if (!root.settingsReady || !root.panelOpen) return false
     var accepted = calendarFetch.requestGlobal(owner, dateKey, force === true)
@@ -476,6 +489,7 @@ Item {
     transportState: root.transportState
     id: calendarFetch
     upcomingEnabled: root.settingsReady && root.panelOpen
+    favoriteTeamIds: root.favoriteTeamIds
     upcomingCatalogTeams: root.upcomingCatalogTeams
     followedLeagueIds: root.followedLeagueIds
     upstreamBusyLeagues: root.upcomingBusyLeagues

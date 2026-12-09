@@ -25,6 +25,7 @@ import "model/ScoreboardModel.js" as ScoreboardModel
 import "model/Iconography.js" as Iconography
 import "model/DateModel.js" as DateModel
 import "model/AgendaPresentation.js" as AgendaPresentation
+import "model/FavoriteAgenda.js" as FavoriteAgendaPolicy
 import "model/PanelLayout.js" as PanelLayout
 import "model/PointerInteractionPolicy.js" as PointerInteractionPolicy
 import "model/KeyboardRoutingPolicy.js" as KeyboardRoutingPolicy
@@ -48,7 +49,7 @@ Panel {
   property Item helpReturnFocus: null
   readonly property bool helpOpen: shortcutPopup.opened
   readonly property var shortcutGroups: ShortcutPresentation.forContext({
-    surface: root.settingsOpen ? "settings" : root.scheduleOpen ? (root.upcomingTeamId ? "team" : "calendar")
+    surface: root.settingsOpen ? "settings" : root.scheduleOpen ? root.scheduleSurface
       : root.detailOpen ? "detail" : root.standingsOpen ? "standings" : "scores",
     section: settingsHub.destination, following: root.activeDestination === "following",
     canUndo: root.actionUndoAvailable})
@@ -66,6 +67,30 @@ Panel {
   property string calendarLeagueId: ""
   property string calendarMonthKey: ""
   property bool scheduleOpen: false
+  property bool favoriteAgendaOpen: false
+  readonly property string scheduleSurface: root.favoriteAgendaOpen ? "favorites" : root.upcomingTeamId ? "team" : "calendar"
+  readonly property var activeScheduleView: root.favoriteAgendaOpen ? favoriteAgenda : upcomingCalendar
+  property string favoriteAgendaViewId: "upcoming"
+  property string favoriteAgendaFilterId: ""
+  property var favoriteAgendaStarts: ({})
+  property string favoriteAgendaNotice: ""
+  readonly property string favoriteAgendaStart: root.favoriteAgendaStarts[root.favoriteAgendaViewId]
+    || (root.favoriteAgendaViewId === "results" ? DateModel.addDays(root.todayDateKey, -34) : root.todayDateKey)
+  readonly property var favoriteAgendaSession: root.fetchService && root.fetchService.favoriteAgendaSessions
+    ? root.fetchService.favoriteAgendaSessions[root.panelToken] : null
+  readonly property int favoriteAgendaRemaining: root.favoriteAgendaSession ? root.favoriteAgendaSession.remaining
+    : root.fetchService && root.fetchService.favoriteAgendaRequestLimit ? root.fetchService.favoriteAgendaRequestLimit : 8
+  readonly property bool favoriteAgendaLoading: !!root.fetchService && root.fetchService.favoriteAgendaLoadingOwner === root.panelToken
+  readonly property var favoriteAgendaProjection: {
+    if (!root.favoriteAgendaOpen) return {entries: [], coverage: [], summary: ""}
+    var projected = FavoriteAgendaPolicy.project({favoriteTeamIds: root.favoriteTeamIds, enabledLeagues: root.enabledLeagues,
+      catalog: root.pickerTeams, filterId: root.favoriteAgendaFilterId, startDate: root.favoriteAgendaStart,
+      endDate: DateModel.addDays(root.favoriteAgendaStart, 34), nowMs: root.nowMs,
+      windows: root.favoriteAgendaSession ? root.favoriteAgendaSession.windows : ({}), viewId: root.favoriteAgendaViewId,
+      todayDateKey: root.todayDateKey, sharedCache: root.fetchService ? root.fetchService.favoriteAgendaCache : null}, AgendaPresentation.dayLabel)
+    if (root.favoriteAgendaNotice) projected.summary += (projected.summary ? " " : "") + root.favoriteAgendaNotice
+    return projected
+  }
   property int scheduleGeneration: 0
   property string upcomingTeamId: ""
   property string upcomingViewId: "upcoming"
@@ -298,6 +323,8 @@ Panel {
   onFollowingTeamsChanged: {
     if (root.followingTeamId && !root.followingTeams.some(function(team) { return team.id === root.followingTeamId }))
       root.setFollowingTeam("")
+    if (root.favoriteAgendaFilterId && !root.followingTeams.some(function(team) { return team.id === root.favoriteAgendaFilterId }))
+      root.favoriteAgendaFilterId = ""
   }
   readonly property var upcomingTeamOptions: [{value: "", label: "All followed leagues"}].concat(root.pickerTeams.filter(function(team) {
     return (root.favoriteTeamIds.indexOf(team.id) !== -1 || team.id === root.upcomingTeamId)
@@ -329,6 +356,7 @@ Panel {
     root.selectedDateKey, root.todayDateKey)
 
   function refresh() {
+    if (root.favoriteAgendaOpen) return
     if (root.scheduleOpen) {
       var context = upcomingCalendar.captureContext()
       root.requestUpcoming(true)
@@ -340,7 +368,8 @@ Panel {
   }
 
   function openShortcutHelp() {
-    if (root.gameActionsOpen || sportsPicker.popupOpen || followingOverview.popupOpen || (root.scheduleOpen && upcomingCalendar.chooserOpen)) return
+    if (root.gameActionsOpen || sportsPicker.popupOpen || followingOverview.popupOpen
+        || (root.scheduleOpen && !root.favoriteAgendaOpen && upcomingCalendar.chooserOpen)) return
     root.helpReturnFocus = root.lastContentFocus || keyCatcher
     shortcutPopup.open()
   }
@@ -352,6 +381,7 @@ Panel {
   }
 
   function requestUpcoming(force) {
+    if (root.favoriteAgendaOpen) return
     root.upcomingLocalError = ""
     if (!root.upcomingTeamId) {
       if (!root.fetchService || typeof root.fetchService.requestGlobalCalendar !== "function"
@@ -411,6 +441,50 @@ Panel {
     root.upcomingWindowStart = root.todayDateKey
     root.showSchedule()
     root.requestUpcoming(false)
+  }
+
+  function openFavoriteAgenda(viewId) {
+    if (!root.opened || root.scheduleOpen || root.settingsOpen || root.detailOpen || !root.favoriteTeamIds.length) return
+    root.closeGameActions()
+    root.pushNavigation(root.captureNavigationContext("following-" + viewId))
+    root.favoriteAgendaOpen = true
+    root.favoriteAgendaViewId = AgendaPresentation.normalizeView(viewId)
+    root.favoriteAgendaFilterId = ""
+    root.favoriteAgendaStarts = ({})
+    root.favoriteAgendaNotice = ""
+    root.showSchedule()
+  }
+
+  function changeFavoriteAgendaWindow(direction) {
+    if (direction !== -1 && direction !== 1) return
+    var next = DateModel.addDays(root.favoriteAgendaStart, 35 * direction)
+    if (root.favoriteAgendaViewId === "results" && DateModel.addDays(next, 34) > root.todayDateKey) return
+    var starts = Object.assign({}, root.favoriteAgendaStarts)
+    starts[root.favoriteAgendaViewId] = next
+    root.favoriteAgendaNotice = ""
+    root.favoriteAgendaStarts = starts
+  }
+
+  function loadFavoriteAgenda() {
+    if (!root.favoriteAgendaOpen || root.favoriteAgendaLoading || root.favoriteAgendaRemaining <= 0) return
+    root.favoriteAgendaNotice = ""
+    if (!root.fetchService || typeof root.fetchService.requestFavoriteAgenda !== "function"
+        || !root.fetchService.requestFavoriteAgenda(root.panelToken, root.favoriteAgendaStart,
+          DateModel.addDays(root.favoriteAgendaStart, 34), root.favoriteAgendaFilterId))
+      root.favoriteAgendaNotice = "No more schedules can load right now."
+  }
+
+  function endFavoriteAgendaSession() {
+    if (root.panelToken && root.fetchService && typeof root.fetchService.endFavoriteAgenda === "function")
+      root.fetchService.endFavoriteAgenda(root.panelToken)
+  }
+
+  function viewFavoriteAgendaDay(dateKey, leagueId) {
+    if (!DateModel.isDateKey(dateKey) || root.enabledLeagues.indexOf(leagueId) === -1) return
+    root.pushNavigation(root.captureNavigationContext())
+    root.hideSchedule()
+    root.selectDestination(leagueId)
+    root.selectDate(dateKey)
   }
 
   function jumpToUpcomingDate(dateKey) {
@@ -485,7 +559,7 @@ Panel {
   function captureNavigationContext(focusId) {
     root.saveResultPosition(root.activeDestination)
     var selectedItem = resultList.itemAtIndex(root.selectedRowIndex)
-    return {surface: root.scheduleOpen ? (root.upcomingTeamId ? "team" : "calendar")
+    return {surface: root.scheduleOpen ? root.scheduleSurface
         : root.detailOpen ? "detail" : root.standingsOpen ? "standings" : "scores",
       destination: root.activeDestination, dateKey: root.selectedDateKey,
       baseSurface: root.detailOpen ? "detail" : root.standingsOpen ? "standings" : "scores",
@@ -500,7 +574,8 @@ Panel {
       upcomingTeamId: root.upcomingTeamId, upcomingViewId: root.upcomingViewId,
       upcomingViewContexts: root.upcomingViewContexts, upcomingMonthKey: root.upcomingMonthKey,
       upcomingWindowStart: root.upcomingWindowStart, upcomingBrowseDate: root.upcomingBrowseDate,
-      upcomingContext: upcomingCalendar.captureContext()}
+      upcomingContext: root.activeScheduleView.captureContext(), favoriteAgendaViewId: root.favoriteAgendaViewId,
+      favoriteAgendaFilterId: root.favoriteAgendaFilterId, favoriteAgendaStarts: root.favoriteAgendaStarts}
   }
 
   function pushNavigation(frame) { root.navigationStack = NavigationContext.push(root.navigationStack, frame) }
@@ -516,14 +591,15 @@ Panel {
       if (root.upcomingReturnContext) {
         var context = root.upcomingReturnContext
         root.upcomingReturnContext = null
-        upcomingCalendar.restoreContext(context)
-      } else upcomingCalendar.focusCalendar()
+        root.activeScheduleView.restoreContext(context)
+      } else root.activeScheduleView.focusCalendar()
     })
   }
 
   function hideSchedule() {
     root.scheduleGeneration++
     root.scheduleOpen = false
+    root.favoriteAgendaOpen = false
     root.upcomingReturnContext = null
     upcomingCalendar.pendingContext = null
     if (root.panelToken && root.fetchService && typeof root.fetchService.cancelUpcoming === "function")
@@ -576,7 +652,15 @@ Panel {
     root.scrollPositions = positions
     root.selectedRowIds = selected
     root.restoreResultPosition()
-    if (frame.surface === "team" || frame.surface === "calendar") {
+    if (frame.surface === "favorites") {
+      root.favoriteAgendaOpen = true
+      root.favoriteAgendaViewId = AgendaPresentation.normalizeView(frame.favoriteAgendaViewId)
+      root.favoriteAgendaFilterId = root.favoriteTeamIds.indexOf(frame.favoriteAgendaFilterId) !== -1
+        ? frame.favoriteAgendaFilterId : ""
+      root.favoriteAgendaStarts = frame.favoriteAgendaStarts || ({})
+      root.upcomingReturnContext = frame.upcomingContext || null
+      root.showSchedule()
+    } else if (frame.surface === "team" || frame.surface === "calendar") {
       var validTeam = frame.upcomingTeamId
         ? TeamSchedulePolicy.resolve(frame.upcomingTeamId, root.pickerTeams, root.enabledLeagues) : null
       root.upcomingTeamId = validTeam ? validTeam.id : ""
@@ -653,11 +737,11 @@ Panel {
   }
 
   onFollowedLeagueIdsChanged: {
-    if (root.scheduleOpen && !root.upcomingTeamId)
+    if (root.scheduleOpen && root.scheduleSurface === "calendar")
       root.deferPanelCallback(function() { if (root.scheduleOpen) root.requestUpcoming(false) })
   }
   onEnabledLeaguesChanged: {
-    if (root.scheduleOpen && !root.upcomingTeamId)
+    if (root.scheduleOpen && root.scheduleSurface === "calendar")
       root.deferPanelCallback(function() { if (root.scheduleOpen) root.requestUpcoming(false) })
   }
 
@@ -843,7 +927,7 @@ Panel {
     if (root.scheduleOpen) {
       root.panelContentHeightRequest = PanelLayout.clamp(header.height + contentColumn.spacing
         + (primaryNavigation.visible ? primaryNavigation.height + contentColumn.spacing : 0)
-        + upcomingCalendar.implicitHeight, Style.space(320), Style.space(740))
+        + root.activeScheduleView.implicitHeight, Style.space(320), Style.space(740))
       return
     }
     if (root.detailOpen) {
@@ -1246,6 +1330,7 @@ Panel {
       root.utilityReturnContext = null
       root.closeGameActions()
       root.hideSchedule()
+      root.endFavoriteAgendaSession()
       if (root.fetchService && typeof root.fetchService.cancelCalendarSchedule === "function")
         root.fetchService.cancelCalendarSchedule()
       root.detailOpen = false
@@ -1534,6 +1619,7 @@ Panel {
     LifecyclePolicy.invalidate(root.resultListLifecycle)
     panelHeightSettleTimer.stop()
     panelClockTimer.stop()
+    root.endFavoriteAgendaSession()
     if (root.fetchService && typeof root.fetchService.cancelUpcoming === "function")
       root.fetchService.cancelUpcoming(root.panelToken)
     if (root.service && root.panelToken) root.service.unregisterPanel(root.panelToken)
@@ -1677,11 +1763,19 @@ Panel {
         if (event.accepted || root.helpOpen) return
         if (event.key === Qt.Key_Z && (event.modifiers & Qt.ControlModifier)
             && !settingsHub.inputActive && !root.gameActionsOpen && !sportsPicker.popupOpen && !followingOverview.popupOpen
-            && !(root.scheduleOpen && upcomingCalendar.chooserOpen)) {
+            && !(root.scheduleOpen && !root.favoriteAgendaOpen && upcomingCalendar.chooserOpen)) {
           event.accepted = root.undoLastAction(root.actionFeedbackState ? root.actionFeedbackState.id : undefined)
           if (event.accepted) return
         }
         if (root.scheduleOpen) {
+          if (root.favoriteAgendaOpen) {
+            if (event.key === Qt.Key_Escape) root.closeSchedule()
+            else if (event.key === Qt.Key_B) favoriteAgenda.focusTeamTabs()
+            else if (event.text === "?") root.openShortcutHelp()
+            else return
+            event.accepted = true
+            return
+          }
           if (upcomingCalendar.chooserOpen) return
           if (event.key === Qt.Key_Escape) root.closeSchedule()
           else if (!upcomingCalendar.inputActive && event.text === "?") root.openShortcutHelp()
@@ -1756,7 +1850,7 @@ Panel {
           var target = root.helpReturnFocus
           root.helpReturnFocus = null
           if (target && target.visible) target.forceActiveFocus()
-          else if (root.scheduleOpen) upcomingCalendar.restoreContext(upcomingCalendar.captureContext())
+          else if (root.scheduleOpen) root.activeScheduleView.restoreContext(root.activeScheduleView.captureContext())
           else keyCatcher.forceActiveFocus()
         })
         contentItem: Column {
@@ -1835,7 +1929,9 @@ Panel {
             anchors.right: headerActions.left
             anchors.rightMargin: header.spacing
             height: parent.height
-            text: root.settingsOpen ? "Settings" : root.scheduleOpen ? (root.upcomingTeamId ? "Team schedule" : "Calendar") : root.detailOpen ? "Game details"
+            text: root.settingsOpen ? "Settings" : root.scheduleOpen
+              ? (root.favoriteAgendaOpen ? "Favorite schedules" : root.upcomingTeamId ? "Team schedule" : "Calendar")
+              : root.detailOpen ? "Game details"
               : root.calendarOpen ? "Calendar" : root.standingsOpen ? "Standings"
               : root.selectedDateKey === root.todayDateKey ? "Today"
               : DateModel.shortDateLabel(root.selectedDateKey)
@@ -1867,7 +1963,7 @@ Panel {
 
             SemanticActionButton {
               id: upcomingLeagues
-              visible: root.scheduleOpen && !root.upcomingTeamId && !root.settingsOpen
+              visible: root.scheduleOpen && root.scheduleSurface === "calendar" && !root.settingsOpen
               text: header.width < Style.space(360) ? "" : "Leagues"
               iconName: "list"
               fallbackText: "L"
@@ -1958,7 +2054,7 @@ Panel {
             id: refreshButton
             readonly property bool refreshing: root.scheduleOpen ? root.upcomingScheduleState.loading === true
               : root.standingsOpen ? root.standingsState.loading === true : fetchService.loading
-            visible: !root.settingsOpen && !root.detailOpen
+            visible: !root.settingsOpen && !root.detailOpen && !root.favoriteAgendaOpen
             iconName: "refresh"
             fallbackText: refreshButton.refreshing ? "..." : "R"
             tooltipText: root.scheduleOpen ? (refreshButton.refreshing ? "Updating schedule" : "Refresh schedule")
@@ -2001,7 +2097,7 @@ Panel {
           id: primaryNavigation
           width: parent.width
           height: visible ? Style.space(36) : 0
-          visible: !root.settingsOpen && !root.detailOpen && (!root.scheduleOpen || !root.upcomingTeamId)
+          visible: !root.settingsOpen && !root.detailOpen && (!root.scheduleOpen || root.scheduleSurface === "calendar")
           Repeater {
             model: [{id: "scores", label: "Scores"}, {id: "calendar", label: "Calendar"}, {id: "standings", label: "Standings"}]
             SemanticActionButton {
@@ -2066,6 +2162,7 @@ Panel {
           UpcomingCalendar {
             id: upcomingCalendar
             anchors.fill: parent
+            visible: !root.favoriteAgendaOpen
             teamOptions: root.upcomingTeamOptions
             scheduleTeams: root.scheduleTeams
             favoriteTeamIds: root.favoriteTeamIds
@@ -2110,6 +2207,40 @@ Panel {
             onDateSelected: function(dateKey) { root.jumpToUpcomingDate(dateKey) }
             onRetryRequested: root.requestUpcoming(true)
             onCloseRequested: root.closeSchedule()
+          }
+          FavoriteAgenda {
+            id: favoriteAgenda
+            anchors.fill: parent
+            visible: root.favoriteAgendaOpen
+            projection: root.favoriteAgendaProjection
+            viewId: root.favoriteAgendaViewId
+            filterId: root.favoriteAgendaFilterId
+            windowStart: root.favoriteAgendaStart
+            todayDateKey: root.todayDateKey
+            teams: root.followingTeams
+            favoriteTeamIds: root.favoriteTeamIds
+            imageStore: root.logoImageStore
+            currentTime: root.nowMs
+            remaining: root.favoriteAgendaRemaining
+            loading: root.favoriteAgendaLoading
+            canLoad: root.favoriteAgendaRemaining > 0 && !loading && projection.coverage.some(function(team) {
+              return (!root.favoriteAgendaFilterId || team.id === root.favoriteAgendaFilterId)
+                && (team.status === "unloaded" || team.status === "stale" || team.status === "failed")
+            })
+            onImplicitHeightChanged: if (root.favoriteAgendaOpen) root.deferPanelCallback(root.recalculatePanelHeight)
+            onViewRequested: function(value) {
+              root.favoriteAgendaNotice = ""
+              root.favoriteAgendaViewId = AgendaPresentation.normalizeView(value)
+            }
+            onFilterRequested: function(value) {
+              root.favoriteAgendaNotice = ""
+              root.favoriteAgendaFilterId = root.favoriteTeamIds.indexOf(value) !== -1 ? value : ""
+            }
+            onWindowRequested: function(direction) { root.changeFavoriteAgendaWindow(direction) }
+            onLoadRequested: root.loadFavoriteAgenda()
+            onDayRequested: function(dateKey, leagueId) { root.viewFavoriteAgendaDay(dateKey, leagueId) }
+            onHelpRequested: root.openShortcutHelp()
+            onHeaderFocusRequested: scheduleBackButton.forceActiveFocus()
           }
           }
 
@@ -2200,13 +2331,15 @@ Panel {
                 id: teamScheduleShortcuts
                 objectName: "followingScheduleShortcuts"
                 width: parent.width
-                visible: root.followingControlsVisible && root.followingScheduleTeam !== null
+                visible: root.followingControlsVisible && (root.followingScheduleTeam !== null
+                  || !root.followingTeamId && root.favoriteTeamIds.length > 0)
                 height: visible ? implicitHeight : 0
-                teamName: root.followingScheduleTeam ? root.followingScheduleTeam.name : "Selected team"
+                teamName: root.followingScheduleTeam ? root.followingScheduleTeam.name : "favorite teams"
                 onVisibleChanged: if (visible) root.queuePanelHeightRecalculation()
                 onImplicitHeightChanged: if (visible) root.queuePanelHeightRecalculation()
                 onViewRequested: function(viewId) {
-                  root.openTeamSchedule(root.followingTeamId, "following-" + viewId, viewId)
+                  if (root.followingTeamId) root.openTeamSchedule(root.followingTeamId, "following-" + viewId, viewId)
+                  else root.openFavoriteAgenda(viewId)
                 }
                 onTeamsFocusRequested: teamTabs.focusSelected()
                 onPanelSwitchRequested: function(direction) { root.switchPanel(direction) }

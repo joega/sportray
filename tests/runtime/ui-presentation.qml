@@ -107,6 +107,41 @@ ShellRoot {
     function cancelCalendarSchedule() {}
     property var upcomingRequests: []
     property var globalRequests: []
+    property var favoriteAgendaRequests: []
+    property var favoriteAgendaSessions: ({})
+    property var favoriteAgendaCache: ({})
+    property string favoriteAgendaLoadingOwner: ""
+    property int favoriteAgendaRequestLimit: 8
+    function requestFavoriteAgenda(owner, first, last, filterId) {
+      favoriteAgendaRequests = favoriteAgendaRequests.concat([{owner: owner, first: first, last: last, filter: filterId}])
+      var teamId = filterId || store.settings.favoriteTeamIds[0]
+      var original = root.sample.games.find(function(game) {
+        return game.awayTeam.id === teamId || game.homeTeam.id === teamId
+      })
+      if (!original) return false
+      var entries = []
+      var past = last <= root.sample.dateKey
+      for (var i = 0; i < 12; i++) {
+        var date = DateModel.addDays(past ? last : first, past ? -i : i)
+        var game = Object.assign({}, original, {id: original.league + ":favorite-fixture-" + i,
+          startTime: date + "T20:00:00Z", status: past ? "final" : "scheduled",
+          statusDetail: past ? "Final" : null, awayScore: past ? 3 : null, homeScore: past ? 2 : null})
+        entries.push({game: game, dateKey: date, timeKnown: i !== 1})
+      }
+      var sessions = Object.assign({}, favoriteAgendaSessions)
+      var current = sessions[owner] || {remaining: 8, windows: {}}
+      var windows = Object.assign({}, current.windows)
+      windows[teamId] = {updatedAtMs: root.demoNow, ttlMs: 900000, state: {teamId: teamId,
+        coverageStart: first, coverageEnd: last, coverageComplete: false, entries: entries}}
+      sessions[owner] = {remaining: current.remaining - 2, windows: windows}
+      favoriteAgendaSessions = sessions
+      return true
+    }
+    function endFavoriteAgenda(owner) {
+      var sessions = Object.assign({}, favoriteAgendaSessions)
+      delete sessions[owner]
+      favoriteAgendaSessions = sessions
+    }
     property var upcomingCancellations: []
     property var upcomingState: ({owner: "", teamId: "", loading: false, hasData: false,
       partial: false, stale: false, entries: [], errorSummary: "", coverageStart: "", coverageEnd: ""})
@@ -1190,7 +1225,7 @@ ShellRoot {
         var controls=panel.testTeamScheduleShortcuts, rail=panel.testTeamTabs
         var settings=store.settings, preferences=JSON.stringify(settings), states=fetch.leagueStates
         var scoreDate=panel.selectedDateKey, teamId=panel.followingTeams.filter(function(team){return team.enabled})[0].id
-        check(!controls.visible,"All teams must not advertise a single-team schedule")
+        check(controls.visible,"All teams lost its favorite agenda shortcuts")
         panel.setFollowingTeam(teamId);settle(panel)
         check(controls.visible&&controls.height>0,"Selected favorite lost its schedule shortcuts")
         var upcoming=findChild(controls,"followingUpcoming"), results=findChild(controls,"followingResults")
@@ -1276,11 +1311,67 @@ ShellRoot {
         check(!panel.openTeamSchedule(teamId,"following-results","results"),"Disabled team admitted direct schedule")
         same(fetch.upcomingRequests.length,before,"Disabled shortcut started provider work")
         store.settings=Object.assign({},settings,{favoriteTeamIds:settings.favoriteTeamIds.filter(function(id){return id!==teamId})});settle(panel)
-        check(panel.followingTeamId===""&&!controls.visible,"Removed favorite retained orphaned shortcuts")
+        check(panel.followingTeamId===""&&controls.visible,"Removed favorite did not return to the all-favorites shortcuts")
         store.settings=settings;fetch.leagueStates=states;panel.selectDate(scoreDate)
         panel.setFollowingTeam("");panel.setFollowingFilter("all");panel.testCatcher.forceActiveFocus();settle(panel)
         same(JSON.stringify(store.settings),preferences,"Schedule shortcuts changed preferences")
         same(panel.navigationStack.length,0,"Schedule shortcuts leaked Back frames")
+      }
+
+      function checkFavoriteAgenda(panel) {
+        panel.selectDestination("following"); panel.setFollowingTeam(""); panel.setFollowingFilter("all"); settle(panel)
+        var shortcut = findChild(panel.testTeamScheduleShortcuts, "followingResults")
+        var counts = [fetch.favoriteAgendaRequests.length, fetch.upcomingRequests.length, fetch.globalRequests.length]
+        mouseClick(shortcut, shortcut.width / 2, shortcut.height / 2); settle(panel)
+        var agenda = panel.testFavoriteAgenda
+        var games = findChild(agenda, "favoriteAgendaGames")
+        var load = findChild(agenda, "favoriteAgendaLoad")
+        check(panel.favoriteAgendaOpen && agenda.visible && panel.scheduleSurface === "favorites", "All teams did not open the favorite agenda")
+        same(panel.favoriteAgendaViewId, "results")
+        same(panel.favoriteAgendaStart, DateModel.addDays(panel.todayDateKey, -34))
+        same(agenda.entries.length, 0, "Cold agenda showed unverified games")
+        check(agenda.coverage.some(function(team) { return team.status === "unloaded" }), "Cold agenda hid unknown coverage")
+        naturalKey(panel, Qt.Key_PageUp)
+        same(panel.favoriteAgendaStart, DateModel.addDays(panel.todayDateKey, -69), "Agenda range did not move 35 days")
+        var upcoming = findChild(agenda, "favoriteAgendaUpcoming")
+        mouseClick(upcoming, upcoming.width / 2, upcoming.height / 2); settle(panel)
+        same(panel.favoriteAgendaViewId, "upcoming")
+        same(fetch.favoriteAgendaRequests.length, counts[0], "Opening or switching the agenda requested schedules")
+        mouseClick(load, load.width / 2, load.height / 2); settle(panel)
+        same(fetch.favoriteAgendaRequests.length, counts[0] + 1, "Load schedules did not submit one intent")
+        same(panel.favoriteAgendaRemaining, 6)
+        same(agenda.entries.length, 12)
+        var teamId = fetch.favoriteAgendaSessions[panel.panelToken].windows[store.settings.favoriteTeamIds[0]].state.teamId
+        agenda.filterRequested(teamId); settle(panel)
+        same(panel.favoriteAgendaFilterId, teamId)
+        check(agenda.focusGame(4, ListView.Beginning), "Could not locate a virtualized agenda row")
+        wait(60)
+        var context = agenda.captureContext()
+        var target = agenda.entries[4]
+        check(Boolean(context.gameId), "Agenda row did not capture canonical focus")
+        naturalKey(panel, Qt.Key_Return)
+        check(!panel.scheduleOpen, "View day did not show scores")
+        same(panel.activeDestination, target.game.league)
+        same(panel.selectedDateKey, target.dateKey)
+        naturalKey(panel, Qt.Key_Escape)
+        check(panel.favoriteAgendaOpen && games.visible, "Back did not restore the favorite agenda")
+        same(panel.favoriteAgendaFilterId, teamId)
+        same(panel.favoriteAgendaViewId, "upcoming")
+        same(agenda.captureContext().gameId, context.gameId, "Back lost its agenda selection")
+        check(Math.abs(agenda.captureContext().rowY - context.rowY) < 1, "Back shifted the agenda viewport")
+        same(JSON.stringify([fetch.favoriteAgendaRequests.length, fetch.upcomingRequests.length, fetch.globalRequests.length]),
+          JSON.stringify([counts[0] + 1, counts[1], counts[2]]), "Favorite agenda navigation requested extra schedules")
+        var results = findChild(agenda, "favoriteAgendaResults")
+        mouseClick(results, results.width / 2, results.height / 2); settle(panel)
+        mouseClick(load, load.width / 2, load.height / 2); settle(panel)
+        check(agenda.entries.every(function(entry) { return entry.game.status === "final" }) && agenda.entries.length === 12,
+          "Recent results did not render confirmed finals")
+        same(panel.favoriteAgendaRemaining, 4, "Switching to results reset the popup allowance")
+        capture("favorite-agenda")
+        naturalKey(panel, Qt.Key_Escape)
+        check(!panel.scheduleOpen && shortcut.activeFocus, "Back lost the Following shortcut")
+        panel.close(); panel.open(); settle(panel)
+        check(!fetch.favoriteAgendaSessions[panel.panelToken], "Panel close retained the favorite agenda session")
       }
       function checkGameGroupHeadings(panel) {
         var headings = findAll(panel.testList, function(item) {
@@ -1557,6 +1648,7 @@ ShellRoot {
           checkProductionDirection(panel)
           checkTeamTabs(panel)
           checkFollowingScheduleShortcuts(panel)
+          checkFavoriteAgenda(panel)
           checkSchedulePage(panel)
           checkFollowingPolish(panel)
 

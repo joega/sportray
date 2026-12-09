@@ -12,6 +12,7 @@ function label(frame) {
   if (frame.surface === "detail") return "Back to game";
   if (frame.surface === "standings") return "Back to standings";
   if (frame.surface === "team") return "Back to team schedule";
+  if (frame.surface === "favorites") return "Back to favorite schedules";
   if (frame.surface === "calendar") return "Back to calendar";
   return frame.destination === "following" ? "Back to Following" : "Back to scores";
 }

@@ -397,7 +397,8 @@ def build_steps(root: Path, profile: str, node: str | None = None) -> list[Step]
     python = sys.executable
     steps = [Step("javascript", ("/bin/bash", "tests/run-js-tests.sh"), kind="js", timeout=90,
                   markers=("JavaScript fixtures passed.",), env={"NODE_BIN": node})]
-    for name, marker in (("upcoming-provider", "Upcoming provider:"), ("global-calendar-provider", "Global calendar provider:")):
+    for name, marker in (("upcoming-provider", "Upcoming provider:"), ("global-calendar-provider", "Global calendar provider:"),
+                         ("favorite-agenda", "Favorite agenda:")):
         steps.append(Step(name, (node, "tests/test-" + name + ".js"), kind="js", markers=(marker,)))
     for name in ("settings-state-helper", "calendar-cache-helper", "provider-transport-helper", "logo-image-helper",
                  "native-test-artifacts", "validation-runner"):
