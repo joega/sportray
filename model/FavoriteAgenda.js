@@ -109,7 +109,9 @@ function coverageStatus(team, record, now) {
   if (!team.known) return "unavailable";
   if (!record) return "unloaded";
   if (record.state.failed === true) return "failed";
-  if (record.state.stale === true || !fresh(record, now)) return "stale";
+  // A schedule published between panel clock ticks starts at age zero.
+  var displayTime = Number.isFinite(now) ? Math.max(now, record.updatedAtMs) : now;
+  if (record.state.stale === true || !fresh(record, displayTime)) return "stale";
   return record.state.coverageComplete === true ? "complete" : "partial";
 }
 

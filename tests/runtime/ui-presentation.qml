@@ -140,7 +140,7 @@ ShellRoot {
       var sessions = Object.assign({}, favoriteAgendaSessions)
       var current = sessions[owner] || {remaining: 8, windows: {}}
       var windows = Object.assign({}, current.windows)
-      windows[teamId] = {updatedAtMs: root.demoNow, ttlMs: 900000, state: {teamId: teamId,
+      windows[teamId] = {updatedAtMs: root.demoNow + 30000, ttlMs: 900000, state: {teamId: teamId,
         coverageStart: first, coverageEnd: last, coverageComplete: false, entries: entries}}
       sessions[owner] = {remaining: current.remaining - 2, windows: windows}
       favoriteAgendaSessions = sessions
@@ -1445,6 +1445,10 @@ ShellRoot {
         same(panel.favoriteAgendaRemaining, 6)
         same(agenda.entries.length, 12)
         var teamId = fetch.favoriteAgendaSessions[panel.panelToken].windows[store.settings.favoriteTeamIds[0]].state.teamId
+        same(agenda.coverage.find(function(team) { return team.id === teamId }).status, "partial",
+          "A partial schedule published between panel ticks was shown as retained")
+        check(agenda.entries.every(function(entry) { return !entry.stale }),
+          "A schedule published between panel ticks showed stale cards")
         agenda.filterRequested(teamId); settle(panel)
         same(panel.favoriteAgendaFilterId, teamId)
         check(agenda.focusGame(4, ListView.Beginning), "Could not locate a virtualized agenda row")

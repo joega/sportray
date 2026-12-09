@@ -106,6 +106,23 @@ test("projects one real matchup for two favorite teams without overstating eithe
   }
 });
 
+test("shows a newly published schedule before the panel clock ticks again", () => {
+  const updatedAtMs = now + 30_000;
+  const ttlMs = 900_000;
+  const publish = state => ({[bos]: record(bos, [matchup], {updatedAtMs, ttlMs, state})});
+  const project = (windows, nowMs = now) => Agenda.project({...input, windows, nowMs});
+  const complete = project(publish({}));
+  assert.equal(complete.coverage.find(team => team.id === bos).status, "complete");
+  assert.equal(complete.entries[0].stale, false);
+
+  const partial = project(publish({coverageComplete: false}));
+  assert.equal(partial.coverage.find(team => team.id === bos).status, "partial");
+  assert.equal(partial.entries[0].stale, false);
+  assert.equal(project(publish({stale: true})).entries[0].stale, true);
+  assert.equal(project(publish({failed: true})).entries[0].stale, true);
+  assert.equal(project(publish({}), updatedAtMs + ttlMs).entries[0].stale, true);
+});
+
 test("keeps the final over duplicate scheduled copies and preserves retained coverage truth", () => {
   const scheduled = {...matchup, game: {...matchup.game, status: "scheduled"}};
   const windows = {[vgk]: record(vgk, [matchup], {updatedAtMs: now - 31_000,
