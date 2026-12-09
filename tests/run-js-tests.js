@@ -408,6 +408,23 @@ function test(name, callback) {
   process.stdout.write(`ok - ${name}\n`);
 }
 
+function withTimezone(timezone, callback) {
+  const previous = process.env.TZ;
+  process.env.TZ = timezone;
+  try {
+    callback();
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
+}
+
+function testCalendarFixture(name, callback) {
+  // The provider instants and cached date keys in calendar.json are paired
+  // for Eastern time, including a game at midnight UTC on the next date.
+  test(name, () => withTimezone("America/New_York", callback));
+}
+
 test("catalog exposes NHL enabled by default", () => {
   assert.deepEqual(catalog.defaultLeagueIds(), ["nhl"]);
   assert.equal(catalog.getLeague("NHL").displayName, "NHL");
@@ -646,17 +663,12 @@ test("NHL raster URL host fixtures retain the existing Node admission boundary",
 });
 
 test("NHL current standings query uses the local day across UTC midnight and DST", () => {
-  const previousTimezone = process.env.TZ;
-  try {
-    readFixture("standings-query-dates").forEach(({timezone, instant, expected}) => {
-      process.env.TZ = timezone;
+  readFixture("standings-query-dates").forEach(({timezone, instant, expected}) => {
+    withTimezone(timezone, () => {
       const url = nhl.buildStandingsUrl(dateModel.localDateKey(new Date(instant)));
       assert.equal(url, "https://api-web.nhle.com/v1/standings/" + expected, timezone + ": " + instant);
     });
-  } finally {
-    if (previousTimezone === undefined) delete process.env.TZ;
-    else process.env.TZ = previousTimezone;
-  }
+  });
 });
 
 test("NHL standings fixture projects conference order, canonical teams, and nulls", () => {
@@ -6042,7 +6054,7 @@ test("countdown projection bounds caller-visible text and uses supplied timestam
   assert.equal(shortened.label.length <= 8, true);
 });
 
-test("calendar composes the bounded date window and filters enabled leagues", () => {
+testCalendarFixture("calendar composes the bounded date window and filters enabled leagues", () => {
   const fixture = readCalendarFixture();
   const calendar = calendarModel.compose(fixture.windows, {
     enabledLeagues: fixture.enabledLeagues,
@@ -6071,7 +6083,7 @@ test("calendar composes the bounded date window and filters enabled leagues", ()
   assert.equal(allIds.includes("mlb:cal-empty-league-id"), false);
 });
 
-test("calendar followed-team filter keeps only favorite games", () => {
+testCalendarFixture("calendar followed-team filter keeps only favorite games", () => {
   const fixture = readCalendarFixture();
   const base = {
     enabledLeagues: fixture.enabledLeagues,
@@ -6094,7 +6106,7 @@ test("calendar followed-team filter keeps only favorite games", () => {
   assert.equal(filtered.hasGames, true);
 });
 
-test("calendar chronological fallback, clamps, and malformed input fail closed", () => {
+testCalendarFixture("calendar chronological fallback, clamps, and malformed input fail closed", () => {
   const fixture = readCalendarFixture();
   const chronological = calendarModel.compose(fixture.windows, {
     enabledLeagues: fixture.enabledLeagues,
@@ -6150,7 +6162,7 @@ test("calendar chronological fallback, clamps, and malformed input fail closed",
     calendarModel.MAX_GAMES_PER_DAY);
 });
 
-test("calendar flatten reuses scoreboard row vocabulary for the panel list", () => {
+testCalendarFixture("calendar flatten reuses scoreboard row vocabulary for the panel list", () => {
   const fixture = readCalendarFixture();
   const rows = calendarModel.flatten(calendarModel.compose(fixture.windows, {
     enabledLeagues: fixture.enabledLeagues,
@@ -6180,7 +6192,7 @@ test("calendar flatten reuses scoreboard row vocabulary for the panel list", () 
   assert.deepEqual(calendarModel.flatten({}), []);
 });
 
-test("calendar direct date jump finds the first later cached day with games", () => {
+testCalendarFixture("calendar direct date jump finds the first later cached day with games", () => {
   const fixture = readCalendarFixture();
   const calendar = calendarModel.compose(fixture.windows, {
     enabledLeagues: fixture.enabledLeagues,
@@ -6208,7 +6220,7 @@ test("calendar direct date jump finds the first later cached day with games", ()
   assert.equal(calendarModel.nextGamesDateKey(calendar, undefined), "");
 });
 
-test("calendar rows carry bounded explicit local-time labels", () => {
+testCalendarFixture("calendar rows carry bounded explicit local-time labels", () => {
   const fixture = readCalendarFixture();
   const rows = calendarModel.flatten(calendarModel.compose(fixture.windows, {
     enabledLeagues: fixture.enabledLeagues,
@@ -6237,7 +6249,7 @@ test("calendar rows carry bounded explicit local-time labels", () => {
   assert.equal(calendarModel.localTimeLabel("not-a-time"), "");
 });
 
-test("calendar week-strip summaries project bounded per-day overviews", () => {
+testCalendarFixture("calendar week-strip summaries project bounded per-day overviews", () => {
   const fixture = readCalendarFixture();
   const annotate = (game, leagueMeta) => panelPresentation.annotate(game,
     fixture.favoriteTeamIds, false, presentation.isFavoriteGame, leagueMeta, true);
@@ -6307,7 +6319,7 @@ test("calendar week-strip summaries project bounded per-day overviews", () => {
   assert.deepEqual(calendarModel.daySummaries({days: "not-an-array"}), []);
 });
 
-test("calendar selected-day rows reuse scoreboard vocabulary for one day", () => {
+testCalendarFixture("calendar selected-day rows reuse scoreboard vocabulary for one day", () => {
   const fixture = readCalendarFixture();
   const composed = calendarModel.compose(fixture.windows, {
     enabledLeagues: fixture.enabledLeagues,
@@ -6333,6 +6345,20 @@ test("calendar selected-day rows reuse scoreboard vocabulary for one day", () =>
   assert.deepEqual(calendarModel.flattenDay(composed, "not-a-date"), []);
   assert.deepEqual(calendarModel.flattenDay(null, expected.dateKey), []);
   assert.deepEqual(calendarModel.flattenDay("calendar", expected.dateKey), []);
+});
+
+test("calendar assigns a midnight UTC game to the correct local cache day", () => {
+  const game = readCalendarFixture().windows[0].days
+    .find((day) => day.dateKey === "2026-08-26").games[0];
+  const dates = ["2026-08-26", "2026-08-27"];
+  const windows = [{leagueId: "nhl", days: dates.map((dateKey) => ({dateKey, games: [game]}))}];
+  for (const [timezone, expected] of [["America/New_York", dates[0]], ["UTC", dates[1]]]) {
+    withTimezone(timezone, () => {
+      const calendar = calendarModel.compose(windows, {enabledLeagues: ["nhl"], dateKeys: dates});
+      assert.equal(calendar.gameCount, 1, timezone);
+      assert.equal(calendar.days.find((day) => day.hasGames).dateKey, expected, timezone);
+    });
+  }
 });
 
 test("calendar month geometry is exactly 42 local date cells", () => {
