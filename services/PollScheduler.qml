@@ -3,7 +3,7 @@ import "../model/PollPolicy.js" as PollPolicy
 import "../model/DateModel.js" as DateModel
 
 // One timer for the whole fetch service. The scheduler emits refresh intent;
-// FetchService remains the owner of the existing per-league curl processes.
+// FetchService remains the owner of the existing per-league request processes.
 Item {
   id: root
 
@@ -15,6 +15,7 @@ Item {
   property bool initialized: false
   property double nowMs: Date.now()
   property double timerDueAtMs: 0
+  property double allLeaguesRetryAtMs: 0
   readonly property real jitterUnit: Math.random()
 
   readonly property int jitterSeed: PollPolicy.seedForGames(root.games)
@@ -27,28 +28,28 @@ Item {
 
   signal refreshRequested(string reason)
 
-  function restartTimer() {
-    var now = Date.now()
-    var requestedDueAt = now + root.intervalMs
+  function armTimer(requestedDueAt, now) {
     var dueAt = pollTimer.running && root.timerDueAtMs > 0
       ? PollPolicy.earliestDeadline(root.timerDueAtMs, requestedDueAt)
       : requestedDueAt
+    // Retained live scores still select a live cadence. When every enabled
+    // league is in backoff, the first legal retry is a better wakeup time.
+    if (root.allLeaguesRetryAtMs > now) dueAt = Math.max(dueAt, root.allLeaguesRetryAtMs)
+    if (pollTimer.running && dueAt === root.timerDueAtMs) return
     root.timerDueAtMs = dueAt
     pollTimer.interval = PollPolicy.delayUntil(dueAt, now)
     pollTimer.restart()
   }
 
+  function restartTimer() {
+    var now = Date.now()
+    root.armTimer(now + root.intervalMs, now)
+  }
+
   function scheduleRetry(delayMs) {
     var delay = Math.max(1, Number(delayMs) || 1)
     var now = Date.now()
-    var requestedDueAt = now + delay
-    var dueAt = pollTimer.running && root.timerDueAtMs > 0
-      ? PollPolicy.earliestDeadline(root.timerDueAtMs, requestedDueAt)
-      : requestedDueAt
-    if (pollTimer.running && dueAt === root.timerDueAtMs) return
-    root.timerDueAtMs = dueAt
-    pollTimer.interval = PollPolicy.delayUntil(dueAt, now)
-    pollTimer.restart()
+    root.armTimer(now + delay, now)
   }
 
   function requestRefresh(reason) {
@@ -66,6 +67,12 @@ Item {
   // Rearm when the interval itself changes so a live slate shortens idle polling.
   onIntervalMsChanged: {
     if (root.initialized) root.restartTimer()
+  }
+
+  onAllLeaguesRetryAtMsChanged: {
+    if (!root.initialized) return
+    var now = Date.now()
+    root.armTimer(root.allLeaguesRetryAtMs > now ? root.allLeaguesRetryAtMs : now + root.intervalMs, now)
   }
 
   onEnabledLeaguesChanged: {

@@ -44,6 +44,18 @@ Item {
   property bool aggregateUpdatePending: false
 
   readonly property var callbackOwner: LifecyclePolicy.createOwnerState()
+  readonly property double allLeaguesRetryAtMs: {
+    var owners = [nhlFetch, nflFetch, mlbFetch, nbaFetch, ncaafFetch, eplFetch, mlsFetch, ncaabFetch]
+    var earliest = Infinity
+    for (var i = 0; i < owners.length; i++) {
+      var owner = owners[i]
+      if (!owner || !owner.leagueEnabled) continue
+      var deadline = owner.retryNotBeforeMs
+      if (!(deadline > 0) || !isFinite(deadline)) return 0
+      earliest = Math.min(earliest, deadline)
+    }
+    return isFinite(earliest) ? earliest : 0
+  }
 
   function deferCallback(callback) {
     var owner = root.callbackOwner
@@ -453,6 +465,7 @@ Item {
     enabledLeagues: root.enabledLeagues
     selectedDateKey: root.selectedDateKey
     panelOpen: root.panelOpen
+    allLeaguesRetryAtMs: root.allLeaguesRetryAtMs
   }
 
   CalendarFetch {

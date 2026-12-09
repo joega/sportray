@@ -59,4 +59,35 @@ TestCase {
     compare(process.starts, 0)
     compare(schedulerOwner.timerDueAtMs, earlierTick)
   }
+
+  function test_allLeagueBackoffSkipsWakeupsWithoutDelayingHealthyScores() {
+    var component = Qt.createComponent(Qt.resolvedUrl("../../services/FetchService.qml"))
+    compare(component.status, Component.Ready, component.errorString())
+    var now = Date.now()
+    var owner = createTemporaryObject(component, testCase, {
+      settingsReady: true, panelOpen: true,
+      selectedDateKey: DateModel.localDateKey(new Date(now))
+    })
+    verify(owner !== null)
+    owner.enabledLeagues = ["nhl", "nba"]
+    var children = Array.from(owner.children)
+    var poll = children.find(function(child) { return "timerDueAtMs" in child })
+    var nhl = children.find(function(child) { return child.leagueId === "nhl" })
+    var nba = children.find(function(child) { return child.leagueId === "nba" })
+    verify(poll && nhl && nba)
+    verify(nhl.leagueEnabled && nba.leagueEnabled)
+    owner.games = [{id: "nhl:1", status: "live"}]
+
+    nhl.retryNotBeforeMs = now + 60000
+    verify(poll.timerDueAtMs <= Date.now() + 22000, "NHL retry blocked the healthy NBA cadence")
+    nba.retryNotBeforeMs = now + 120000
+    compare(owner.allLeaguesRetryAtMs, nhl.retryNotBeforeMs)
+    compare(poll.allLeaguesRetryAtMs, nhl.retryNotBeforeMs)
+    compare(poll.timerDueAtMs, nhl.retryNotBeforeMs, "shared timer ignored the all-league retry floor")
+    poll.scheduleRetry(1000)
+    compare(poll.timerDueAtMs, nhl.retryNotBeforeMs)
+
+    nba.retryNotBeforeMs = 0
+    verify(poll.timerDueAtMs <= Date.now() + 22000, "healthy NBA did not restore normal cadence")
+  }
 }
