@@ -3,7 +3,7 @@ var FILTERS = ["all", "live", "favorites"];
 
 function normalizeFilter(value) { return FILTERS.indexOf(value) !== -1 ? value : "all"; }
 function nextFilter(value) { return FILTERS[(FILTERS.indexOf(normalizeFilter(value)) + 1) % FILTERS.length]; }
-function teamTabs(favoriteIds, catalog, enabledLeagues) {
+function teamTabs(favoriteIds, catalog, enabledLeagues, catalogLogoUrl) {
   var teams = Object.create(null);
   (Array.isArray(catalog) ? catalog : []).forEach(function(team) {
     if (team && typeof team.id === "string") teams[team.id] = team;
@@ -16,7 +16,9 @@ function teamTabs(favoriteIds, catalog, enabledLeagues) {
   }).map(function(id) {
     var team = teams[id], enabled = Array.isArray(enabledLeagues) && enabledLeagues.indexOf(team.league) !== -1;
     return {id: id, label: (team.shortName || team.name || team.abbreviation || id)
-      + (enabled ? "" : " · Scores disabled"), logoUrl: team.logoUrl || "", enabled: enabled};
+      + (enabled ? "" : " · Scores disabled"), abbreviation: team.abbreviation || "",
+      logoUrl: team.logoUrl || (typeof catalogLogoUrl === "function" ? catalogLogoUrl(id) : null) || "",
+      enabled: enabled};
   });
 }
 

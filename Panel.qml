@@ -319,7 +319,7 @@ Panel {
   }
   readonly property var pickerTeams: buildPickerTeams()
   readonly property var followingTeams: FollowingPresentation.teamTabs(root.favoriteTeamIds,
-    root.pickerTeams, root.enabledLeagues)
+    root.pickerTeams, root.enabledLeagues, EspnTeamCatalog.catalogLogoUrl)
   onFollowingTeamsChanged: {
     if (root.followingTeamId && !root.followingTeams.some(function(team) { return team.id === root.followingTeamId }))
       root.setFollowingTeam("")
@@ -339,7 +339,8 @@ Panel {
     var current = TeamSchedulePolicy.resolve(root.upcomingTeamId, root.pickerTeams, root.enabledLeagues)
     if (current && !teams.some(function(team) { return team.id === current.id }))
       teams = teams.concat([{id: current.id, label: current.shortName || current.name,
-        logoUrl: current.logoUrl || "", enabled: true}])
+        abbreviation: current.abbreviation || "",
+        logoUrl: current.logoUrl || EspnTeamCatalog.catalogLogoUrl(current.id) || "", enabled: true}])
     return teams
   }
   readonly property var upcomingScheduleState: root.upcomingLocalError !== ""
@@ -2315,7 +2316,7 @@ Panel {
                 teamLogos: FollowingPresentation.teamLogos(root.normalizedGames)
                 selectedTeamId: root.followingTeamId
                 downToControls: teamScheduleShortcuts.visible
-                imageStore: root.logoImageStore
+                imageStore: root.opened ? root.logoImageStore : null
                 onTeamSelected: function(teamId) { root.setFollowingTeam(teamId) }
                 onPanelSwitchRequested: function(direction) { root.switchPanel(direction) }
                 onControlNavigationRequested: teamScheduleShortcuts.focusView("upcoming")

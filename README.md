@@ -110,6 +110,8 @@ Back restores your team tab, filter, selected game, and scroll position.
 Reopening the panel starts at All teams.
 When favorite-team tabs extend past the panel, the side arrows scroll to more
 teams without changing your selection. Keyboard Left/Right still switches teams.
+Team tab logos load as their tabs become visible, including on days the team
+has no listed game. The team abbreviation appears while the logo is unavailable.
 
 <p><a href="screenshots/sportray-team-shortcuts.png"><img src="screenshots/sportray-team-shortcuts.png" alt="Selected favorite on an empty score day with direct Upcoming and Recent results schedule shortcuts" width="320"></a></p>
 

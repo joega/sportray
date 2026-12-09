@@ -214,6 +214,27 @@ function normalizeLeague(leagueId) {
   return CURRENT_TEAMS[value] ? value : null;
 }
 
+function catalogLogoUrl(teamId) {
+  var match = typeof teamId === "string" && /^([a-z0-9.-]{1,24}):(\d{1,8})$/.exec(teamId);
+  if (!match || !Object.prototype.hasOwnProperty.call(CURRENT_TEAMS, match[1])) return null;
+  var league = match[1];
+  var team = CURRENT_TEAMS[league].find(function(entry) { return String(entry[0]) === match[2]; });
+  if (!team) return null;
+  var sport = league;
+  var file = team[1].toLowerCase();
+  if (league === "nba") {
+    var aliases = {uta: "utah", was: "wsh", nop: "no", sas: "sa"};
+    file = aliases[file] || file;
+  } else if (league === "college-football" || league === "mens-college-basketball") {
+    sport = "ncaa";
+    file = String(team[0]);
+  } else if (league === "eng.1" || league === "usa.1") {
+    sport = "soccer";
+    file = String(team[0]);
+  }
+  return "https://a.espncdn.com/i/teamlogos/" + sport + "/500/" + file + ".png";
+}
+
 function sortTeams(left, right) {
   return String(left.name || left.abbreviation || left.id)
     .localeCompare(String(right.name || right.abbreviation || right.id));
@@ -302,6 +323,7 @@ var exported = {
   CURRENT_TEAMS: CURRENT_TEAMS,
   ESPN_TEAM_BASE_URL: ESPN_TEAM_BASE_URL,
   buildTeamCatalogUrl: buildTeamCatalogUrl,
+  catalogLogoUrl: catalogLogoUrl,
   listTeams: listTeams,
   listTeamsForLeagues: listTeamsForLeagues,
   normalizeTeamRecord: teamFromRecord,

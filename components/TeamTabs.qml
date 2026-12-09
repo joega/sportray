@@ -129,6 +129,14 @@ FocusScope {
       id: tabRow
       height: rail.height
       spacing: Commons.Style.space(8)
+      // Newly created delegates share the default position until layout.
+      // Wait for real positions so the store only sees visible favorites.
+      onPositioningComplete: {
+        for (var i = 0; i < tabs.count; i++) {
+          var tabItem = tabs.itemAt(i)
+          if (tabItem) tabItem.positioned = true
+        }
+      }
       Repeater {
         id: tabs
         model: root.options
@@ -139,6 +147,9 @@ FocusScope {
           required property var modelData
           readonly property string teamId: modelData.id
           readonly property bool current: teamId === root.selectedTeamId
+          property bool positioned: false
+          readonly property bool logoInView: root.visible && positioned && rail.width > 0
+            && x < rail.contentX + rail.width && x + width > rail.contentX
           readonly property real naturalWidth: Math.max(Commons.Style.space(88), label.implicitWidth
             + (teamId ? Commons.Style.space(22) + Commons.Style.space(6) : 0) + Commons.Style.space(16))
           width: Math.min(rail.width, naturalWidth)
@@ -165,16 +176,31 @@ FocusScope {
           }
           Image {
             id: logo
+            objectName: "teamTabLogo"
             x: Commons.Style.space(8)
             anchors.verticalCenter: parent.verticalCenter
             width: tab.teamId ? Commons.Style.space(22) : 0
             height: width
             readonly property string logoUrl: tab.modelData.logoUrl || root.teamLogos[tab.teamId] || ""
-            source: root.imageStore && logoUrl ? root.imageStore.sourceFor(logoUrl) : ""
+            source: tab.logoInView && root.imageStore && logoUrl ? root.imageStore.sourceFor(logoUrl) : ""
             sourceSize: Qt.size(width * 2, height * 2)
             fillMode: Image.PreserveAspectFit
             asynchronous: true
             visible: status === Image.Ready
+          }
+          Text {
+            anchors.fill: logo
+            visible: tab.teamId !== "" && !logo.visible
+            text: tab.modelData.abbreviation || ""
+            textFormat: Text.PlainText
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            color: visual.muted
+            font.family: Typography.family
+            font.pixelSize: Commons.Style.font.caption
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: 7
+            Accessible.ignored: true
           }
           Text {
             id: label

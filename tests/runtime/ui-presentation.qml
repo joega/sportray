@@ -236,7 +236,14 @@ ShellRoot {
       loading: loading, stale: stale, errorCode: errorCode, errorSummary: errorSummary, lastSuccessAt: lastSuccessAt} }
   }
   QtObject { id: alerts; function sendTestNotification() {} }
-  QtObject { id: logos; function sourceFor(url) { return root.logoSources[url] || "" } }
+  QtObject {
+    id: logos
+    readonly property var observations: ({enabled: false, requested: []})
+    function sourceFor(url) {
+      if (observations.enabled) observations.requested.push(url)
+      return root.logoSources[url] || ""
+    }
+  }
   QtObject {
     id: service
     property var settingsStore: store
@@ -1033,6 +1040,49 @@ ShellRoot {
         same(JSON.stringify(store.settings), originalSettings, "Presentation navigation changed preferences")
         same(panel.navigationStack.length, 0, "Completed Back routes leaked history")
       }
+      function checkFavoriteTeamLogos(panel) {
+        var preferences = store.settings, leagueStates = fetch.leagueStates, logoSources = root.logoSources
+        var first = "nba:2", last = "eng.1:382"
+        var celtics = "https://a.espncdn.com/i/teamlogos/nba/500/bos.png"
+        var city = "https://a.espncdn.com/i/teamlogos/soccer/500/382.png"
+        var pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQ7XACAAGVAOB3/DECAAAAAElFTkSuQmCC"
+        var fixtures = {}
+        fixtures[celtics] = pixel
+        fixtures[city] = pixel
+        root.logoSources = fixtures
+        fetch.leagueStates = leagueStates.map(function(state) { return Object.assign({}, state, {games: []}) })
+        panel.close()
+        settle(panel)
+        logos.observations.requested = []
+        logos.observations.enabled = true
+        store.settings = Object.assign({}, preferences, {favoriteTeamIds: [first,"nhl:6","mlb:2","nfl:17",last]})
+        settle(panel)
+        check(logos.observations.requested.indexOf(celtics) === -1, "The closed popup requested a favorite logo")
+        panel.open()
+        settle(panel)
+        var rail = panel.testTeamTabs
+        var firstTab = find(rail, function(item) { return "teamId" in item && item.teamId === first })
+        var lastTab = find(rail, function(item) { return "teamId" in item && item.teamId === last })
+        check(firstTab && lastTab, "Fixture did not render the favorite tabs")
+        var firstLogo = findChild(firstTab, "teamTabLogo")
+        var lastLogo = findChild(lastTab, "teamTabLogo")
+        same(firstLogo.status, Image.Ready, "Visible Celtics logo depended on the scoreboard")
+        check(logos.observations.requested.indexOf(city) === -1, "Offscreen favorite requested a logo on open")
+        var next = findChild(rail, "nextTeams")
+        for (var step = 0; step < 6 && next.enabled; step++) {
+          mouseClick(next, next.width/2, next.height/2)
+          wait(30)
+        }
+        settle(panel)
+        check(logos.observations.requested.indexOf(city) !== -1, "Scrolling did not admit the newly visible logo")
+        same(lastLogo.status, Image.Ready, "Scrolled logo did not render")
+        same(panel.followingTeamId, "", "Logo admission changed the selected team")
+        logos.observations.enabled = false
+        root.logoSources = logoSources
+        store.settings = preferences
+        fetch.leagueStates = leagueStates
+        settle(panel)
+      }
       function checkTeamTabs(panel) {
         panel.selectDestination("following")
         panel.setFollowingFilter("all")
@@ -1327,6 +1377,7 @@ ShellRoot {
         var games = findChild(agenda, "favoriteAgendaGames")
         var load = findChild(agenda, "favoriteAgendaLoad")
         check(panel.favoriteAgendaOpen && agenda.visible && panel.scheduleSurface === "favorites", "All teams did not open the favorite agenda")
+        same(findChild(agenda, "favoriteAgendaTeams").imageStore, logos, "Favorite agenda lost its shared logo store")
         same(panel.favoriteAgendaViewId, "results")
         same(panel.favoriteAgendaStart, DateModel.addDays(panel.todayDateKey, -34))
         same(agenda.entries.length, 0, "Cold agenda showed unverified games")
@@ -1646,6 +1697,7 @@ ShellRoot {
           capture("following")
           checkGameGroupHeadings(panel)
           checkProductionDirection(panel)
+          checkFavoriteTeamLogos(panel)
           checkTeamTabs(panel)
           checkFollowingScheduleShortcuts(panel)
           checkFavoriteAgenda(panel)

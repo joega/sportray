@@ -173,6 +173,7 @@ FocusScope {
       width: parent.width
       allTeamsLabel: "All favorites"
       teams: root.teams
+      imageStore: root.imageStore
       selectedTeamId: root.filterId
       nativeTabNavigation: true
       downToControls: true

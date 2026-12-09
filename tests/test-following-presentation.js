@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const following = require("../model/FollowingPresentation.js");
+const espnTeams = require("../providers/EspnTeamCatalog.js");
 const panel = require("../model/PanelPresentation.js");
 const rows = require("../model/ResultRows.js");
 const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, "../tools/readme/sample-state.json")));
@@ -105,5 +106,17 @@ test("Favorite tabs retain settings order, empty-day teams, and disabled labels"
   assert.equal(following.teamLogos([{homeTeam:{id:"nhl:6",logoUrl:"https://a.espncdn.com/bos.png"}}])["nhl:6"],"https://a.espncdn.com/bos.png");
   assert.deepEqual(following.teamTabs(ids,catalog,["nhl"]).map(t=>t.id),["nba:13","nhl:6"]);
   assert.equal(catalog[0].logoUrl,null);
+});
+test("Favorite tabs have catalog logos when today's scoreboard has no games", () => {
+  const leagues = ["nba", "mlb", "nfl", "eng.1", "usa.1", "college-football"];
+  const catalog = espnTeams.listTeamsForLeagues(leagues);
+  const ids = ["nba:2", "nba:26", "mlb:2", "nfl:17", "eng.1:382", "usa.1:189", "college-football:130"];
+  const tabs = following.teamTabs(ids, catalog, leagues, espnTeams.catalogLogoUrl);
+  assert.deepEqual(tabs.map(tab => tab.logoUrl), ["nba/500/bos", "nba/500/utah", "mlb/500/bos",
+    "nfl/500/ne", "soccer/500/382", "soccer/500/189", "ncaa/500/130"]
+    .map(path => "https://a.espncdn.com/i/teamlogos/" + path + ".png"));
+  assert.equal(tabs[0].abbreviation, "BOS");
+  for (const id of ["nba:999999", "nhl:6", "nba:2/../3", "constructor:1", "nba:2?x=1"])
+    assert.equal(espnTeams.catalogLogoUrl(id), null);
 });
 process.stdout.write("Following presentation: " + checks + " checks passed\n");
