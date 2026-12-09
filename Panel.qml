@@ -121,6 +121,9 @@ Panel {
   readonly property string ambientTodayDateKey: root.service
     && typeof root.service.todayDateKey === "string" && root.service.todayDateKey !== ""
     ? root.service.todayDateKey : DateModel.localDateKey(new Date(root.ambientNowMs))
+  readonly property string ambientScoreDateKey: root.service
+    && typeof root.service.ambientScoreDateKey === "string"
+    ? root.service.ambientScoreDateKey : root.todayDateKey
   readonly property string selectedDateKey: root.service
     ? root.service.selectedDateKey : DateModel.localDateKey(new Date())
   property string observedTodayDateKey: DateModel.localDateKey(new Date())
@@ -261,7 +264,7 @@ Panel {
   // cadence, not a polling setting or a second timer contract.
   readonly property int ambientRotationCadenceMs: 60 * 1000
   readonly property var barLiveFavoriteRotation: LiveFavoriteRotationPolicy.select({
-    todayDateKey: root.ambientTodayDateKey,
+    todayDateKey: root.ambientScoreDateKey,
     selectedDateKey: root.selectedDateKey,
     nowMs: root.ambientNowMs,
     cadenceMs: root.ambientRotationCadenceMs,
@@ -1272,7 +1275,8 @@ Panel {
   }
 
   onTodayDateKeyChanged: {
-    if (root.selectedDateKey === root.observedTodayDateKey)
+    if ((!root.service || typeof root.service.ambientScoreDateKey !== "string")
+        && root.selectedDateKey === root.observedTodayDateKey)
       root.setSelectedDate(root.todayDateKey)
     root.observedTodayDateKey = root.todayDateKey
   }
@@ -1351,10 +1355,9 @@ Panel {
     root.closeGameActions()
     root.hideSchedule()
     root.choosingStandingsLeague = false
-    // The bar remains an ambient current-day indicator; browsing another day
-    // is a panel session, so closing returns the next ambient refresh to today.
-    if (root.selectedDateKey !== root.todayDateKey)
-      root.setSelectedDate(root.todayDateKey)
+    // Closing ends the explicit date selection and restores the ambient slate.
+    if (root.selectedDateKey !== root.ambientScoreDateKey)
+      root.setSelectedDate(root.ambientScoreDateKey)
     root.detailOpen = false
     root.detailGame = null
     root.calendarOpen = false

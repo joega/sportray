@@ -3576,9 +3576,7 @@ test("SettingsStore breaks the notification games binding loop with a settings i
   assert.equal(
     store.includes(fixture.settingsStore.forbiddenUnconditionalAssignment), false);
 
-  const gamesBinding =
-    "games: root.selectedDateKey === root.todayDateKey ? fetchService.games : []";
-  assert.equal(service.includes(gamesBinding), true);
+  assert.match(service, /games: root\.selectedDateKey === root\.todayDateKey\s*\|\| root\.selectedDateKey === root\.overnightDateKey \? fetchService\.games : \[\]/);
   assert.equal((service.match(/NotificationService \{/g) || []).length, 1);
   assert.equal((service.match(/FetchService \{/g) || []).length, 1);
   assert.equal((service.match(/SettingsStore \{/g) || []).length, 1);
@@ -4524,7 +4522,7 @@ test("ambient ticker remains on today's slate while panel browses another date",
   assert.deepEqual(ambientGamesPolicy.project(today, "2026-09-05", "2026-09-05", today), today);
   const service = readSource("services/SportrayService.qml");
   assert.match(service, /AmbientGamesPolicy\.project/);
-  assert.match(service, /property var todayGames/);
+  assert.match(service, /property var ambientGameSnapshot/);
 });
 
 test("U2.1 result row identity stays canonical and Panel uses one virtualized result list", () => {
@@ -5138,6 +5136,19 @@ test("background live polling is isolated and slower than visible live polling",
   assert.deepEqual(pollPolicy.selectCadence(game, [], false, 0, 0), {
     kind: "background-live", intervalMs: 2 * 60 * 1000
   });
+});
+
+test("only the immediately previous day keeps live polling through midnight", () => {
+  const now = Date.parse("2026-11-02T05:01:00Z");
+  const game = {id: "nhl:night-game", status: "intermission", awayTeam: {id: "nhl:54"}};
+  assert.equal(pollPolicy.selectCadence([game], ["nhl:54"], false, now, 0,
+    "2026-11-01", "2026-11-02").kind, "live-favorite");
+  assert.equal(pollPolicy.selectCadence([game], [], true, now, 0,
+    "2026-11-01", "2026-11-02").kind, "panel-live");
+  assert.equal(pollPolicy.selectCadence([game], [], false, now, 0,
+    "2026-10-31", "2026-11-02").kind, "historical");
+  assert.equal(pollPolicy.selectCadence([{...game, status: "final"}], [], true, now, 0,
+    "2026-11-01", "2026-11-02").kind, "historical");
 });
 
 test("final cadence jitter remains deterministic and bounded", () => {

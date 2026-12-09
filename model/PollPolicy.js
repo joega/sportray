@@ -114,6 +114,14 @@ function isDateKey(value) {
   return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
 }
 
+function hasOvernightLiveGame(games, dateKey, todayDateKey) {
+  if (!Array.isArray(games) || !isDateKey(dateKey) || !isDateKey(todayDateKey)) return false;
+  // The keys are already local civil dates. Use calendar days here so a
+  // daylight-saving change does not affect the one-day limit.
+  var distance = Date.parse(todayDateKey + "T00:00:00Z") - Date.parse(dateKey + "T00:00:00Z");
+  return distance === 24 * 60 * 60 * 1000 && hasLiveGame(games);
+}
+
 function seedForGames(games) {
   var values = Array.isArray(games) ? games : [];
   var text = values.map(function(game) {
@@ -142,7 +150,8 @@ function selectCadence(games, favoriteTeamIds, panelOpen, now, jitterSeed,
   var currentTime = nowTimestamp(now);
 
   if (isDateKey(selectedDateKey) && isDateKey(todayDateKey)
-      && selectedDateKey < todayDateKey) {
+      && selectedDateKey < todayDateKey
+      && !hasOvernightLiveGame(values, selectedDateKey, todayDateKey)) {
     return {kind: "historical", intervalMs: HISTORICAL_INTERVAL_MS};
   }
 
@@ -275,6 +284,7 @@ if (typeof module !== "undefined" && module.exports) {
     retryDelayMs: retryDelayMs,
     earliestDeadline: earliestDeadline,
     delayUntil: delayUntil,
+    hasOvernightLiveGame: hasOvernightLiveGame,
     selectCadence: selectCadence,
     seedForGames: seedForGames,
     spreadIntervalMs: spreadIntervalMs

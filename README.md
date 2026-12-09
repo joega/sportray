@@ -240,6 +240,10 @@ Alerts follow favorite teams and watched games. Requests adapt to the slate and
 stay infrequent when nothing is live. Disabling or removing Sportray stops its
 background score requests and alerts; a settings save already in progress gets
 up to 2.5 seconds to finish.
+If a game on the current slate is still live or in intermission at midnight,
+Sportray keeps polling that slate at the usual cadence and can deliver its final
+alert. It returns to today once those games and alerts settle and the panel is
+closed. You can still choose a date while browsing.
 Notification delivery uses the desktop's standard notification interface with a
 five-second call timeout and one active sender. At most 16 alerts wait for delivery;
 pending score changes for the same game are combined, pending finals are protected

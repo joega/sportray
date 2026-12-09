@@ -5,6 +5,7 @@ import "../model/TransportOutcome.js" as TransportOutcome
 import "../model/DateModel.js" as DateModel
 import "../model/MonitorOwnership.js" as MonitorOwnership
 import "../model/AmbientGamesPolicy.js" as AmbientGamesPolicy
+import "../model/PollPolicy.js" as PollPolicy
 
 // Omarchy creates one bar-widget item per screen. This singleton is the only
 // owner of stateful work, so those view instances cannot duplicate requests,
@@ -14,7 +15,9 @@ Item {
 
   property string selectedDateKey: DateModel.localDateKey(new Date())
   property string todayDateKey: DateModel.localDateKey(new Date())
-  property var todayGames: []
+  property string overnightDateKey: ""
+  readonly property string ambientScoreDateKey: root.overnightDateKey || root.todayDateKey
+  property var ambientGameSnapshot: []
   property double nowMs: Date.now()
   // Calendar remains in-tree for later rework but is not a production route.
   readonly property bool calendarFeatureEnabled: false
@@ -34,7 +37,7 @@ Item {
   readonly property var logoImageStore: workers.item ? workers.item.logoImageStore : null
   readonly property var ambientGames: AmbientGamesPolicy.project(
     root.fetchService ? root.fetchService.games : [], root.selectedDateKey,
-    root.todayDateKey, root.todayGames)
+    root.ambientScoreDateKey, root.ambientGameSnapshot)
   readonly property string ambientTickerState: root.fetchService && root.fetchService.loading && !root.fetchService.hasData
     ? "loading" : root.fetchService && root.fetchService.errorCode !== "" && !root.fetchService.hasData
       ? "offline" : ambientGames.length > 0 ? "ready" : "empty"
@@ -44,9 +47,10 @@ Item {
   function acquireWidget() {
     if (!root.active) {
       root.nowMs = Date.now()
+      root.overnightDateKey = ""
       root.todayDateKey = DateModel.localDateKey(new Date(root.nowMs))
       root.selectedDateKey = root.todayDateKey
-      root.todayGames = []
+      root.ambientGameSnapshot = []
       if (root.settingsStore) root.settingsStore.resume()
     }
     var token = "widget-" + (++root.nextWidgetToken)
@@ -72,7 +76,8 @@ Item {
     root.widgetTokens = next
     if (!root.active) {
       root.panelContexts = MonitorOwnership.emptyContexts()
-      root.todayGames = []
+      root.overnightDateKey = ""
+      root.ambientGameSnapshot = []
       root.finishSettingsDrain()
     }
   }
@@ -102,9 +107,37 @@ Item {
     root.panelContexts = MonitorOwnership.removeContext(root.panelContexts, token)
   }
 
-  function captureTodayGames() {
-    if (root.selectedDateKey === root.todayDateKey && root.fetchService)
-      root.todayGames = root.fetchService.games.slice()
+  function captureAmbientGames() {
+    if (root.selectedDateKey === root.ambientScoreDateKey && root.fetchService)
+      root.ambientGameSnapshot = root.fetchService.games.slice()
+  }
+
+  function updateClock(now) {
+    root.nowMs = now
+    var today = DateModel.localDateKey(new Date(now))
+    var fetch = root.fetchService
+    if (!fetch) return
+    if (today !== root.todayDateKey) {
+      var date = root.ambientScoreDateKey
+      var followsDate = root.selectedDateKey === date || root.selectedDateKey === root.todayDateKey
+      // Keep the known live slate on its original provider date. No second
+      // fetch path is needed, and an old slate cannot carry a second night.
+      var carry = PollPolicy.hasOvernightLiveGame(root.ambientGames, date, today)
+      root.overnightDateKey = carry ? date : ""
+      if (!carry) root.ambientGameSnapshot = []
+      root.todayDateKey = today
+      if (followsDate && !carry) root.selectedDateKey = today
+      return
+    }
+    if (!root.overnightDateKey || root.selectedDateKey !== root.overnightDateKey
+        || root.panelOpen || !fetch.hasData || fetch.loading
+        || PollPolicy.hasOvernightLiveGame(fetch.games, root.overnightDateKey, today)) return
+    // Let the existing sender finish the final before replacing its slate.
+    var alerts = root.notificationService
+    if (alerts && (alerts.activeDelivery || alerts.pendingDeliveries.length > 0)) return
+    root.overnightDateKey = ""
+    root.ambientGameSnapshot = []
+    root.selectedDateKey = today
   }
 
   Timer {
@@ -140,10 +173,7 @@ Item {
         interval: 60000
         repeat: true
         running: true
-        onTriggered: {
-          root.nowMs = Date.now()
-          root.todayDateKey = DateModel.localDateKey(new Date(root.nowMs))
-        }
+        onTriggered: root.updateClock(Date.now())
       }
 
       FetchService {
@@ -167,7 +197,8 @@ Item {
       NotificationService {
         id: notificationServiceImpl
         settingsStore: root.settingsStore
-        games: root.selectedDateKey === root.todayDateKey ? fetchService.games : []
+        games: root.selectedDateKey === root.todayDateKey
+          || root.selectedDateKey === root.overnightDateKey ? fetchService.games : []
       }
 
       LogoImageStore { id: logoImageStoreImpl }
@@ -176,6 +207,6 @@ Item {
 
   Connections {
     target: root.fetchService
-    function onGamesChanged() { root.captureTodayGames() }
+    function onGamesChanged() { root.captureAmbientGames() }
   }
 }
