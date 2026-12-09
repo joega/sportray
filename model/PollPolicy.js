@@ -216,14 +216,14 @@ function delayUntil(deadlineMs, nowMs) {
   return Math.max(1, deadline - now);
 }
 
-function isRequestDue(state, reason, now) {
+function requestDelayMs(state, reason, now) {
   var source = isRecord(state) ? state : {};
   var current = nowTimestamp(now);
-  if (reason === "manual") return true;
+  if (reason === "manual") return 0;
 
   var failures = Number(source.consecutiveFailures) || 0;
-  if (failures > 0) return current >= (Number(source.retryNotBeforeMs) || 0);
-  if (source.hasData !== true || !(Number(source.lastSuccessMs) > 0)) return true;
+  if (failures > 0) return Math.max(0, (Number(source.retryNotBeforeMs) || 0) - current);
+  if (source.hasData !== true || !(Number(source.lastSuccessMs) > 0)) return 0;
 
   var cadence = selectCadence(source.games, source.favoriteTeamIds,
     source.panelOpen === true, current, seedForGames(source.games),
@@ -234,7 +234,11 @@ function isRequestDue(state, reason, now) {
       + spreadIntervalMs(cadence.intervalMs, source.jitterUnit);
     dueAt = dueAt > 0 ? Math.min(dueAt, cadenceDueAt) : cadenceDueAt;
   }
-  return current >= dueAt;
+  return Math.max(0, dueAt - current);
+}
+
+function isRequestDue(state, reason, now) {
+  return requestDelayMs(state, reason, now) === 0;
 }
 
 function isImmediateRefreshTrigger(reason) {
@@ -266,6 +270,7 @@ if (typeof module !== "undefined" && module.exports) {
     IMMEDIATE_REFRESH_REASONS: IMMEDIATE_REFRESH_REASONS,
     finalJitterMs: finalJitterMs,
     isImmediateRefreshTrigger: isImmediateRefreshTrigger,
+    requestDelayMs: requestDelayMs,
     isRequestDue: isRequestDue,
     retryDelayMs: retryDelayMs,
     earliestDeadline: earliestDeadline,

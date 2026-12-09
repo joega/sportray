@@ -172,9 +172,9 @@ Item {
       root.currentCadence(current).intervalMs, root.jitterUnit)
   }
 
-  function requestDue(reason, nowMs) {
+  function requestDelayMs(reason, nowMs) {
     var current = typeof nowMs === "number" ? nowMs : Date.now()
-    return PollPolicy.isRequestDue({
+    return PollPolicy.requestDelayMs({
       hasData: root.hasData,
       lastSuccessMs: root.lastSuccessMs,
       nextEligibleAtMs: root.nextEligibleAtMs,
@@ -474,9 +474,14 @@ Item {
     }
 
     var refreshReason = reason || "refresh"
-    if (!root.requestDue(refreshReason, Date.now())) {
+    var delayMs = root.requestDelayMs(refreshReason, Date.now())
+    if (delayMs > 0) {
       console.debug("Sportray league fetch", root.leagueId,
         "cache-hit", refreshReason, root.dateKey)
+      // A tick based on dispatch time can arrive before the league's
+      // completion-based deadline. Try at eligibility instead of skipping
+      // a whole interval. The shared scheduler preserves any earlier timer.
+      if (refreshReason === "timer") root.retryRequested(delayMs)
       return false
     }
 

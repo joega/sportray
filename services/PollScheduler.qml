@@ -45,6 +45,7 @@ Item {
     var dueAt = pollTimer.running && root.timerDueAtMs > 0
       ? PollPolicy.earliestDeadline(root.timerDueAtMs, requestedDueAt)
       : requestedDueAt
+    if (pollTimer.running && dueAt === root.timerDueAtMs) return
     root.timerDueAtMs = dueAt
     pollTimer.interval = PollPolicy.delayUntil(dueAt, now)
     pollTimer.restart()

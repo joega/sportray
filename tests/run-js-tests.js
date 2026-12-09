@@ -5214,6 +5214,7 @@ test("request admission shortens live visibility cadence and gates failed retrie
     jitterUnit: 0
   };
   assert.equal(pollPolicy.isRequestDue(live, "timer", now + 19999), false);
+  assert.equal(pollPolicy.requestDelayMs(live, "timer", now + 19999), 1);
   assert.equal(pollPolicy.isRequestDue(live, "timer", now + 20000), true);
 
   const failed = {
@@ -5222,6 +5223,7 @@ test("request admission shortens live visibility cadence and gates failed retrie
     retryNotBeforeMs: now + 240000
   };
   assert.equal(pollPolicy.isRequestDue(failed, "timer", now + 239999), false);
+  assert.equal(pollPolicy.requestDelayMs(failed, "timer", now + 239999), 1);
   assert.equal(pollPolicy.isRequestDue(failed, "timer", now + 240000), true);
 });
 
@@ -5301,7 +5303,7 @@ test("lifecycle owner topology remains singular and destruction-safe", () => {
   assert.match(leagueFetch, /property int lookaheadHopCount: 0/);
   assert.match(leagueFetch, /LookaheadPolicy\.decideNextDate/);
   assert.match(leagueFetch, /root\.finishLookahead\("unavailable", PollPolicy\.EMPTY_INTERVAL_MS\)/);
-  assert.match(leagueFetch, /function requestDue\(reason, nowMs\)/);
+  assert.match(leagueFetch, /function requestDelayMs\(reason, nowMs\)/);
   assert.match(leagueFetch, /PollPolicy\.retryDelayMs\(root\.consecutiveFailures\)/);
   assert.match(leagueFetch, /"cache-hit"/);
   assert.match(leagueFetch, /signal retryRequested\(int delayMs\)/);
