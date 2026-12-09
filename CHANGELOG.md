@@ -2,6 +2,26 @@
 
 All notable changes to Sportray are documented here.
 
+## 1.0.0-rc.10
+
+- Switch favorite teams from the **Following** tab and jump straight to their
+  **Upcoming** games or **Recent results**. Team logos load as tabs come into
+  view, even on days with no games for that team.
+- Browse upcoming games and recent results for all favorites in one agenda,
+  filter by team, and page through 35-day ranges. **Load schedules** shares an
+  eight-request allowance across both views while the popup is open.
+- Scan scores, schedules, and the global **Calendar** day agenda using the same
+  compact matchup cards. Cards show broadcast networks when listed and W/L
+  badges from the displayed team's perspective. **View day** opens scores for
+  the matchup date, and Back restores the agenda's selection and scroll position.
+- Corrected 26 ESPN team IDs across the NFL, MLB, and NBA. On upgrade, use
+  **Following → Review saved favorites** to confirm or remove a saved pick that
+  could refer to either of two teams. Other favorites stay active.
+- Keep live games updating across local midnight and catch up on overdue scores
+  after wake. Requests run one at a time per host and share provider cooldowns.
+  Failed updates mark retained scores and schedules as stale.
+- Recover from stalled notification delivery and discard expired queued alerts.
+
 ## 1.0.0-rc.9
 
 - Updated Omarchy 4.5 bar placement through the public layout snapshot and
