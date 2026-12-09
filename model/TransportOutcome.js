@@ -1,7 +1,7 @@
 // Safe helper outcomes and a shared, bounded provider-origin retry floor.
 // No request, timer, settings, or provider payload parsing lives here.
 var MAX_ENVELOPE_CHARS = 1024;
-var MAX_RETRY_AFTER_MS = 30 * 60 * 1000;
+var MAX_RETRY_AFTER_MS = 24 * 60 * 60 * 1000;
 var DEFAULT_RATE_LIMIT_MS = 60 * 1000;
 var HOSTS = ["site.api.espn.com", "api-web.nhle.com", "statsapi.mlb.com"];
 var CODES = ["timeout", "offline", "tls", "rate-limited", "server", "unavailable", "invalid-data", "rejected"];

@@ -302,6 +302,12 @@ combine ESPN fixture and completed-result requests for each relevant season, plu
 a partial next-event hint. Each selected-team plan stays within eight sequential
 requests and uses the existing response and session-cache limits.
 
+Score, standings, calendar, and logo requests share a limit of one active HTTPS
+request per host, with a three-second pause after each completed request.
+Different hosts can be fetched in parallel. The same limit applies to Refresh
+and Retry. A request that waits 30 seconds for a slot can fail locally and keep
+the last good data visible.
+
 Optional team logos are fetched from reviewed ESPN/NHL asset hosts, validated
 for format, byte size, and dimensions, and kept only for the shell session.
 NHL uses reviewed ESPN PNGs while preserving NHL team and favorite IDs. Failed or
@@ -337,8 +343,9 @@ results stay only for the shell session.
   and provide a retry action. Update notices distinguish timeouts, connection
   failures, and provider pauses. Scores, standings, and calendars share server
   cooldowns: Refresh, Retry, and date changes respect the same pause. A rate
-  limit pauses that provider host for at least one minute; accepted server retry
-  delays are capped at 30 minutes. Other provider hosts remain available.
+  limit pauses that host for at least one minute. A service-unavailable response
+  without a valid retry hint also pauses for a minute. Accepted server retry
+  delays are capped at 24 hours. Other provider hosts remain available.
 - **Widget missing:** re-enable it and restart the shell.
 - **Preferences:** avoid deleting the state file unless you want to reset your setup.
 

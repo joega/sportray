@@ -3,6 +3,8 @@
 
 import base64
 import http.client
+from pathlib import Path
+import runpy
 import socket
 import sys
 import time
@@ -14,11 +16,15 @@ MAX_WIDTH = 1024
 MAX_HEIGHT = 1024
 MAX_PIXELS = MAX_WIDTH * MAX_HEIGHT
 DEADLINE_SECONDS = 10
-ALLOWED_HOSTS = frozenset(("a.espncdn.com", "assets.nhle.com"))
+PACING = runpy.run_path(str(Path(__file__).with_name("provider-pacing.py")))
+ALLOWED_HOSTS = PACING["LOGO_HOSTS"]
 
 
 class ImageError(Exception):
-    pass
+    def __init__(self, message, status=0, retry_after_ms=0):
+        super().__init__(message)
+        self.status = status
+        self.retry_after_ms = retry_after_ms
 
 
 def validate_url(value):
@@ -123,7 +129,10 @@ def fetch(value, connection_factory=http.client.HTTPSConnection):
         connection.request("GET", path, headers={"Accept": "image/png,image/jpeg,image/webp", "User-Agent": "Sportray/1"})
         response = connection.getresponse()
         if response.status < 200 or response.status >= 300:
-            raise ImageError("HTTP status rejected")
+            delay = 0
+            if response.status in PACING["RETRY_STATUSES"]:
+                delay = PACING["response_pause_ms"](response.status, response.getheader("Retry-After"))
+            raise ImageError("HTTP status rejected", response.status, delay)
         length = response.getheader("Content-Length")
         if length is not None and (not length.isdecimal() or int(length) > MAX_BYTES):
             raise ImageError("image exceeds byte cap")
@@ -153,7 +162,18 @@ def data_url(value, connection_factory=http.client.HTTPSConnection):
 def main(argv):
     if len(argv) != 2:
         raise ImageError("one URL is required")
-    sys.stdout.write(data_url(argv[1]))
+    url = argv[1]
+    host = validate_url(url).hostname
+    try:
+        with PACING["reserve"](host) as reservation:
+            try:
+                value = data_url(url)
+            except ImageError as error:
+                reservation.pause(error.status, error.retry_after_ms)
+                raise
+    except PACING["PacingError"] as error:
+        raise ImageError(str(error)) from error
+    sys.stdout.write(value)
 
 
 if __name__ == "__main__":

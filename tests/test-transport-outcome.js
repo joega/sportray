@@ -33,7 +33,8 @@ check('invalid, oversized and incompatible metadata fails closed', () => {
 check('only rate-limit and service-unavailable metadata admits retry floors', () => {
   assert.equal(t.decode(4,envelope('rate-limited',429,0)).retryAfterMs,60000);
   assert.equal(t.decode(4,envelope('rate-limited',429,120000)).retryAfterMs,120000);
-  assert.equal(t.decode(4,envelope('rate-limited',429,1e12)).retryAfterMs,1800000);
+  assert.equal(t.decode(4,envelope('rate-limited',429,1e12)).retryAfterMs,86400000);
+  assert.equal(t.decode(4,envelope('server',503,7200000)).retryAfterMs,7200000);
   assert.equal(t.decode(4,envelope('server',503,120000)).retryAfterMs,120000);
   assert.equal(t.decode(4,envelope('server',500,120000)).retryAfterMs,0);
   assert.equal(t.decode(4,envelope('server',503,'120000')).retryAfterMs,0);

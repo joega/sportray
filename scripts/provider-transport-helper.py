@@ -3,20 +3,21 @@
 
 import http.client
 import json
+from pathlib import Path
+import runpy
 import socket
 import ssl
 import sys
 import time
-from datetime import timezone
-from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 
 
 MAX_BYTES = 2 * 1024 * 1024
 DEADLINE_SECONDS = 10
-ALLOWED_HOSTS = frozenset(("site.api.espn.com", "api-web.nhle.com", "statsapi.mlb.com"))
-MAX_RETRY_AFTER_MS = 30 * 60 * 1000
-DEFAULT_RATE_LIMIT_MS = 60 * 1000
+PACING = runpy.run_path(str(Path(__file__).with_name("provider-pacing.py")))
+ALLOWED_HOSTS = PACING["JSON_HOSTS"]
+MAX_RETRY_AFTER_MS = PACING["MAX_RETRY_AFTER_MS"]
+retry_after_ms = PACING["retry_after_ms"]
 ERROR_CODES = frozenset(("timeout", "offline", "tls", "rate-limited", "server",
                          "unavailable", "invalid-data", "rejected"))
 
@@ -31,25 +32,6 @@ class TransportError(Exception):
     def envelope(self):
         return {"sportrayTransport": 1, "code": self.code, "status": self.status,
                 "retryAfterMs": self.retry_after_ms}
-
-
-def retry_after_ms(value, now_seconds=None):
-    """Admit a small HTTP Retry-After field, with a finite scheduler-sized cap."""
-    if not isinstance(value, str) or len(value) > 128 or not value.isascii():
-        return None
-    text = value.strip()
-    if not text or any(ord(char) < 32 or ord(char) == 127 for char in text):
-        return None
-    if text.isdecimal():
-        return min(MAX_RETRY_AFTER_MS, int(text) * 1000)
-    try:
-        date = parsedate_to_datetime(text)
-        if date.tzinfo is None:
-            date = date.replace(tzinfo=timezone.utc)
-        now = time.time() if now_seconds is None else now_seconds
-        return max(0, min(MAX_RETRY_AFTER_MS, int((date.timestamp() - now) * 1000)))
-    except (ValueError, TypeError, OverflowError, OSError):
-        return None
 
 
 def validate_url(value):
@@ -94,11 +76,11 @@ def fetch(value, connection_factory=http.client.HTTPSConnection):
         response = connection.getresponse()
         if response.status < 200 or response.status >= 300:
             if response.status == 429:
-                delay = retry_after_ms(response.getheader("Retry-After"))
-                raise TransportError("rate-limited", 429, max(DEFAULT_RATE_LIMIT_MS, delay or 0))
+                delay = PACING["response_pause_ms"](429, response.getheader("Retry-After"))
+                raise TransportError("rate-limited", 429, delay)
             if 500 <= response.status <= 599:
-                delay = retry_after_ms(response.getheader("Retry-After")) if response.status == 503 else None
-                raise TransportError("server", response.status, delay or 0)
+                delay = PACING["response_pause_ms"](503, response.getheader("Retry-After")) if response.status == 503 else 0
+                raise TransportError("server", response.status, delay)
             raise TransportError("unavailable", response.status)
         length = response.getheader("Content-Length")
         if length is not None and (not isinstance(length, str) or not length.isascii()
@@ -135,7 +117,19 @@ def fetch(value, connection_factory=http.client.HTTPSConnection):
 def main(argv):
     if len(argv) != 2:
         raise TransportError("rejected")
-    sys.stdout.buffer.write(fetch(argv[1]))
+    url = argv[1]
+    host = validate_url(url).hostname
+    try:
+        with PACING["reserve"](host) as reservation:
+            try:
+                body = fetch(url)
+            except TransportError as error:
+                reservation.pause(error.status, error.retry_after_ms)
+                raise
+    except PACING["PacingError"] as error:
+        code = {429: "rate-limited", 503: "server"}.get(error.status, "unavailable")
+        raise TransportError(code, error.status, error.retry_after_ms) from error
+    sys.stdout.buffer.write(body)
 
 
 if __name__ == "__main__":
