@@ -103,6 +103,46 @@ TestCase {
     compare(store.pendingWrite, null)
   }
 
+  function test_timedSnoozePersistsAndCanResume() {
+    var saved = JSON.parse(stateText())
+    saved.notifications.enabled = true
+    saved.notifications.scoreChange = true
+    loadInitialState(0, JSON.stringify(saved))
+    compare(SettingsModel.notificationSnoozeUntil(store.settings), 0)
+
+    var startedAt = Date.now()
+    verify(store.snoozeNotifications())
+    var snoozed = process.command[4]
+    var until = JSON.parse(snoozed).notifications.snoozedUntilMs
+    verify(until >= startedAt + 3600000 && until <= Date.now() + 3600000)
+    verify(!store.snoozeNotifications())
+    compare(JSON.parse(snoozed).notifications.scoreChange, true)
+    process.finish(0, "")
+
+    watcher.fileChanged()
+    process.finish(0, snoozed)
+    compare(SettingsModel.notificationSnoozeUntil(store.settings), until)
+    verify(store.resumeNotifications())
+    compare(JSON.parse(process.command[4]).notifications.snoozedUntilMs, undefined)
+    compare(JSON.parse(process.command[4]).notifications.scoreChange, true)
+    compare(SettingsModel.notificationSnoozeUntil(store.settings), 0)
+  }
+
+  function test_resumeSnoozePreservesConcurrentPreferenceChanges() {
+    var saved = JSON.parse(stateText())
+    saved.notifications.enabled = true
+    saved.notifications.snoozedUntilMs = Date.now() + 3600000
+    loadInitialState(0, JSON.stringify(saved))
+
+    watcher.fileChanged()
+    verify(store.resumeNotifications())
+    saved.notifications.gameStart = true
+    process.finish(0, JSON.stringify(saved))
+    var merged = JSON.parse(process.command[4])
+    compare(merged.notifications.gameStart, true)
+    compare(merged.notifications.snoozedUntilMs, undefined)
+  }
+
   function test_recovery_data() {
     return [
       {tag: "missing", code: 2, text: "", status: "missing"},

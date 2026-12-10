@@ -39,7 +39,7 @@ def digest(value):
 
 
 class NotificationDeliveryRuntimeTests(unittest.TestCase):
-    def test_recovery_timeout_and_owner_teardown(self):
+    def test_recovery_timeout_teardown_and_timed_snooze(self):
         with tempfile.TemporaryDirectory(prefix="sportray-notification-test-") as temporary:
             self.base = Path(temporary)
             self.home = self.base / "home"
@@ -61,8 +61,7 @@ class NotificationDeliveryRuntimeTests(unittest.TestCase):
             instrumented = original.replace(token, replacement)
             model_path.write_text(instrumented)
             harness = (ROOT / "tests/runtime/notification-delivery.qml").read_text()
-            (config / "shell.qml").write_text(harness.replace('"../../services"', '"services"')
-                .replace('"../../model/NotificationModel.js"', '"model/NotificationModel.js"'))
+            (config / "shell.qml").write_text(harness.replace('"../../', '"'))
             self.evidence = {"sender_replacement_count": 1, "sender_prefix": ["/usr/bin/python3", str(fixture)],
                 "source_hashes": {str(path.relative_to(config)): digest(path.read_bytes())
                     for directory in ("services", "model") for path in (config / directory).rglob("*") if path.is_file()},
@@ -83,6 +82,9 @@ class NotificationDeliveryRuntimeTests(unittest.TestCase):
                 "XDG_CONFIG_HOME": str(self.home / ".config"), "XDG_CACHE_HOME": str(self.home / ".cache"),
                 "XDG_STATE_HOME": str(self.home / ".local/state"), "QT_QPA_PLATFORM": "offscreen",
                 "QT_QPA_PLATFORMTHEME": "", "QT_QUICK_CONTROLS_STYLE": "Basic", "QS_DISABLE_FILE_WATCHER": "1"})
+            # The same-day reminder fixture starts in one minute. Use a second
+            # zone near UTC midnight so it always stays on the fixture's slate.
+            environment["TZ"] = "America/New_York" if time.gmtime().tm_hour == 23 else "UTC"
             for key in ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "HYPRLAND_INSTANCE_SIGNATURE",
                         "QS_CONFIG_NAME", "QS_MANIFEST"):
                 environment.pop(key, None)
@@ -128,6 +130,13 @@ class NotificationDeliveryRuntimeTests(unittest.TestCase):
                     self.assert_senders_stopped()
                     self.command("recreate", "recreated-quiet")
                     self.assertEqual(len(self.entries()), 6, "destroyed pending work replayed after recreation")
+                    self.mode("success", "success", "success")
+                    self.command("snooze", "snooze-verified")
+                    snooze_sends = self.entries()[6:]
+                    self.assertEqual(len(snooze_sends), 3)
+                    self.assertEqual([entry["argv"][12] for entry in snooze_sends],
+                        ["Sportray · Test notification", "Sportray · Test notification", "Sportray · Score change"])
+                    self.assertIn("AWY 4–0 HOM", snooze_sends[-1]["argv"][13])
                     self.command("finish", "PASS")
                     self.process.wait(timeout=3)
                     self.assertEqual(self.process.returncode, 0)

@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import "../../services" as Services
 import "../../model/NotificationModel.js" as NotificationModel
+import "../../model/TransitionDedupe.js" as TransitionDedupe
 
 // Only the copied model's fixed sender executable is instrumented by Python.
 // Queue, watchdog, callbacks and Quickshell.Io.Process are production sources.
@@ -15,6 +16,8 @@ ShellRoot {
   property double phaseStarted: 0
   property int processExits: 0
   property var observedProcess: null
+  property var scheduledGame: null
+  property double snoozeDeadline: 0
 
   function require(condition, message) {
     if (!condition) throw new Error(message)
@@ -45,6 +48,49 @@ ShellRoot {
       marker + " emitted unexpected native exited count: " + root.processExits)
     root.phase = ""
     root.reply(marker)
+  }
+  function snoozeGame(id, status, score, startTime) {
+    return {id: "nhl:" + id, league: "nhl", providerGameId: id, isValid: true, status: status,
+      startTime: startTime, awayScore: score, homeScore: score === null ? null : 0,
+      awayTeam: {id: "nhl:away", abbreviation: "AWY"}, homeTeam: {id: "nhl:home", abbreviation: "HOM"}}
+  }
+  function updateSnoozeScore(service, score) {
+    var live = root.snoozeGame("snooze-score", "live", score, new Date().toISOString())
+    service.games = root.scheduledGame ? [live, root.scheduledGame] : [live]
+  }
+  function exerciseSnooze(service) {
+    require(root.idle(), "snooze precondition")
+    root.outcomes = []
+    root.processExits = 0
+    root.updateSnoozeScore(service, 0)
+    service.sendTestNotification()
+    var submitted = service.activeDelivery
+    root.updateSnoozeScore(service, 1)
+    service.sendTestNotification()
+    require(submitted && service.pendingDeliveries.length === 2, "expected queued score and preview")
+
+    store.setSnoozeUntil(Date.now() + 60000)
+    require(service.activeDelivery === submitted && service.pendingDeliveries.length === 1
+      && !service.pendingDeliveries[0].delivery.event, "snooze retracted the active sender or retained a queued score")
+    root.scheduledGame = root.snoozeGame("snooze-pregame", "scheduled", null, new Date(Date.now() + 60000).toISOString())
+    root.updateSnoozeScore(service, 2)
+    service.sendTestNotification()
+    require(service.pendingDeliveries.length === 1 && !service.pendingDeliveries[0].delivery.event,
+      "snoozed events displaced the requested preview")
+    require(store.dedupeState.fingerprints.length === 3, "the snoozed score and pregame reminder missed dedupe admission")
+
+    store.setSnoozeUntil(0)
+    root.updateSnoozeScore(service, 1)
+    root.updateSnoozeScore(service, 2)
+    require(service.pendingDeliveries.length === 1 && !service.pendingDeliveries[0].delivery.event,
+      "early resume replayed a snoozed alert or lost the preview")
+
+    root.snoozeDeadline = Date.now() + 350
+    store.setSnoozeUntil(root.snoozeDeadline)
+    root.updateSnoozeScore(service, 3)
+    require(store.dedupeState.fingerprints.length === 4 && service.pendingDeliveries.length === 1,
+      "timed snooze lost dedupe or queued the score")
+    root.phase = "snooze-expiry"
   }
   function execute(command) {
     try {
@@ -96,6 +142,8 @@ ShellRoot {
         root.outcomes = []
         serviceLoader.active = true
         root.phase = "recreate"
+      } else if (command.action === "snooze") {
+        root.exerciseSnooze(service)
       } else if (command.action === "finish") {
         require(root.idle(), "final delivery queue not idle")
         root.reply("PASS")
@@ -105,18 +153,27 @@ ShellRoot {
   }
 
   QtObject {
-    id: settings
+    id: store
     property bool ready: true
     property var settings: ({favoriteTeamIds: ["nhl:away"], notifications: {
       enabled: true, gameStart: true, scoreChange: true, gameFinal: true,
       pregameReminder: false, closeGame: false}})
     property var watchedGames: []
-    function acceptTransitionEvents(events, now) { return events }
+    property var dedupeState: TransitionDedupe.createDefaults()
+    function acceptTransitionEvents(events, now) {
+      var accepted = TransitionDedupe.acceptEvents(dedupeState, events, now)
+      dedupeState = accepted.state
+      return accepted.events
+    }
+    function setSnoozeUntil(untilMs) {
+      store.settings = Object.assign({}, store.settings, {notifications: Object.assign({}, store.settings.notifications,
+        {pregameReminder: true, snoozedUntilMs: untilMs})})
+    }
   }
   Loader {
     id: serviceLoader
     active: true
-    sourceComponent: Services.NotificationService { settingsStore: settings }
+    sourceComponent: Services.NotificationService { settingsStore: store }
     onLoaded: root.observedProcess = root.child("notificationProcess")
   }
   Connections {
@@ -174,6 +231,15 @@ ShellRoot {
           require(root.idle() && root.outcomes.length === 0, "destroyed or baseline delivery replayed")
           root.phase = ""
           root.reply("recreated-quiet")
+        } else if (root.phase === "snooze-expiry" && Date.now() >= root.snoozeDeadline && root.idle()) {
+          root.require(root.processExits === 2, "snooze failed to preserve both preview sends")
+          root.updateSnoozeScore(serviceLoader.item, 4)
+          root.phase = "snooze-delivered"
+        } else if (root.phase === "snooze-delivered" && root.idle()) {
+          root.require(root.processExits === 3 && serviceLoader.item.deliveryOutcome.status === "delivered",
+            "the next score did not deliver after snooze expired")
+          root.phase = ""
+          root.reply("snooze-verified")
         }
       } catch (error) { root.fail(String(error)) }
     }

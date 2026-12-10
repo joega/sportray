@@ -86,6 +86,15 @@ function normalizeFollowedLeagueIds(value, enabledLeagues) {
   return out;
 }
 
+function normalizedSnoozeUntil(value) {
+  return Number.isInteger(value) && value > 0 && value <= 8640000000000000 ? value : 0;
+}
+
+function notificationSnoozeUntil(settings) {
+  var notifications = isPlainObject(settings) ? settings.notifications : null;
+  return isPlainObject(notifications) ? normalizedSnoozeUntil(notifications.snoozedUntilMs) : 0;
+}
+
 function normalizeNotifications(value) {
   if (!isPlainObject(value)) return null;
   var defaults = createDefaults().notifications;
@@ -95,6 +104,8 @@ function normalizeNotifications(value) {
     var key = keys[i];
     out[key] = typeof value[key] === "boolean" ? value[key] : defaults[key];
   }
+  var snoozedUntilMs = normalizedSnoozeUntil(value.snoozedUntilMs);
+  if (snoozedUntilMs) out.snoozedUntilMs = snoozedUntilMs;
   return out;
 }
 
@@ -168,6 +179,8 @@ function normalizeSettings(value, identityApi) {
       else if (typeof value.notifications[notificationKey] !== "boolean")
         invalidFields.push("notifications." + notificationKey);
     }
+    if (value.notifications.snoozedUntilMs !== undefined && !notifications.snoozedUntilMs)
+      invalidFields.push("notifications.snoozedUntilMs");
   }
 
   var ticker = value.ticker === undefined ? out.ticker : normalizeTicker(value.ticker);
@@ -380,6 +393,7 @@ var exported = {
   toggleFollowedLeague: toggleFollowedLeague,
   moveFollowedLeague: moveFollowedLeague,
   toggleNotification: toggleNotification,
+  notificationSnoozeUntil: notificationSnoozeUntil,
   normalizeTicker: normalizeTicker,
   isSupportedSchema: isSupportedSchema,
   parseSettingsText: parseSettingsText

@@ -6,6 +6,7 @@ import "../model/NotificationModel.js" as NotificationModel
 import "../model/NotificationDeliveryPolicy.js" as DeliveryPolicy
 import "../model/LifecyclePolicy.js" as LifecyclePolicy
 import "../model/PregameReminderPolicy.js" as PregameReminderPolicy
+import "../model/SettingsModel.js" as SettingsModel
 import "../model/TransitionDedupe.js" as TransitionDedupe
 import "../model/TransitionDetector.js" as TransitionDetector
 
@@ -33,6 +34,7 @@ Item {
     Qt.resolvedUrl("../scripts/notification-action-listener.py").toString().replace("file://", ""))
   readonly property bool actionListenerWanted: root.settingsStore?.ready === true
     && root.settingsStore.settings?.notifications?.enabled === true
+  readonly property double snoozedUntilMs: SettingsModel.notificationSnoozeUntil(root.settingsStore?.settings)
   property string actionSession: ""
   property double actionSerial: 0
   property var gameActions: []
@@ -45,8 +47,23 @@ Item {
   }
 
   function enqueue(deliveries) {
-    root.applyQueue(DeliveryPolicy.enqueue(root.pendingDeliveries, deliveries, Date.now()))
+    var now = Date.now()
+    if (root.snoozedUntilMs > now && Array.isArray(deliveries)) {
+      // Events arrive here after dedupe admission, including scheduled reminders
+      // that stay eligible across snapshots. Snooze only suppresses delivery.
+      const previews = deliveries.filter(function(delivery) { return !delivery || !delivery.event })
+      root.droppedDeliveries += deliveries.length - previews.length
+      deliveries = previews
+    }
+    root.applyQueue(DeliveryPolicy.enqueue(root.pendingDeliveries, deliveries, now))
     root.drainQueue()
+  }
+
+  function discardQueuedGameAlerts() {
+    var queued = root.pendingDeliveries
+    var previews = queued.filter(function(item) { return !item.delivery.event })
+    root.droppedDeliveries += queued.length - previews.length
+    if (previews.length !== queued.length) root.pendingDeliveries = previews
   }
 
   function currentGames() {
@@ -116,7 +133,9 @@ Item {
 
   function drainQueue() {
     if (root.activeDelivery || notificationProcess.running) return
-    root.applyQueue(DeliveryPolicy.prune(root.pendingDeliveries, Date.now()))
+    var now = Date.now()
+    if (root.snoozedUntilMs > now) root.discardQueuedGameAlerts()
+    root.applyQueue(DeliveryPolicy.prune(root.pendingDeliveries, now))
     if (!root.pendingDeliveries.length) return
     var next = root.pendingDeliveries[0].delivery
     root.pendingDeliveries = root.pendingDeliveries.slice(1)
@@ -245,6 +264,9 @@ Item {
   }
 
   onGamesChanged: root.handleGamesChanged()
+  onSnoozedUntilMsChanged: {
+    if (root.snoozedUntilMs > Date.now()) root.discardQueuedGameAlerts()
+  }
   onActionListenerWantedChanged: {
     if (root.actionListenerWanted) root.startActionListener()
     else {

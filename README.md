@@ -254,6 +254,9 @@ context, while the ticker scrolls live scores, upcoming games, and recent finals
   changes, and finals, plus optional pregame reminders and close-game alerts.
 - Select **Open game** on an alert to open that matchup on its scheduled local
   date. If the game is unavailable, Sportray opens the scores for that date.
+- **Snooze for 1 hour** pauses game alerts while scores keep updating.
+  Settings shows when alerts resume, and **Resume alerts** ends the pause early.
+  The expiry survives a restart. Alerts skipped during snooze stay skipped.
 - **Send test notification** previews the Omarchy notification channel.
 
 Alerts follow favorite teams and watched games. Requests adapt to the slate and

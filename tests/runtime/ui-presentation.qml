@@ -63,6 +63,15 @@ ShellRoot {
       settings = Object.assign({}, settings,
         {ticker: Object.assign({}, settings.ticker, {[key]: value})})
     }
+    function snoozeNotifications() {
+      settings = Object.assign({}, settings, {notifications: Object.assign({}, settings.notifications,
+        {snoozedUntilMs: Date.now() + 3600000})})
+    }
+    function resumeNotifications() {
+      var notifications = Object.assign({}, settings.notifications)
+      delete notifications.snoozedUntilMs
+      settings = Object.assign({}, settings, {notifications: notifications})
+    }
     function isLeagueEnabled(league) { return settings.enabledLeagues.indexOf(league) !== -1 }
     function toggleWatch(game) {
       watchCalls++
@@ -1734,6 +1743,29 @@ ShellRoot {
         var mapped = target.mapToItem(panel.testUtilityScroll, 0, 0)
         check(mapped.y >= -1 && mapped.y + target.height <= panel.testUtilityScroll.height + 1,
           destination + " focused action is outside the visible settings viewport")
+        return section
+      }
+      function checkSnoozeControls(panel) {
+        var originalSettings = store.settings
+        store.settings = Object.assign({}, originalSettings, {notifications: Object.assign({},
+          originalSettings.notifications, {enabled: true})})
+        var section = checkSettingsGeometry(panel, "notifications")
+        // From the preview, move to the snooze button through the normal keyboard route.
+        naturalKey(panel, Qt.Key_Up)
+        var action = find(section, function(item) { return item.visible && item.hasCursor === true })
+        check(action && action.text === "Snooze for 1 hour", "Keyboard missed the Snooze action")
+        naturalKey(panel, Qt.Key_Return)
+        check(section.snoozed && action.text === "Resume alerts", "Snooze did not expose early resume")
+        var status = find(section, function(item) {
+          return item.visible && typeof item.text === "string" && item.text.startsWith("Snoozed until ")
+        })
+        check(status !== null, "Snooze did not show the absolute local resume time")
+        var mapped = status.mapToItem(panel.testUtilityScroll, 0, 0)
+        check(mapped.y >= -1 && mapped.y + status.height <= panel.testUtilityScroll.height + 1,
+          "The resume time was outside the settings viewport")
+        naturalKey(panel, Qt.Key_Return)
+        check(!section.snoozed && action.text === "Snooze for 1 hour", "Resume left alerts snoozed")
+        store.settings = originalSettings
       }
       function run() {
         var panel = null
@@ -2196,7 +2228,7 @@ ShellRoot {
           var refreshCallsBeforeSettingsKey = fetch.refreshCalls
           naturalKey(panel, Qt.Key_R)
           same(fetch.refreshCalls, refreshCallsBeforeSettingsKey, "Settings R refreshed hidden scores")
-          checkSettingsGeometry(panel, "notifications")
+          checkSnoozeControls(panel)
           checkSettingsGeometry(panel, "sports")
           checkSettingsGeometry(panel, "ticker")
           var tickerSection = find(panel.testHub, function(item) {

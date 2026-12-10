@@ -250,6 +250,21 @@ Item {
     return root.writeSettings(next)
   }
 
+  function snoozeNotifications() {
+    var now = Date.now()
+    if (root.settings.notifications.enabled !== true || SettingsModel.notificationSnoozeUntil(root.settings) > now)
+      return false
+    var notifications = Object.assign({}, root.settings.notifications, {snoozedUntilMs: now + 3600000})
+    return root.writeSettings(Object.assign({}, root.settings, {notifications: notifications}))
+  }
+
+  function resumeNotifications() {
+    if (!SettingsModel.notificationSnoozeUntil(root.settings)) return false
+    var notifications = Object.assign({}, root.settings.notifications)
+    delete notifications.snoozedUntilMs
+    return root.writeSettings(Object.assign({}, root.settings, {notifications: notifications}))
+  }
+
   function setTicker(key, value) {
     var current = root.settings && root.settings.ticker ? root.settings.ticker : SettingsModel.createDefaults().ticker
     var next = {

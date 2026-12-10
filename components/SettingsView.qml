@@ -1,5 +1,6 @@
 import QtQuick
 import "../model/UiTypography.js" as Typography
+import "../model/SettingsModel.js" as SettingsModel
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -12,6 +13,13 @@ Item {
   required property var notificationService
   property int settingsRevision: 0
   property int cursorIndex: 0
+  property double nowMs: Date.now()
+  readonly property double snoozeUntil: SettingsModel.notificationSnoozeUntil(root.settingsStore?.settings)
+  readonly property bool snoozed: root.snoozeUntil > root.nowMs
+  readonly property bool snoozeAvailable: root.settingsStore?.ready === true
+    && (root.snoozed || root.isEnabled("enabled"))
+  readonly property int snoozeCursor: root.preferenceOptions.length
+  readonly property int previewCursor: root.snoozeCursor + (root.snoozeAvailable ? 1 : 0)
 
   readonly property var preferenceOptions: [
     {key: "enabled", label: "Notifications", description: "Allow Sportray to send desktop notifications."},
@@ -26,6 +34,17 @@ Item {
   height: visible ? implicitHeight : 0
   width: parent ? parent.width : implicitWidth
 
+  onSnoozeUntilChanged: root.nowMs = Date.now()
+  onVisibleChanged: if (root.visible) root.nowMs = Date.now()
+  onPreviewCursorChanged: root.cursorIndex = Math.min(root.cursorIndex, root.previewCursor)
+
+  Timer {
+    running: root.visible && root.snoozed
+    interval: Math.max(1, Math.min(60000, root.snoozeUntil - root.nowMs))
+    repeat: true
+    onTriggered: root.nowMs = Date.now()
+  }
+
   function notificationSettings() {
     var revision = root.settingsRevision
     if (!root.settingsStore || !root.settingsStore.settings)
@@ -39,21 +58,24 @@ Item {
   }
 
   function moveCursor(delta) {
-    root.cursorIndex = Math.max(0, Math.min(root.preferenceOptions.length,
-      root.cursorIndex + delta))
+    root.cursorIndex = Math.max(0, Math.min(root.previewCursor, root.cursorIndex + delta))
   }
 
   function cursorBounds() {
-    var item = root.cursorIndex === root.preferenceOptions.length
-      ? testNotificationButton : preferenceRepeater.itemAt(root.cursorIndex)
+    var item = root.cursorIndex === root.previewCursor ? testNotificationButton
+      : root.cursorIndex === root.snoozeCursor ? snoozeControls : preferenceRepeater.itemAt(root.cursorIndex)
     if (!item) return {top: 0, bottom: 0}
     var point = item.mapToItem(root, 0, 0)
     return {top: point.y, bottom: point.y + item.height}
   }
 
   function activateCursor() {
-    if (root.cursorIndex === root.preferenceOptions.length) {
+    if (root.cursorIndex === root.previewCursor) {
       root.sendTestNotification()
+      return
+    }
+    if (root.cursorIndex === root.snoozeCursor) {
+      root.toggleSnooze()
       return
     }
     var option = root.preferenceOptions[root.cursorIndex]
@@ -70,6 +92,13 @@ Item {
     if (root.notificationService
         && typeof root.notificationService.sendTestNotification === "function")
       root.notificationService.sendTestNotification()
+  }
+
+  function toggleSnooze() {
+    root.nowMs = Date.now()
+    if (!root.snoozeAvailable) return
+    if (root.snoozed) root.settingsStore.resumeNotifications()
+    else root.settingsStore.snoozeNotifications()
   }
 
   Column {
@@ -103,12 +132,45 @@ Item {
       }
     }
 
+    Column {
+      id: snoozeControls
+      width: settingsColumn.width
+      spacing: Style.spacing.xs
+      visible: root.snoozeAvailable
+
+      Text {
+        id: snoozeStatus
+        textFormat: Text.PlainText
+        width: parent.width
+        visible: root.snoozed
+        text: root.snoozed ? "Snoozed until " + Qt.formatDateTime(new Date(root.snoozeUntil), "MMM d, h:mm AP t") : ""
+        color: visual.muted
+        font.family: Typography.family
+        font.pixelSize: Style.font.bodySmall
+        wrapMode: Text.WordWrap
+      }
+
+      SemanticActionButton {
+        id: snoozeButton
+        width: parent.width
+        height: Style.space(36)
+        text: root.snoozed ? "Resume alerts" : "Snooze for 1 hour"
+        hasCursor: root.snoozeAvailable && root.cursorIndex === root.snoozeCursor
+        textFontSize: Style.font.bodySmall
+        textBold: true
+        foreground: visual.accent
+        onClicked: root.toggleSnooze()
+        Accessible.name: root.snoozed ? text + ". " + snoozeStatus.text : text
+        Accessible.role: Accessible.Button
+      }
+    }
+
     SemanticActionButton {
       id: testNotificationButton
       width: settingsColumn.width
       height: Style.space(36)
       text: "Send test notification"
-      hasCursor: root.cursorIndex === root.preferenceOptions.length
+      hasCursor: root.cursorIndex === root.previewCursor
       textFontSize: Style.font.bodySmall
       textBold: true
       foreground: visual.accent
@@ -122,7 +184,7 @@ Item {
     Text {
       textFormat: Text.PlainText
       width: parent.width
-      text: "Sends a preview even when alerts are disabled."
+      text: "Sends a preview even when alerts are disabled or snoozed."
       color: visual.muted
       font.family: Typography.family
       font.pixelSize: Style.font.bodySmall

@@ -90,8 +90,11 @@ function mergeSettings(base, incoming, desired, settingsApi, identityApi) {
   }
   current.favoriteTeamReviewIds = patchIds(before.favoriteTeamReviewIds, current.favoriteTeamReviewIds, reviewIds, false);
   ["notifications", "ticker"].forEach(function(group) {
-    Object.keys(pending[group]).forEach(function(key) {
-      if (before[group][key] !== pending[group][key]) current[group][key] = pending[group][key];
+    var keys = Object.keys(Object.assign({}, before[group], pending[group]));
+    keys.forEach(function(key) {
+      if (before[group][key] === pending[group][key]) return;
+      if (pending[group][key] === undefined) delete current[group][key];
+      else current[group][key] = pending[group][key];
     });
   });
   return settingsApi.normalizeSettings(current, Identity).settings;

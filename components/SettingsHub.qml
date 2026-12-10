@@ -237,6 +237,8 @@ Item {
       settingsStore: root.settingsStore
       notificationService: root.notificationService
       settingsRevision: root.settingsRevision
+      onSnoozedChanged: if (visible && cursorIndex === snoozeCursor)
+        root.deferCallback(root.ensureCursorVisible)
     }
 
     TickerSettings {

@@ -3766,6 +3766,32 @@ test("notification preferences persist through the current state serializer", ()
   });
 });
 
+test("snooze stores an absolute deadline independently of notification toggles", () => {
+  const settings = settingsModel.createDefaults();
+  const beforeDstTransition = Date.parse("2026-11-01T01:30:00-04:00");
+  const until = beforeDstTransition + 3600000;
+  assert.equal(until, Date.parse("2026-11-01T01:30:00-05:00"));
+  assert.equal(settingsModel.notificationSnoozeUntil(settings), 0);
+  settings.notifications.snoozedUntilMs = until;
+
+  const changed = settingsModel.toggleNotification(settings, "pregameReminder");
+  const state = stateModel.createState(changed, transitionDedupe.createDefaults(),
+    settingsModel, transitionDedupe, beforeDstTransition);
+  const loaded = stateModel.parseStateText(JSON.stringify(state), until - 1,
+    settingsModel, transitionDedupe);
+  assert.equal(loaded.status, "valid");
+  assert.equal(settingsModel.notificationSnoozeUntil(loaded.settings), until);
+  assert.equal(loaded.settings.notifications.pregameReminder, true);
+
+  for (const invalid of [String(until), -1, null, 0.5, Infinity, 8640000000000001]) {
+    settings.notifications.snoozedUntilMs = invalid;
+    const result = settingsModel.normalizeSettings(settings);
+    assert.equal(settingsModel.notificationSnoozeUntil(result.settings), 0);
+    assert.ok(result.invalidFields.includes("notifications.snoozedUntilMs"));
+    assert.equal(Object.hasOwn(result.settings.notifications, "snoozedUntilMs"), false);
+  }
+});
+
 test("valid schema 1 settings round-trip without provider or raw response fields", () => {
   const input = {
     schemaVersion: 1,
