@@ -97,25 +97,40 @@ Item {
     var previous = root.previousGames
     root.previousGames = current
     var nowMs = Date.now()
+    var store = root.settingsStore
     var events = TransitionDetector.detectGames(previous, current).concat(
-      PregameReminderPolicy.eligibleEvents(
-        current, root.settingsStore.settings, nowMs,
-        DateModel.localDateKey(new Date(nowMs)), root.settingsStore.watchedGames)
+      root.pregameEvents(current, store, nowMs)
     ).concat(
       CloseGamePolicy.eligibleEvents(
-        previous, current, root.settingsStore.settings,
-        DateModel.localDateKey(new Date(nowMs)), root.settingsStore.watchedGames, nowMs)
+        previous, current, store.settings,
+        DateModel.localDateKey(new Date(nowMs)), store.watchedGames, nowMs)
     )
-    if (events.length === 0 || typeof root.settingsStore.acceptTransitionEvents !== "function") return
+    root.deliverEvents(events, current, store, nowMs)
+  }
+
+  function pregameEvents(current, store, nowMs) {
+    return PregameReminderPolicy.eligibleEvents(current, store.settings, nowMs,
+      DateModel.localDateKey(new Date(nowMs)), store.watchedGames, SettingsModel)
+  }
+
+  function checkPregameReminders(nowMs) {
+    var store = root.settingsStore
+    if (!root.hasReadyBaseline || !store || store.ready !== true) return
+    var current = root.currentGames()
+    root.deliverEvents(root.pregameEvents(current, store, nowMs), current, store, nowMs)
+  }
+
+  function deliverEvents(events, current, store, nowMs) {
+    if (events.length === 0 || typeof store.acceptTransitionEvents !== "function") return
 
     var deliveries = NotificationModel.buildDeliveries(
-      events, current, root.settingsStore.settings, root.settingsStore.watchedGames, nowMs)
+      events, current, store.settings, store.watchedGames, nowMs)
     if (deliveries.length === 0) return
 
     // Accept only events that pass favorite/watch and preference gating. The store
     // accepts these fingerprints before launch; failure must not replay them
     // or cause an unbounded retry loop.
-    var accepted = root.settingsStore.acceptTransitionEvents(
+    var accepted = store.acceptTransitionEvents(
       deliveries.map(function(delivery) { return delivery.event; }), Date.now())
     if (!Array.isArray(accepted) || accepted.length === 0) return
 

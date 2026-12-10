@@ -1,4 +1,4 @@
-var MAX_LEAD_TIME_MS = 30 * 60 * 1000;
+var SettingsModel = typeof require === "function" ? require("./SettingsModel.js") : null;
 
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -56,13 +56,14 @@ function eventFor(game, startTimeMs, nowMs) {
   };
 }
 
-function eligibleEvents(games, settings, now, todayDate, watches) {
+function eligibleEvents(games, settings, now, todayDate, watches, settingsApi) {
   var source = Array.isArray(games) ? games : [];
   var nowMs = integer(now) && now >= 0 ? now : Date.now();
   var todayDateKey = typeof todayDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(todayDate)
     ? todayDate : localDateKey(nowMs);
   var notifications = notificationsFor(settings);
   if (!notifications.enabled || !notifications.pregameReminder) return [];
+  var leadTimeMs = (settingsApi || SettingsModel).pregameReminderLeadMinutes(settings) * 60000;
 
   var seen = Object.create(null);
   var events = [];
@@ -75,7 +76,7 @@ function eligibleEvents(games, settings, now, todayDate, watches) {
 
     var startTimeMs = Date.parse(game.startTime);
     if (!isFinite(startTimeMs) || startTimeMs <= nowMs
-        || startTimeMs - nowMs > MAX_LEAD_TIME_MS
+        || startTimeMs - nowMs > leadTimeMs
         || localDateKey(startTimeMs) !== todayDateKey) continue;
 
     seen[game.id] = true;
@@ -106,7 +107,6 @@ function isActiveWatch(game, watches, currentTime) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    MAX_LEAD_TIME_MS: MAX_LEAD_TIME_MS,
     localDateKey: localDateKey,
     eligibleEvents: eligibleEvents
   };

@@ -49,13 +49,13 @@ ShellRoot {
     root.phase = ""
     root.reply(marker)
   }
-  function snoozeGame(id, status, score, startTime) {
+  function fixtureGame(id, status, score, startTime) {
     return {id: "nhl:" + id, league: "nhl", providerGameId: id, isValid: true, status: status,
       startTime: startTime, awayScore: score, homeScore: score === null ? null : 0,
       awayTeam: {id: "nhl:away", abbreviation: "AWY"}, homeTeam: {id: "nhl:home", abbreviation: "HOM"}}
   }
   function updateSnoozeScore(service, score) {
-    var live = root.snoozeGame("snooze-score", "live", score, new Date().toISOString())
+    var live = root.fixtureGame("snooze-score", "live", score, new Date().toISOString())
     service.games = root.scheduledGame ? [live, root.scheduledGame] : [live]
   }
   function exerciseSnooze(service) {
@@ -72,7 +72,7 @@ ShellRoot {
     store.setSnoozeUntil(Date.now() + 60000)
     require(service.activeDelivery === submitted && service.pendingDeliveries.length === 1
       && !service.pendingDeliveries[0].delivery.event, "snooze retracted the active sender or retained a queued score")
-    root.scheduledGame = root.snoozeGame("snooze-pregame", "scheduled", null, new Date(Date.now() + 60000).toISOString())
+    root.scheduledGame = root.fixtureGame("snooze-pregame", "scheduled", null, new Date(Date.now() + 60000).toISOString())
     root.updateSnoozeScore(service, 2)
     service.sendTestNotification()
     require(service.pendingDeliveries.length === 1 && !service.pendingDeliveries[0].delivery.event,
@@ -91,6 +91,40 @@ ShellRoot {
     require(store.dedupeState.fingerprints.length === 4 && service.pendingDeliveries.length === 1,
       "timed snooze lost dedupe or queued the score")
     root.phase = "snooze-expiry"
+  }
+  function exerciseReminderLead(service) {
+    require(root.idle(), "reminder precondition")
+    root.processExits = 0
+    // Hold the reminder clock on a local midday. Setting the future snapshot
+    // itself cannot deliver a reminder through the service's real-time path.
+    var now = new Date(2040, 5, 2, 12).getTime()
+    var minute = 60000
+    var first = root.fixtureGame("clock-pregame", "scheduled", null, new Date(now + 70 * minute).toISOString())
+    var muted = root.fixtureGame("clock-muted-pregame", "scheduled", null, new Date(now + 68 * minute).toISOString())
+    var initialCount = store.dedupeState.fingerprints.length
+
+    store.setReminderLead(15)
+    service.games = [first]
+    service.checkPregameReminders(now + 10 * minute)
+    require(root.idle() && store.dedupeState.fingerprints.length === initialCount,
+      "the short lead admitted a reminder outside its window")
+    store.setReminderLead(60)
+    service.checkPregameReminders(now + 10 * minute)
+    require(service.activeDelivery && service.activeDelivery.gameId === first.id
+      && store.dedupeState.fingerprints.length === initialCount + 1,
+      "clock tick did not admit the cached game at its selected lead")
+
+    store.setReminderLead(15)
+    store.setSnoozeUntil(Date.now() + 60 * minute)
+    service.games = [first, muted]
+    service.checkPregameReminders(now + 55 * minute)
+    require(service.pendingDeliveries.length === 0 && store.dedupeState.fingerprints.length === initialCount + 2,
+      "clock tick replayed the first reminder or failed to discard the muted reminder")
+    store.setSnoozeUntil(0)
+    service.checkPregameReminders(now + 56 * minute)
+    require(service.pendingDeliveries.length === 0 && store.dedupeState.fingerprints.length === initialCount + 2,
+      "clock tick replayed a reminder on resume")
+    root.phase = "reminder-lead-delivered"
   }
   function execute(command) {
     try {
@@ -144,6 +178,8 @@ ShellRoot {
         root.phase = "recreate"
       } else if (command.action === "snooze") {
         root.exerciseSnooze(service)
+      } else if (command.action === "reminder-lead") {
+        root.exerciseReminderLead(service)
       } else if (command.action === "finish") {
         require(root.idle(), "final delivery queue not idle")
         root.reply("PASS")
@@ -168,6 +204,10 @@ ShellRoot {
     function setSnoozeUntil(untilMs) {
       store.settings = Object.assign({}, store.settings, {notifications: Object.assign({}, store.settings.notifications,
         {pregameReminder: true, snoozedUntilMs: untilMs})})
+    }
+    function setReminderLead(minutes) {
+      store.settings = Object.assign({}, store.settings, {notifications: Object.assign({}, store.settings.notifications,
+        {pregameReminderLeadMinutes: minutes})})
     }
   }
   Loader {
@@ -240,6 +280,11 @@ ShellRoot {
             "the next score did not deliver after snooze expired")
           root.phase = ""
           root.reply("snooze-verified")
+        } else if (root.phase === "reminder-lead-delivered" && root.idle()) {
+          root.require(root.processExits === 1 && serviceLoader.item.deliveryOutcome.status === "delivered",
+            "the clock-driven reminder failed or delivered more than once")
+          root.phase = ""
+          root.reply("reminder-lead-verified")
         }
       } catch (error) { root.fail(String(error)) }
     }

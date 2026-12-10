@@ -1375,6 +1375,46 @@ test("pregame reminders admit only opted-in favorite games in the bounded local-
     fixture.todayDateKey), []);
 });
 
+test("pregame reminder lead time keeps the legacy default and honors each selected boundary", () => {
+  const fixture = readPregameReminderFixture();
+  const settings = fixture.settings;
+  const game = games.normalizeGame(fixture.games[0]);
+  const now = new Date(2026, 9, 8, 12).getTime();
+  const minute = 60000;
+  const eligible = (minutes, prefs) => pregameReminder.eligibleEvents(
+    [{...game, startTime: new Date(now + minutes * minute).toISOString()}], prefs, now, "2026-10-08"
+  );
+  const configured = (value) => ({...settings, notifications: {
+    ...settings.notifications, pregameReminderLeadMinutes: value
+  }});
+
+  assert.deepEqual(settingsModel.PREGAME_REMINDER_LEAD_OPTIONS, [15, 30, 60]);
+  assert.equal(settingsModel.pregameReminderLeadMinutes(settings), 30);
+  assert.equal(eligible(30, settings).length, 1);
+  assert.equal(eligible(30.001, settings).length, 0);
+  for (const minutes of settingsModel.PREGAME_REMINDER_LEAD_OPTIONS) {
+    const prefs = settingsModel.normalizeSettings(configured(minutes)).settings;
+    assert.equal(settingsModel.pregameReminderLeadMinutes(prefs), minutes);
+    assert.equal(eligible(minutes, prefs)[0].remainingMs, minutes * minute);
+    assert.equal(eligible(minutes + 0.001, prefs).length, 0);
+    assert.equal(eligible(0, prefs).length, 0);
+  }
+  for (const invalid of ["60", null, NaN, Infinity, 0, -15, 45, 30.5]) {
+    const result = settingsModel.normalizeSettings(configured(invalid));
+    assert.equal(result.invalidFields.includes("notifications.pregameReminderLeadMinutes"), true);
+    assert.equal(result.settings.notifications.pregameReminderLeadMinutes, undefined);
+    assert.equal(eligible(45, configured(invalid)).length, 0);
+    assert.equal(eligible(30, configured(invalid)).length, 1);
+  }
+
+  const firstEvent = eligible(45, configured(60))[0];
+  const laterEvent = eligible(15, configured(15))[0];
+  const first = transitionDedupe.acceptEvents(transitionDedupe.createDefaults(), [firstEvent], now);
+  const later = transitionDedupe.acceptEvents(first.state, [laterEvent], now + 30 * minute);
+  assert.equal(first.events.length, 1);
+  assert.equal(later.events.length, 0, "Changing the lead time must not admit another reminder");
+});
+
 test("W2 extends pregame and close admission to active watches only", () => {
   const fixture = readW2NotificationFixture();
   const now = Date.parse(fixture.now);

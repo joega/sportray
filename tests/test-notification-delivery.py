@@ -82,7 +82,7 @@ class NotificationDeliveryRuntimeTests(unittest.TestCase):
                 "XDG_CONFIG_HOME": str(self.home / ".config"), "XDG_CACHE_HOME": str(self.home / ".cache"),
                 "XDG_STATE_HOME": str(self.home / ".local/state"), "QT_QPA_PLATFORM": "offscreen",
                 "QT_QPA_PLATFORMTHEME": "", "QT_QUICK_CONTROLS_STYLE": "Basic", "QS_DISABLE_FILE_WATCHER": "1"})
-            # The same-day reminder fixture starts in one minute. Use a second
+            # The same-day snooze fixture starts in one minute. Use a second
             # zone near UTC midnight so it always stays on the fixture's slate.
             environment["TZ"] = "America/New_York" if time.gmtime().tm_hour == 23 else "UTC"
             for key in ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "HYPRLAND_INSTANCE_SIGNATURE",
@@ -137,6 +137,12 @@ class NotificationDeliveryRuntimeTests(unittest.TestCase):
                     self.assertEqual([entry["argv"][12] for entry in snooze_sends],
                         ["Sportray · Test notification", "Sportray · Test notification", "Sportray · Score change"])
                     self.assertIn("AWY 4–0 HOM", snooze_sends[-1]["argv"][13])
+                    self.mode("success")
+                    self.command("reminder-lead", "reminder-lead-verified")
+                    reminders = self.entries()[9:]
+                    self.assertEqual(len(reminders), 1)
+                    self.assertEqual(reminders[0]["argv"][12], "Sportray · Upcoming game")
+                    self.assertIn("Starts in 60 min", reminders[0]["argv"][13])
                     self.command("finish", "PASS")
                     self.process.wait(timeout=3)
                     self.assertEqual(self.process.returncode, 0)

@@ -250,6 +250,12 @@ Item {
     return root.writeSettings(next)
   }
 
+  function setPregameReminderLeadMinutes(minutes) {
+    if (SettingsModel.PREGAME_REMINDER_LEAD_OPTIONS.indexOf(minutes) === -1) return false
+    var notifications = Object.assign({}, root.settings.notifications, {pregameReminderLeadMinutes: minutes})
+    return root.writeSettings(Object.assign({}, root.settings, {notifications: notifications}))
+  }
+
   function snoozeNotifications() {
     var now = Date.now()
     if (root.settings.notifications.enabled !== true || SettingsModel.notificationSnoozeUntil(root.settings) > now)

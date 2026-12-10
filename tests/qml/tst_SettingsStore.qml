@@ -143,6 +143,38 @@ TestCase {
     compare(merged.notifications.snoozedUntilMs, undefined)
   }
 
+  function test_pregameLeadPersistsAndDefaultsWithoutChangingOtherAlerts() {
+    var saved = JSON.parse(stateText())
+    saved.notifications.enabled = true
+    saved.notifications.snoozedUntilMs = Date.now() + 3600000
+    loadInitialState(0, JSON.stringify(saved))
+    compare(SettingsModel.pregameReminderLeadMinutes(store.settings), 30)
+    verify(!store.setPregameReminderLeadMinutes("60"))
+    verify(!store.setPregameReminderLeadMinutes(45))
+    verify(store.setPregameReminderLeadMinutes(60))
+    var written = process.command[4]
+    var notifications = JSON.parse(written).notifications
+    compare(notifications.pregameReminderLeadMinutes, 60)
+    compare(notifications.pregameReminder, false)
+    compare(notifications.enabled, true)
+    compare(notifications.snoozedUntilMs, saved.notifications.snoozedUntilMs)
+    process.finish(0, "")
+
+    watcher.fileChanged()
+    process.finish(0, written)
+    compare(SettingsModel.pregameReminderLeadMinutes(store.settings), 60)
+    watcher.fileChanged()
+    verify(store.setPregameReminderLeadMinutes(30))
+    notifications.gameStart = true
+    saved.notifications = notifications
+    process.finish(0, JSON.stringify(saved))
+    var merged = JSON.parse(process.command[4]).notifications
+    compare(merged.pregameReminderLeadMinutes, undefined)
+    compare(merged.gameStart, true)
+    compare(merged.snoozedUntilMs, saved.notifications.snoozedUntilMs)
+    compare(SettingsModel.pregameReminderLeadMinutes(store.settings), 30)
+  }
+
   function test_recovery_data() {
     return [
       {tag: "missing", code: 2, text: "", status: "missing"},

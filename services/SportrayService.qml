@@ -118,6 +118,9 @@ Item {
     if (!fetch) return
     var selectedDate = root.selectedDateKey
     root.updateScoreDate(DateModel.localDateKey(new Date(now)), fetch)
+    // Cached schedules can enter a reminder window between provider polls.
+    var alerts = root.notificationService
+    if (alerts && root.selectedDateKey === root.todayDateKey) alerts.checkPregameReminders(now)
     // Changing dates already starts the normal date refresh.
     if (root.selectedDateKey === selectedDate) fetch.refreshIfDue(now)
   }

@@ -18,7 +18,10 @@ Item {
   readonly property bool snoozed: root.snoozeUntil > root.nowMs
   readonly property bool snoozeAvailable: root.settingsStore?.ready === true
     && (root.snoozed || root.isEnabled("enabled"))
-  readonly property int snoozeCursor: root.preferenceOptions.length
+  readonly property var leadOptions: SettingsModel.PREGAME_REMINDER_LEAD_OPTIONS
+  readonly property int leadMinutes: SettingsModel.pregameReminderLeadMinutes(root.settingsStore?.settings)
+  readonly property int leadCursor: root.preferenceOptions.length
+  readonly property int snoozeCursor: root.leadCursor + 1
   readonly property int previewCursor: root.snoozeCursor + (root.snoozeAvailable ? 1 : 0)
 
   readonly property var preferenceOptions: [
@@ -62,8 +65,10 @@ Item {
   }
 
   function cursorBounds() {
-    var item = root.cursorIndex === root.previewCursor ? testNotificationButton
-      : root.cursorIndex === root.snoozeCursor ? snoozeControls : preferenceRepeater.itemAt(root.cursorIndex)
+    var item = preferenceRepeater.itemAt(root.cursorIndex)
+    if (root.cursorIndex === root.previewCursor) item = testNotificationButton
+    else if (root.cursorIndex === root.snoozeCursor) item = snoozeControls
+    else if (root.cursorIndex === root.leadCursor) item = leadControls
     if (!item) return {top: 0, bottom: 0}
     var point = item.mapToItem(root, 0, 0)
     return {top: point.y, bottom: point.y + item.height}
@@ -76,6 +81,11 @@ Item {
     }
     if (root.cursorIndex === root.snoozeCursor) {
       root.toggleSnooze()
+      return
+    }
+    if (root.cursorIndex === root.leadCursor) {
+      var next = (root.leadOptions.indexOf(root.leadMinutes) + 1) % root.leadOptions.length
+      root.selectLeadMinutes(root.leadOptions[next])
       return
     }
     var option = root.preferenceOptions[root.cursorIndex]
@@ -99,6 +109,12 @@ Item {
     if (!root.snoozeAvailable) return
     if (root.snoozed) root.settingsStore.resumeNotifications()
     else root.settingsStore.snoozeNotifications()
+  }
+
+  function selectLeadMinutes(minutes) {
+    if (root.settingsStore?.ready !== true) return
+    root.cursorIndex = root.leadCursor
+    root.settingsStore.setPregameReminderLeadMinutes(minutes)
   }
 
   Column {
@@ -129,6 +145,51 @@ Item {
         checked: root.isEnabled(modelData.key)
         hasCursor: index === root.cursorIndex
         onClicked: root.toggle(modelData.key)
+      }
+    }
+
+    Column {
+      id: leadControls
+      width: settingsColumn.width
+      spacing: Style.spacing.xs
+
+      Text {
+        width: parent.width
+        text: "Pregame reminder lead time"
+        textFormat: Text.PlainText
+        color: visual.ink
+        font.family: Typography.family
+        font.pixelSize: Style.font.bodySmall
+        font.bold: true
+        wrapMode: Text.WordWrap
+      }
+
+      Row {
+        id: leadChoices
+        width: parent.width
+        spacing: Style.spacing.xs
+
+        Repeater {
+          model: root.leadOptions
+
+          Button {
+            required property int modelData
+            width: (leadChoices.width - leadChoices.spacing * (root.leadOptions.length - 1)) / root.leadOptions.length
+            text: modelData + " min"
+            fontFamily: Typography.family
+            fontSize: Style.font.bodySmall
+            selected: root.leadMinutes === modelData
+            foreground: selected ? visual.accent : visual.ink
+            hasCursor: root.cursorIndex === root.leadCursor && selected
+            focusable: true
+            onClicked: root.selectLeadMinutes(modelData)
+            Accessible.name: "Remind " + modelData + " minutes before the game"
+            Accessible.role: Accessible.RadioButton
+            Accessible.checkable: true
+            Accessible.checked: selected
+            Accessible.onPressAction: root.selectLeadMinutes(modelData)
+          }
+        }
       }
     }
 

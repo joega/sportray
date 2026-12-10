@@ -5,6 +5,8 @@ var MAX_ENABLED_LEAGUES = 8;
 var MAX_FOLLOWED_LEAGUES = 8;
 var MAX_FAVORITE_TEAM_IDS = 32;
 var MAX_ID_LENGTH = 64;
+var PREGAME_REMINDER_LEAD_OPTIONS = [15, 30, 60];
+var DEFAULT_PREGAME_REMINDER_LEAD_MINUTES = 30;
 
 // The default remains NHL-only. Supported and expanded league IDs are admitted
 // here so the picker can persist them without exposing provider-shaped data.
@@ -95,6 +97,13 @@ function notificationSnoozeUntil(settings) {
   return isPlainObject(notifications) ? normalizedSnoozeUntil(notifications.snoozedUntilMs) : 0;
 }
 
+function pregameReminderLeadMinutes(settings) {
+  var notifications = isPlainObject(settings) ? settings.notifications : null;
+  var minutes = isPlainObject(notifications) ? notifications.pregameReminderLeadMinutes : undefined;
+  return PREGAME_REMINDER_LEAD_OPTIONS.indexOf(minutes) !== -1
+    ? minutes : DEFAULT_PREGAME_REMINDER_LEAD_MINUTES;
+}
+
 function normalizeNotifications(value) {
   if (!isPlainObject(value)) return null;
   var defaults = createDefaults().notifications;
@@ -106,6 +115,8 @@ function normalizeNotifications(value) {
   }
   var snoozedUntilMs = normalizedSnoozeUntil(value.snoozedUntilMs);
   if (snoozedUntilMs) out.snoozedUntilMs = snoozedUntilMs;
+  var leadMinutes = pregameReminderLeadMinutes({notifications: value});
+  if (leadMinutes !== DEFAULT_PREGAME_REMINDER_LEAD_MINUTES) out.pregameReminderLeadMinutes = leadMinutes;
   return out;
 }
 
@@ -181,6 +192,9 @@ function normalizeSettings(value, identityApi) {
     }
     if (value.notifications.snoozedUntilMs !== undefined && !notifications.snoozedUntilMs)
       invalidFields.push("notifications.snoozedUntilMs");
+    var leadMinutes = value.notifications.pregameReminderLeadMinutes;
+    if (leadMinutes !== undefined && PREGAME_REMINDER_LEAD_OPTIONS.indexOf(leadMinutes) === -1)
+      invalidFields.push("notifications.pregameReminderLeadMinutes");
   }
 
   var ticker = value.ticker === undefined ? out.ticker : normalizeTicker(value.ticker);
@@ -384,6 +398,7 @@ var exported = {
   MAX_ENABLED_LEAGUES: MAX_ENABLED_LEAGUES,
   MAX_FOLLOWED_LEAGUES: MAX_FOLLOWED_LEAGUES,
   MAX_FAVORITE_TEAM_IDS: MAX_FAVORITE_TEAM_IDS,
+  PREGAME_REMINDER_LEAD_OPTIONS: PREGAME_REMINDER_LEAD_OPTIONS,
   createDefaults: createDefaults,
   normalizeSettings: normalizeSettings,
   toggleFavoriteTeam: toggleFavoriteTeam,
@@ -394,6 +409,7 @@ var exported = {
   moveFollowedLeague: moveFollowedLeague,
   toggleNotification: toggleNotification,
   notificationSnoozeUntil: notificationSnoozeUntil,
+  pregameReminderLeadMinutes: pregameReminderLeadMinutes,
   normalizeTicker: normalizeTicker,
   isSupportedSchema: isSupportedSchema,
   parseSettingsText: parseSettingsText

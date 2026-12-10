@@ -72,6 +72,10 @@ ShellRoot {
       delete notifications.snoozedUntilMs
       settings = Object.assign({}, settings, {notifications: notifications})
     }
+    function setPregameReminderLeadMinutes(minutes) {
+      settings = Object.assign({}, settings, {notifications: Object.assign({}, settings.notifications,
+        {pregameReminderLeadMinutes: minutes})})
+    }
     function isLeagueEnabled(league) { return settings.enabledLeagues.indexOf(league) !== -1 }
     function toggleWatch(game) {
       watchCalls++
@@ -1767,6 +1771,37 @@ ShellRoot {
         check(!section.snoozed && action.text === "Snooze for 1 hour", "Resume left alerts snoozed")
         store.settings = originalSettings
       }
+      function checkPregameLead(panel) {
+        var originalSettings = store.settings
+        store.settings = Object.assign({}, originalSettings, {notifications: Object.assign({},
+          originalSettings.notifications, {enabled: true, pregameReminder: false})})
+        var refreshCalls = fetch.refreshCalls
+        var section = checkSettingsGeometry(panel, "notifications")
+        naturalKey(panel, Qt.Key_Up)
+        naturalKey(panel, Qt.Key_Up)
+        function choice(minutes) {
+          return find(section, function(item) {
+            return item.visible && "selected" in item && item.text === minutes + " min"
+          })
+        }
+        var shortChoice = choice(15)
+        var defaultChoice = choice(30)
+        var longChoice = choice(60)
+        check(shortChoice && defaultChoice && longChoice, "Pregame reminder choices are missing")
+        check(defaultChoice.hasCursor && defaultChoice.selected, "The default reminder lead was not focused at 30 minutes")
+        naturalKey(panel, Qt.Key_Return)
+        check(longChoice.hasCursor && longChoice.selected && section.leadMinutes === 60,
+          "Keyboard selection did not choose a 60-minute reminder")
+        var mapped = shortChoice.mapToItem(panel.testUtilityScroll, 0, 0)
+        check(mapped.y >= -1 && mapped.y + shortChoice.height <= panel.testUtilityScroll.height + 1,
+          "Reminder choices were outside the settings viewport")
+        mouseClick(shortChoice, shortChoice.width / 2, shortChoice.height / 2, Qt.LeftButton, Qt.NoModifier, 20)
+        settle(panel)
+        check(shortChoice.selected && section.leadMinutes === 15, "Pointer selection did not choose a 15-minute reminder")
+        check(store.settings.notifications.pregameReminder === false, "Choosing a lead time enabled reminders")
+        same(fetch.refreshCalls, refreshCalls, "Choosing a reminder lead time forced a refresh")
+        store.settings = originalSettings
+      }
       function run() {
         var panel = null
         try {
@@ -2229,6 +2264,7 @@ ShellRoot {
           naturalKey(panel, Qt.Key_R)
           same(fetch.refreshCalls, refreshCallsBeforeSettingsKey, "Settings R refreshed hidden scores")
           checkSnoozeControls(panel)
+          checkPregameLead(panel)
           checkSettingsGeometry(panel, "sports")
           checkSettingsGeometry(panel, "ticker")
           var tickerSection = find(panel.testHub, function(item) {

@@ -252,6 +252,8 @@ context, while the ticker scrolls live scores, upcoming games, and recent finals
   open the scores panel. Games without a safe provider link keep the panel action.
 - Under **Settings → Notifications**, independently choose game starts, score
   changes, and finals, plus optional pregame reminders and close-game alerts.
+- **Pregame reminder lead time** offers 15, 30, or 60 minutes, with 30 minutes
+  as the default. Reminders use the latest known start time for today's games.
 - Select **Open game** on an alert to open that matchup on its scheduled local
   date. If the game is unavailable, Sportray opens the scores for that date.
 - **Snooze for 1 hour** pauses game alerts while scores keep updating.
