@@ -9,6 +9,7 @@ import QtQuick.Controls as QQC
 import qs.Commons as Commons
 import qs.Ui
 import "../model/GameDetailModel.js" as GameDetailModel
+import "../model/DateModel.js" as DateModel
 import "../model/Formatters.js" as Formatters
 import "../model/LifecyclePolicy.js" as LifecyclePolicy
 import "../model/NoticePresentation.js" as NoticePresentation
@@ -22,6 +23,8 @@ Item {
   property bool stale: false
   property bool loading: false
   property string lastSuccessAt: ""
+  property string scheduleDateKey: ""
+  property bool scheduleTimeKnown: true
   property var settingsStore: null
   property double currentTime: Date.now()
   property int cursorIndex: 0
@@ -39,6 +42,8 @@ Item {
   readonly property bool livePresentation: root.detail.status.state === "live" || root.detail.status.state === "intermission"
   readonly property bool sourceAvailable: Boolean(root.detail.source
     && typeof root.detail.source.url === "string" && root.detail.source.url !== "")
+  readonly property string scheduleDateLabel: DateModel.isDateKey(root.scheduleDateKey)
+    ? Qt.formatDate(DateModel.parseDateKey(root.scheduleDateKey), "ddd, MMM d") : ""
 
   PresentationTokens { id: visual }
 
@@ -96,7 +101,7 @@ Item {
     kind: "detail", hasData: Boolean(root.game && root.game.isValid === true),
     loading: root.loading, stale: root.stale, lastSuccessAt: root.lastSuccessAt,
     errorSummary: root.stale ? root.updateMessage : "", failed: root.stale,
-    canRetry: root.stale && !root.loading
+    canRetry: !root.scheduleDateKey && root.stale && !root.loading
   }, root.currentTime)
   readonly property var cursorActions: root.buildCursorActions()
   readonly property int linkCursorOffset: 4 + (root.sourceAvailable ? 1 : 0)
@@ -433,6 +438,9 @@ Item {
           imageStore: root.imageStore
           currentTime: root.currentTime
           stale: root.stale
+          timeKnown: root.scheduleTimeKnown
+          timeText: root.scheduleTimeKnown ? "" : "Time TBD"
+          dateText: root.scheduleDateLabel
           semanticPrefix: "detail"
           awayHasCursor: root.focusId === "away-schedule"
           homeHasCursor: root.focusId === "home-schedule"
@@ -750,13 +758,15 @@ Item {
       Column {
         objectName: "detailMetadata"
         width: parent.width
-        visible: !root.scheduledPresentation && Boolean(root.detail.timing.startTime || root.detail.timing.endTime || root.detail.venue)
+        visible: !root.scheduledPresentation && Boolean(root.scheduleDateLabel
+          || root.detail.timing.startTime || root.detail.timing.endTime || root.detail.venue)
         spacing: Commons.Style.spacing.xs
         Text {
           width: parent.width
-          visible: Boolean(root.detail.timing.startTime)
-          text: Formatters.formatDetailTiming(root.timeLabel(root.detail.timing.startTime),
-            root.timeLabel(root.detail.timing.endTime))
+          visible: Boolean(root.scheduleDateLabel || root.detail.timing.startTime)
+          text: root.scheduleTimeKnown && root.detail.timing.startTime
+            ? Formatters.formatDetailTiming(root.timeLabel(root.detail.timing.startTime),
+              root.timeLabel(root.detail.timing.endTime)) : root.scheduleDateLabel
           textFormat: Text.PlainText
           color: Qt.alpha(Commons.Color.popups.text, 0.85)
           font.family: Typography.family

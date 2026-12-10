@@ -789,7 +789,10 @@ ShellRoot {
             && item.modelData && item.modelData.dateKey === lastDate
         })
         check(lastRow !== null, "Last later game was not rendered")
-        for (tab = 0; tab < 25 && !lastRow.activeFocus; tab++) naturalKey(panel, Qt.Key_Tab)
+        for (tab = 0; tab < 25 && !lastRow.activeFocus; tab++) {
+          keyClick(Qt.Key_Tab)
+          wait(35)
+        }
         check(lastRow.activeFocus, "Later game beyond the sixth is unreachable by native Tab")
         var point = lastRow.mapToItem(window.contentItem, 0, 0)
         check(point.y >= -1 && point.y + lastRow.height <= window.height + 1,
@@ -803,6 +806,7 @@ ShellRoot {
         same(restoredAgenda.focusKind, agendaContext.focusKind, "Settings lost agenda focus kind")
         same(restoredAgenda.gameId, agendaContext.gameId, "Settings lost focused agenda game")
         check(Math.abs(restoredAgenda.scrollY - agendaContext.scrollY) < 1, "Settings lost agenda scroll")
+        checkAgendaDetails(panel, calendar, findChild(calendar, "agenda:" + restoredAgenda.gameId), false, true)
         naturalKey(panel, Qt.Key_PageDown)
         same(calendar.windowStartKey, DateModel.addDays(originalDate, 35), "Team PageDown did not browse35days")
         same(panel.selectedDateKey, originalDate)
@@ -845,6 +849,7 @@ ShellRoot {
         })
         capture("team-results", window.contentItem)
         resultRow.forceActiveFocus(); settle(panel)
+        checkAgendaDetails(panel, calendar, resultRow, true, false)
         var resultContext = calendar.captureContext()
         naturalKey(panel, Qt.Key_Return)
         same(panel.selectedDateKey, resultEntry.dateKey, "Results View day selected the wrong local date")
@@ -1436,6 +1441,80 @@ ShellRoot {
         same(panel.navigationStack.length,0,"Schedule shortcuts leaked Back frames")
       }
 
+      function agendaRequestCounts() {
+        return JSON.stringify([fetch.refreshCalls, fetch.upcomingRequests.length, fetch.globalRequests.length,
+          fetch.favoriteAgendaRequests.length, fetch.upcomingCancellations.length, service.dateSelections])
+      }
+
+      function checkAgendaDetails(panel, schedule, row, pointer, nestedTeam) {
+        check(row !== null, "Could not locate the loaded Details row")
+        var entry = row.modelData
+        var date = panel.selectedDateKey
+        var depth = panel.navigationStack.length
+        var requests = agendaRequestCounts()
+        row.forceActiveFocus()
+        keyClick(Qt.Key_Right)
+        var details = findChild(row, "agendaDetails")
+        tryVerify(function() { return details && details.activeFocus }, 800,
+          "Right did not focus the schedule Details action")
+        wait(65)
+        var before = schedule.captureContext()
+        same(before.gameId, entry.game.id, "Details did not capture the intended game")
+        check(before.scrollY > 0, "Details fixture did not exercise a scrolled viewport")
+        if (pointer) {
+          mouseClick(details, details.width / 2, details.height / 2, Qt.LeftButton, Qt.NoModifier, 20)
+        } else keyClick(Qt.Key_Return)
+        tryVerify(function() { return panel.detailOpen && !panel.scheduleOpen }, 800,
+          "Schedule Details did not open its own view")
+        wait(65)
+        same(panel.navigationStack.length, depth + 1, "Details activated more than one route")
+        same(panel.detailState.game.id, entry.game.id, "Schedule Details lost the canonical matchup")
+        same(panel.detailDateKey, entry.dateKey, "Schedule Details used the wrong game date")
+        same(panel.selectedDateKey, date, "Details changed the scoreboard date")
+        check(!panel.detailState.stale && !panel.detailState.missing,
+          "Current schedule details were labeled as missing or retained on a different scoreboard day")
+        if (entry.timeKnown === false) check(textItem(panel.testDetail, "Time TBD") !== null,
+          "Schedule details displayed a fabricated start time")
+        same(agendaRequestCounts(), requests, "Opening Details started or canceled provider work")
+        if (nestedTeam) {
+          var matchup = panel.detailState.game
+          var otherTeam = matchup.homeTeam.id === panel.upcomingTeamId ? matchup.awayTeam.id : matchup.homeTeam.id
+          var teamsBefore = fetch.upcomingRequests.length
+          check(panel.openTeamSchedule(otherTeam), "Details could not open an opponent's schedule")
+          wait(90)
+          same(fetch.upcomingRequests.length, teamsBefore + 1, "Opponent link did not make its usual schedule request")
+          keyClick(Qt.Key_Escape)
+          tryVerify(function() { return panel.detailOpen && panel.detailState.game.id === entry.game.id }, 800,
+            "Returning from the opponent's schedule lost the original details")
+          tryVerify(function() {
+            for (var item = window.activeFocusItem; item; item = item.parent)
+              if (item === panel.testDetail || item === panel.testCatcher) return true
+            return false
+          }, 800, "Details did not recover keyboard focus")
+          requests = agendaRequestCounts()
+        }
+        keyClick(Qt.Key_Escape)
+        tryVerify(function() {
+          var restoredRow = findChild(schedule, "agenda:" + entry.game.id)
+          var restoredDetails = restoredRow ? findChild(restoredRow, "agendaDetails") : null
+          return panel.scheduleOpen && !panel.detailOpen && restoredDetails && restoredDetails.activeFocus
+        }, 800, "Back did not return to the schedule and focus Details")
+        wait(65)
+        same(panel.navigationStack.length, depth, "Back leaked a Details history frame")
+        var after = schedule.captureContext()
+        same(after.gameId, before.gameId, "Back lost the original Details game")
+        var restoredRow = findChild(schedule, "agenda:" + entry.game.id)
+        var restoredDetails = restoredRow ? findChild(restoredRow, "agendaDetails") : null
+        check(restoredDetails && restoredDetails.activeFocus, "Back lost the Details action focus")
+        check(Math.abs(after.scrollY - before.scrollY) < 1, "Back shifted the schedule scroll position: "
+          + JSON.stringify(before) + " -> " + JSON.stringify(after))
+        check(Math.abs(after.rowY - before.rowY) < 1, "Back shifted the game within its viewport: "
+          + before.rowY + " -> " + after.rowY)
+        same(agendaRequestCounts(), requests, "Returning from Details started or canceled provider work")
+        keyClick(Qt.Key_Left)
+        wait(65)
+      }
+
       function checkFavoriteAgenda(panel) {
         panel.selectDestination("following"); panel.setFollowingTeam(""); panel.setFollowingFilter("all"); settle(panel)
         var shortcut = findChild(panel.testTeamScheduleShortcuts, "followingResults")
@@ -1469,8 +1548,9 @@ ShellRoot {
         same(panel.favoriteAgendaFilterId, teamId)
         check(agenda.focusGame(4, ListView.Beginning), "Could not locate a virtualized agenda row")
         wait(60)
-        var context = agenda.captureContext()
         var target = agenda.entries[4]
+        checkAgendaDetails(panel, agenda, findChild(games, "agenda:" + target.game.id), false, false)
+        var context = agenda.captureContext()
         check(Boolean(context.gameId), "Agenda row did not capture canonical focus")
         naturalKey(panel, Qt.Key_Return)
         check(!panel.scheduleOpen, "View day did not show scores")
@@ -1490,6 +1570,8 @@ ShellRoot {
         check(agenda.entries.every(function(entry) { return entry.game.status === "final" }) && agenda.entries.length === 12,
           "Recent results did not render confirmed finals")
         same(panel.favoriteAgendaRemaining, 4, "Switching to results reset the popup allowance")
+        check(agenda.focusGame(5, ListView.Beginning), "Could not locate a virtualized recent result")
+        checkAgendaDetails(panel, agenda, findChild(games, "agenda:" + agenda.entries[5].game.id), true, false)
         capture("favorite-agenda")
         naturalKey(panel, Qt.Key_Escape)
         check(!panel.scheduleOpen && shortcut.activeFocus, "Back lost the Following shortcut")

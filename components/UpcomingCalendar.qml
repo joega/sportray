@@ -120,6 +120,7 @@ FocusScope {
   signal daySelected(string dateKey)
   signal windowRequested(string startDateKey)
   signal dateSelected(string dateKey)
+  signal detailsRequested(var entry, bool stale)
   signal closeRequested()
   signal retryRequested()
 
@@ -280,7 +281,11 @@ FocusScope {
     var gameId = root.lastAgendaGameId
     for (var i = 0; i < root.agendaEntries.length; i++) {
       var row = agendaRepeater.itemAt(i)
-      if (row && row.activeFocus) { focusKind = "agenda"; gameId = row.modelData.game.id; break }
+      if (row && (row.activeFocus || row.detailsFocused)) {
+        focusKind = row.detailsFocused ? "agenda-details" : "agenda"
+        gameId = row.gameId
+        break
+      }
     }
     if (scheduleNotice.activeFocus) focusKind = "notice"
     return focusKind ? {focusKind: focusKind, gameId: gameId} : null
@@ -288,10 +293,17 @@ FocusScope {
 
   function captureContext() {
     var focus = root.currentFocusContext() || {focusKind: root.lastFocusKind, gameId: root.lastAgendaGameId}
+    var row = focus.focusKind === "agenda-details" ? root.agendaRow(focus.gameId) : null
     return {teamId: root.teamId, viewId: root.viewId, selectedDateKey: root.selectedDateKey,
       scrollY: viewport.contentY, focusedDateKey: root.focusedDateKey,
-      focusKind: focus.focusKind, gameId: focus.gameId, noticeExpanded: scheduleNotice.expanded,
+      focusKind: focus.focusKind, gameId: focus.gameId,
+      rowY: row ? row.mapToItem(viewport, 0, 0).y : null, noticeExpanded: scheduleNotice.expanded,
       noticeAction: scheduleNotice.activeAction}
+  }
+
+  function agendaRow(gameId) {
+    var index = root.agendaEntries.findIndex(function(entry) { return entry.game.id === gameId })
+    return index < 0 ? null : agendaRepeater.itemAt(index)
   }
 
   function restoreContext(context) {
@@ -327,14 +339,16 @@ FocusScope {
       if (context.focusKind === "teams" && !root.globalMode) target = null
       else if (context.focusKind === "selector") target = teamPicker
       else if (context.focusKind === "notice" && root.notice.visible) target = scheduleNotice
-      else if (context.focusKind === "agenda") {
-        for (var i = 0; i < root.agendaEntries.length; i++) {
-          if (root.agendaEntries[i].game.id === context.gameId) { target = agendaRepeater.itemAt(i); break }
-        }
-      }
+      var details = context.focusKind === "agenda-details"
+      var row = (details || context.focusKind === "agenda") ? root.agendaRow(context.gameId) : null
+      if (row) target = row
       if (context.focusKind === "teams" && !root.globalMode) scheduleTeamTabs.focusSelected()
+      else if (details && row) row.focusDetails()
       else if (target) target.forceActiveFocus()
-      viewport.contentY = Math.max(0, Math.min(Number(context.scrollY) || 0,
+      var scrollY = Number(context.scrollY) || 0
+      if (details && row && typeof context.rowY === "number" && isFinite(context.rowY))
+        scrollY = viewport.contentY + row.mapToItem(viewport, 0, 0).y - context.rowY
+      viewport.contentY = Math.max(0, Math.min(scrollY,
         Math.max(0, viewport.contentHeight - viewport.height)))
       root.pendingContext = null
     })
@@ -897,7 +911,13 @@ FocusScope {
             leagueLabel: root.agendaLeague(modelData)
             stale: root.loading || root.scheduleState.stale === true
             imageStore: root.imageStore
+            detailsEnabled: !root.globalMode
             onActivated: function(dateKey) { root.dateSelected(dateKey) }
+            onDetailsRequested: function(entry, stale) {
+              root.lastAgendaGameId = gameId
+              root.lastFocusKind = "agenda-details"
+              root.detailsRequested(entry, stale)
+            }
           }
         }
       }

@@ -22,9 +22,10 @@ Item {
   property double currentTime: Date.now()
   property bool stale: false
   property bool selected: false
-  // Schedule cards keep the shared visual anatomy and a single View day
-  // action. Alerts and team links belong to the loaded score/detail routes.
+  // Schedule cards keep the shared visual anatomy and View day footer.
+  // Alerts and team links belong to the loaded score/detail routes.
   property bool scheduleCard: false
+  property real scheduleFooterHeight: 0
   property string statusTextOverride: ""
   property string preferredTeamId: ""
   // Calendar rows pass an explicit bounded local-time label; the scoreboard
@@ -488,11 +489,13 @@ Item {
           Text {
             visible: root.scheduleCard
             width: parent.width
+            height: Math.max(implicitHeight, root.scheduleFooterHeight)
             text: "View day →"
             textFormat: Text.PlainText
             font.family: Typography.family
             font.pixelSize: Commons.Style.font.caption
             color: visual.accent
+            verticalAlignment: Text.AlignVCenter
           }
         }
         GameActions {

@@ -177,6 +177,11 @@ team's league on that game's local date; Back returns to the same view, game,
 and viewport. Range arrows browse 35 days at a time; Recent results stops at the
 current range ending today. There is no month grid in the team view.
 
+Use a game's **Details** action in team or all-favorites Upcoming and Recent
+results to open the matchup from the loaded schedule. Back returns to the same
+card and scroll position. **View day** remains the card's primary action.
+Focus a card and press Tab or Right to reach **Details**.
+
 The global calendar loads only the selected day, with at most one request per
 followed league. Team schedules load a 35-day window. Both reuse recent results
 during the shell session. Providers may publish only part of a season, especially

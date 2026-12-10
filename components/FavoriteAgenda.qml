@@ -29,6 +29,7 @@ FocusScope {
   signal windowRequested(int direction)
   signal loadRequested()
   signal dayRequested(string dateKey, string leagueId)
+  signal detailsRequested(var entry, bool stale)
   signal helpRequested()
   signal headerFocusRequested()
 
@@ -37,6 +38,7 @@ FocusScope {
   readonly property bool inputActive: visible && activeFocus
   property bool coverageOpen: false
   property string lastGameId: ""
+  property bool lastGameDetails: false
   property var pendingContext: null
   property bool restoreScheduled: false
   implicitHeight: chrome.implicitHeight + Commons.Style.spacing.sm + Commons.Style.space(260)
@@ -53,7 +55,7 @@ FocusScope {
   function captureContext() {
     var index = root.entries.findIndex(function(entry) { return entry.game.id === root.lastGameId })
     var row = index < 0 ? null : games.itemAtIndex(index)
-    return {gameId: root.lastGameId, rowY: row ? row.y - games.contentY : null,
+    return {gameId: root.lastGameId, details: root.lastGameDetails, rowY: row ? row.y - games.contentY : null,
       scrollY: games.contentY - games.originY, coverageOpen: root.coverageOpen,
       coverageY: teamCoverage.contentY - teamCoverage.originY}
   }
@@ -82,7 +84,7 @@ FocusScope {
       return
     }
     var index = root.entries.findIndex(function(entry) { return entry.game.id === context.gameId })
-    if (index >= 0 && root.focusGame(index, ListView.Beginning)) {
+    if (index >= 0 && root.focusGame(index, ListView.Beginning, context.details === true)) {
       const row = games.itemAtIndex(index)
       if (row && typeof context.rowY === "number" && isFinite(context.rowY))
         games.contentY = root.clampContent(games, row.y - context.rowY)
@@ -96,14 +98,15 @@ FocusScope {
     return Math.max(list.originY, Math.min(list.originY + Math.max(0, list.contentHeight - list.height), position))
   }
 
-  function focusGame(index, placement) {
+  function focusGame(index, placement, details) {
     if (!root.entries.length || index < 0 || index >= root.entries.length) return false
     games.currentIndex = index
     games.positionViewAtIndex(index, placement)
     games.forceLayout()
     var row = games.itemAtIndex(index)
     if (!row) return false
-    row.forceActiveFocus()
+    if (details) row.focusDetails()
+    else row.forceActiveFocus()
     return true
   }
 
@@ -145,11 +148,13 @@ FocusScope {
   onWindowStartChanged: {
     if (root.pendingContext) return
     root.lastGameId = ""
+    root.lastGameDetails = false
     games.positionViewAtBeginning()
   }
   onFilterIdChanged: {
     if (root.pendingContext) return
     root.lastGameId = ""
+    root.lastGameDetails = false
     games.positionViewAtBeginning()
   }
 
@@ -392,10 +397,24 @@ FocusScope {
         imageStore: root.imageStore
         favoriteTeamIds: root.favoriteTeamIds
         currentTime: root.currentTime
-        onActiveFocusChanged: if (activeFocus) root.lastGameId = row.gameId
+        detailsEnabled: true
+        onActiveFocusChanged: if (activeFocus) {
+          root.lastGameId = row.gameId
+          root.lastGameDetails = false
+        }
+        onDetailsFocusedChanged: if (detailsFocused) {
+          root.lastGameId = row.gameId
+          root.lastGameDetails = true
+        }
         onActivated: function(dateKey) {
           root.lastGameId = row.gameId
+          root.lastGameDetails = false
           root.dayRequested(dateKey, row.game.league || "")
+        }
+        onDetailsRequested: function(entry, stale) {
+          root.lastGameId = row.gameId
+          root.lastGameDetails = true
+          root.detailsRequested(entry, stale)
         }
         Keys.onUpPressed: {
           if (!root.focusGame(row.index - 1, ListView.Contain)) root.focusCalendar()

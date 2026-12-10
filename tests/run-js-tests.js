@@ -7376,6 +7376,31 @@ test("open details track exact game identity and retain truthful failure snapsho
   });
 });
 
+test("schedule details keep the listed matchup and accept only current game updates", () => {
+  const game = {id: "nhl:agenda-detail", league: "nhl", isValid: true, status: "scheduled"};
+  const now = Date.parse("2026-11-24T21:07:00Z");
+  const selection = {game, dateKey: "2026-11-24", lastSuccessAt: "2026-11-24T21:00:00Z",
+    scheduleSource: {stale: false}};
+  const live = {...game, status: "live", awayScore: 1, homeScore: 0};
+  const scores = [{leagueId: game.league, hasData: true, games: [live], lastSuccessAt: "2026-11-24T21:05:00Z"}];
+
+  const differentDay = gameDetailState.resolve(selection, scores, "2026-11-28", now);
+  assert.equal(differentDay.game, game);
+  assert.equal(differentDay.stale, false);
+  assert.equal(differentDay.missing, false);
+  assert.equal(gameDetailState.resolve(selection, scores, selection.dateKey, now).game, live);
+  assert.equal(gameDetailState.resolve(selection, [{...scores[0], lastSuccessAt: "2026-11-24T20:59:00Z"}],
+    selection.dateKey, now).game, game);
+
+  const result = {...live, status: "final", homeScore: 2};
+  assert.equal(gameDetailState.resolve({...selection, game: result}, scores, selection.dateKey, now).game, result);
+  const retained = gameDetailState.resolve({...selection, scheduleSource: {stale: true}}, [], selection.dateKey, now);
+  assert.equal(retained.game, game);
+  assert.equal(retained.message, "Showing retained schedule data");
+  assert.equal(retained.stale, true);
+  assert.equal(retained.missing, false);
+});
+
 test("standings states retain tables and expose only available retry actions", () => {
   const fixture = JSON.parse(readSource("fixtures/presentation/standings-states.json"));
   fixture.cases.forEach((sample) => {

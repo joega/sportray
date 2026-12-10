@@ -15,13 +15,23 @@ Item {
   property var favoriteTeamIds: []
   property double currentTime: Date.now()
   property var imageStore: null
+  property bool detailsEnabled: false
   readonly property var game: root.modelData && root.modelData.game ? root.modelData.game : ({})
   readonly property string gameId: root.game.id || ""
   readonly property string dateKey: root.modelData ? root.modelData.dateKey || "" : ""
   readonly property bool globalMode: root.teamId === ""
   readonly property var opposing: AgendaPresentation.opponent(root.modelData, root.teamId)
+  readonly property bool detailsAvailable: root.detailsEnabled && root.game.isValid === true
+    && root.gameId !== "" && DateModel.isDateKey(root.dateKey)
+  readonly property bool detailsFocused: detailsButton.activeFocus
   objectName: "agenda:" + root.gameId
   signal activated(string dateKey)
+  signal detailsRequested(var entry, bool stale)
+
+  function focusDetails() {
+    if (root.detailsAvailable) detailsButton.forceActiveFocus()
+    else root.forceActiveFocus()
+  }
 
   width: parent ? parent.width : implicitWidth
   implicitHeight: (root.sectionLabel ? groupLabel.implicitHeight + Commons.Style.spacing.sm : 0)
@@ -31,6 +41,10 @@ Item {
   Keys.onReturnPressed: root.activated(root.dateKey)
   Keys.onEnterPressed: root.activated(root.dateKey)
   Keys.onSpacePressed: root.activated(root.dateKey)
+  Keys.onRightPressed: function(event) {
+    event.accepted = root.activeFocus && root.detailsAvailable
+    if (event.accepted) root.focusDetails()
+  }
   Accessible.role: Accessible.Button
   Accessible.name: (root.sectionLabel ? root.sectionLabel + ". " : "")
     + DateModel.shortDateLabel(root.dateKey) + (root.leagueLabel ? ". " + root.leagueLabel : "") + ". "
@@ -63,11 +77,12 @@ Item {
     game: AgendaPresentation.cardGame(root.game, root.leagueLabel,
       root.globalMode ? root.favoriteTeamIds : undefined)
     scheduleCard: true
+    scheduleFooterHeight: root.detailsAvailable ? detailsButton.implicitHeight : 0
     preferredTeamId: root.teamId
     imageStore: root.imageStore
     currentTime: root.currentTime
     stale: root.stale
-    selected: root.activeFocus
+    selected: root.activeFocus || root.detailsFocused
     startTimeTextOverride: root.timeText
     statusTextOverride: root.game.status === "final" && root.game.statusDetail
       && root.game.statusDetail !== "Final" && root.game.statusDetail !== "FINAL"
@@ -78,6 +93,29 @@ Item {
       anchors.fill: parent
       cursorShape: Qt.PointingHandCursor
       onClicked: { root.forceActiveFocus(); root.activated(root.dateKey) }
+    }
+  }
+
+  SemanticActionButton {
+    id: detailsButton
+    objectName: "agendaDetails"
+    visible: root.detailsAvailable
+    enabled: visible
+    width: implicitWidth
+    height: implicitHeight
+    anchors.right: scheduleCard.right
+    anchors.bottom: scheduleCard.bottom
+    anchors.margins: Commons.Style.space(10)
+    text: "Details"
+    textFontSize: Commons.Style.font.caption
+    tooltipText: "Open game details"
+    focusable: true
+    Accessible.name: "Details for " + AgendaPresentation.teamLabel(root.game.awayTeam)
+      + " at " + AgendaPresentation.teamLabel(root.game.homeTeam) + ", " + DateModel.shortDateLabel(root.dateKey)
+    Keys.onLeftPressed: root.forceActiveFocus()
+    onClicked: {
+      root.focusDetails()
+      root.detailsRequested(root.modelData, root.stale)
     }
   }
 }

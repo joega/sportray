@@ -26,6 +26,12 @@ function ageLabel(lastSuccessAt, nowMs) {
   return minutes < 1 ? "less than a minute ago" : minutes + " min ago";
 }
 
+function showScheduleSnapshot(result, source) {
+  result.stale = source.stale === true;
+  if (result.stale) result.message = "Showing retained schedule data";
+  return result;
+}
+
 function resolve(selection, leagueStates, selectedDateKey, nowMs) {
   var snapshot = isRecord(selection) && validGame(selection.game) ? selection.game : null;
   var result = {
@@ -39,6 +45,7 @@ function resolve(selection, leagueStates, selectedDateKey, nowMs) {
   // opened on a different date, even when the provider repeats an event ID.
   if (typeof selection.dateKey !== "string" || selection.dateKey === ""
       || selection.dateKey !== selectedDateKey) {
+    if (selection.scheduleSource) return showScheduleSnapshot(result, selection.scheduleSource);
     result.stale = true;
     result.message = "Showing the game from the previously selected date";
     return result;
@@ -53,12 +60,12 @@ function resolve(selection, leagueStates, selectedDateKey, nowMs) {
     }
   }
   if (!state) {
+    if (selection.scheduleSource) return showScheduleSnapshot(result, selection.scheduleSource);
     result.stale = true;
     result.message = "Scores are unavailable for this league · showing last update";
     return result;
   }
 
-  result.loading = state.loading === true;
   var games = Array.isArray(state.games) ? state.games : [];
   var current = null;
   for (var j = 0; j < games.length; j++) {
@@ -68,6 +75,15 @@ function resolve(selection, leagueStates, selectedDateKey, nowMs) {
       break;
     }
   }
+  if (selection.scheduleSource) {
+    var scheduleUpdatedAt = timestamp(result.lastSuccessAt);
+    var scoresUpdatedAt = timestamp(state.lastSuccessAt);
+    var scoresOlder = scheduleUpdatedAt !== null && (scoresUpdatedAt === null || scoresUpdatedAt < scheduleUpdatedAt);
+    if (!current || state.hasData !== true || state.stale === true || state.errorCode || scoresOlder
+        || snapshot.status === "final" || (current.status === "scheduled" && snapshot.status !== "scheduled"))
+      return showScheduleSnapshot(result, selection.scheduleSource);
+  }
+  result.loading = state.loading === true;
   // On a failed refresh LeagueFetch retains its last-good games. Resolving
   // that retained identity prevents a failure from rewinding an open detail
   // to the score originally clicked. On disappearance the caller keeps this

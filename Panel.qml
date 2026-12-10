@@ -100,15 +100,17 @@ Panel {
   property string upcomingWindowStart: ""
   property string upcomingBrowseDate: ""
   property string upcomingLocalError: ""
+  property var retainedUpcomingState: null
   property bool detailOpen: false
   property var detailGame: null
   property string detailDateKey: ""
   property string detailLastSuccessAt: ""
+  property var detailScheduleSource: null
   property var pendingNotificationGame: null
   property string notificationGameNotice: ""
   readonly property var detailState: GameDetailState.resolve(root.detailOpen
     ? {game: root.detailGame, dateKey: root.detailDateKey,
-      lastSuccessAt: root.detailLastSuccessAt} : null,
+      lastSuccessAt: root.detailLastSuccessAt, scheduleSource: root.detailScheduleSource} : null,
     root.detailLeagueStates(root.detailGame), root.selectedDateKey, root.ambientNowMs)
 
   property string utilityReturnDestination: "following"
@@ -349,12 +351,18 @@ Panel {
         logoUrl: current.logoUrl || EspnTeamCatalog.catalogLogoUrl(current.id) || "", enabled: true}])
     return teams
   }
-  readonly property var upcomingScheduleState: root.upcomingLocalError !== ""
-    ? {teamId: root.upcomingTeamId, scope: root.upcomingTeamId ? "team" : "global",
+  readonly property var upcomingScheduleState: {
+    if (root.upcomingLocalError !== "") return {
+      teamId: root.upcomingTeamId, scope: root.upcomingTeamId ? "team" : "global",
       dateKey: root.upcomingBrowseDate, loading: false, hasData: false,
-      failed: true, partial: false, errorSummary: root.upcomingLocalError, entries: []}
-    : root.fetchService && typeof root.fetchService.upcomingState !== "undefined"
-      ? root.fetchService.upcomingState : ({})
+      failed: true, partial: false, errorSummary: root.upcomingLocalError, entries: []
+    }
+    var state = root.fetchService?.upcomingState || ({})
+    if (root.retainedUpcomingState && (state.teamId !== root.upcomingTeamId
+        || state.coverageStart !== root.upcomingWindowStart))
+      return Object.assign({}, root.retainedUpcomingState, {loading: false})
+    return state
+  }
   readonly property string barScoreText: buildBarScoreText()
   readonly property string barTooltipText: buildBarTooltipText()
   readonly property var verticalScoreLines: buildVerticalScoreLines()
@@ -389,6 +397,7 @@ Panel {
 
   function requestUpcoming(force) {
     if (root.favoriteAgendaOpen) return
+    root.retainedUpcomingState = null
     root.upcomingLocalError = ""
     if (!root.upcomingTeamId) {
       if (!root.fetchService || typeof root.fetchService.requestGlobalCalendar !== "function"
@@ -577,6 +586,7 @@ Panel {
       focusId: focusId || root.resultActionFocus,
       detailGame: root.detailState.game, detailDateKey: root.detailDateKey,
       detailLastSuccessAt: root.detailState.lastSuccessAt || root.detailLastSuccessAt,
+      detailScheduleSource: root.detailOpen ? root.detailScheduleSource : null,
       detailContext: gameDetailView.captureContext(),
       upcomingTeamId: root.upcomingTeamId, upcomingViewId: root.upcomingViewId,
       upcomingViewContexts: root.upcomingViewContexts, upcomingMonthKey: root.upcomingMonthKey,
@@ -607,6 +617,7 @@ Panel {
     root.scheduleGeneration++
     root.scheduleOpen = false
     root.favoriteAgendaOpen = false
+    root.retainedUpcomingState = null
     root.upcomingReturnContext = null
     upcomingCalendar.pendingContext = null
     if (root.panelToken && root.fetchService && typeof root.fetchService.cancelUpcoming === "function")
@@ -625,6 +636,15 @@ Panel {
 
   function restoreNavigationContext(frame) {
     if (!frame || !root.opened) return
+    if (frame.fromScheduleDetails) {
+      // The schedule has its own date and viewport. Its Back action does not
+      // revisit the underlying scores or standings route.
+      root.detailOpen = false
+      root.detailGame = null
+      root.detailScheduleSource = null
+      root.restoreScheduleContext(frame)
+      return
+    }
     var destination = NavigationContext.destination(frame, root.enabledLeagues)
     root.settingsOpen = false
     root.followingFilterId = FollowingPresentation.normalizeFilter(frame.followingFilterId)
@@ -639,6 +659,7 @@ Panel {
     root.detailGame = root.detailOpen ? frame.detailGame : null
     root.detailDateKey = frame.detailDateKey || ""
     root.detailLastSuccessAt = frame.detailLastSuccessAt || ""
+    root.detailScheduleSource = root.detailOpen ? frame.detailScheduleSource || null : null
     root.tabStripFocused = frame.tabStripFocused === true
     root.resultActionFocus = frame.focusId || ""
     root.pendingResultFocus = {key: root.resultContextKey(destination),
@@ -659,6 +680,17 @@ Panel {
     root.scrollPositions = positions
     root.selectedRowIds = selected
     root.restoreResultPosition()
+    root.restoreScheduleContext(frame)
+    root.recalculatePanelHeight()
+    root.deferPanelCallback(function() {
+      scoreChrome.forceLayout()
+      contentColumn.forceLayout()
+      root.restoreResultPosition(true, frame)
+      if (!root.scheduleOpen && root.detailOpen) gameDetailView.restoreContext(frame.detailContext)
+    })
+  }
+
+  function restoreScheduleContext(frame) {
     if (frame.surface === "favorites") {
       root.favoriteAgendaOpen = true
       root.favoriteAgendaViewId = AgendaPresentation.normalizeView(frame.favoriteAgendaViewId)
@@ -670,6 +702,10 @@ Panel {
     } else if (frame.surface === "team" || frame.surface === "calendar") {
       var validTeam = frame.upcomingTeamId
         ? TeamSchedulePolicy.resolve(frame.upcomingTeamId, root.pickerTeams, root.enabledLeagues) : null
+      if (frame.fromScheduleDetails && !validTeam) {
+        if (!root.goBack()) root.recalculatePanelHeight()
+        return
+      }
       root.upcomingTeamId = validTeam ? validTeam.id : ""
       root.upcomingViewId = validTeam ? AgendaPresentation.normalizeView(frame.upcomingViewId) : "upcoming"
       root.upcomingViewContexts = frame.upcomingViewContexts || []
@@ -677,16 +713,13 @@ Panel {
       root.upcomingWindowStart = frame.upcomingWindowStart || root.todayDateKey
       root.upcomingBrowseDate = frame.upcomingBrowseDate || root.todayDateKey
       root.upcomingReturnContext = frame.upcomingContext || null
+      if (validTeam && frame.upcomingSnapshot) {
+        root.upcomingLocalError = ""
+        root.retainedUpcomingState = frame.upcomingSnapshot
+      }
       root.showSchedule()
-      root.requestUpcoming(false)
+      if (!validTeam || !frame.upcomingSnapshot) root.requestUpcoming(false)
     }
-    root.recalculatePanelHeight()
-    root.deferPanelCallback(function() {
-      scoreChrome.forceLayout()
-      contentColumn.forceLayout()
-      root.restoreResultPosition(true, frame)
-      if (!root.scheduleOpen && root.detailOpen) gameDetailView.restoreContext(frame.detailContext)
-    })
   }
 
   function restorePendingResultFocus() {
@@ -876,7 +909,7 @@ Panel {
   function syncDetailSnapshot() {
     if (!root.detailOpen || !root.fetchService) return
     var resolved = GameDetailState.resolve({game: root.detailGame, dateKey: root.detailDateKey,
-      lastSuccessAt: root.detailLastSuccessAt}, root.detailLeagueStates(root.detailGame),
+      lastSuccessAt: root.detailLastSuccessAt, scheduleSource: root.detailScheduleSource}, root.detailLeagueStates(root.detailGame),
       root.selectedDateKey, root.ambientNowMs)
     // Cache only the newest resolved identity. Keep this event-driven so no
     // presentation binding writes back into its own dependencies.
@@ -968,9 +1001,32 @@ Panel {
     if (!game || game.isValid !== true) return
     root.clearNotificationGame()
     if (!root.detailOpen) root.pushNavigation(root.captureNavigationContext())
+    root.detailScheduleSource = null
+    root.showGameDetail(game, root.selectedDateKey, "")
+  }
+
+  function openScheduleGameDetail(entry, stale) {
+    if (!root.opened || !root.scheduleOpen || (!root.favoriteAgendaOpen && !root.upcomingTeamId)
+        || !entry?.game || entry.game.isValid !== true || !DateModel.isDateKey(entry.dateKey)) return
+    var frame = root.captureNavigationContext()
+    frame.fromScheduleDetails = true
+    if (!root.favoriteAgendaOpen) frame.upcomingSnapshot = root.upcomingScheduleState
+    root.pushNavigation(frame)
+    root.clearNotificationGame()
+    // Keep the admitted schedule/session alive while details covers its view.
+    // Back can restore its cached viewport without canceling or loading it.
+    root.scheduleGeneration++
+    root.scheduleOpen = false
+    root.favoriteAgendaOpen = false
+    root.upcomingReturnContext = null
+    root.detailScheduleSource = {timeKnown: entry.timeKnown !== false, stale: stale === true}
+    root.showGameDetail(entry.game, entry.dateKey, frame.upcomingSnapshot?.lastSuccessAt || "")
+  }
+
+  function showGameDetail(game, dateKey, lastSuccessAt) {
     root.closeGameActions()
-    root.detailDateKey = root.selectedDateKey
-    root.detailLastSuccessAt = ""
+    root.detailDateKey = dateKey
+    root.detailLastSuccessAt = lastSuccessAt
     root.detailGame = game
     root.detailOpen = true
     root.syncDetailSnapshot()
@@ -988,6 +1044,7 @@ Panel {
     if (root.goBack()) return
     root.detailOpen = false
     root.detailGame = null
+    root.detailScheduleSource = null
     root.tabStripFocused = false
     root.recalculatePanelHeight()
     root.deferPanelCallback(function() { keyCatcher.forceActiveFocus() })
@@ -2327,6 +2384,7 @@ Panel {
               root.requestUpcoming(false)
             }
             onDateSelected: function(dateKey) { root.jumpToUpcomingDate(dateKey) }
+            onDetailsRequested: function(entry, stale) { root.openScheduleGameDetail(entry, stale) }
             onRetryRequested: root.requestUpcoming(true)
             onCloseRequested: root.closeSchedule()
           }
@@ -2361,6 +2419,7 @@ Panel {
             onWindowRequested: function(direction) { root.changeFavoriteAgendaWindow(direction) }
             onLoadRequested: root.loadFavoriteAgenda()
             onDayRequested: function(dateKey, leagueId) { root.viewFavoriteAgendaDay(dateKey, leagueId) }
+            onDetailsRequested: function(entry, stale) { root.openScheduleGameDetail(entry, stale) }
             onHelpRequested: root.openShortcutHelp()
             onHeaderFocusRequested: scheduleBackButton.forceActiveFocus()
           }
@@ -2967,6 +3026,8 @@ Panel {
             stale: root.detailState.stale
             loading: root.detailState.loading
             lastSuccessAt: root.detailState.lastSuccessAt
+            scheduleDateKey: root.detailScheduleSource ? root.detailDateKey : ""
+            scheduleTimeKnown: root.detailScheduleSource?.timeKnown !== false
             settingsStore: root.settingsStore
             currentTime: root.ambientNowMs
             onBackRequested: root.closeDetail()

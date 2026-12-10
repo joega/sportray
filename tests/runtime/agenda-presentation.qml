@@ -14,6 +14,7 @@ ShellRoot {
   property var fixture: ({team:[],global:[]})
   property int activations: 0
   property string selected: ""
+  property var detailRequests: []
   function readText(path) {
     var request = new XMLHttpRequest(); request.open("GET",Qt.resolvedUrl(path),false);request.send();return request.responseText
   }
@@ -47,6 +48,9 @@ ShellRoot {
       currentTime:Date.parse("2026-11-24T16:05:00Z")
       imageStore:logos
       onDateSelected:function(dateKey){root.activations++;root.selected=dateKey}
+      onDetailsRequested: function(entry, stale) {
+        root.detailRequests = root.detailRequests.concat([{entry: entry, stale: stale, context: calendar.captureContext()}])
+      }
       onViewSelected:function(value){
         viewId=value
         selectedDateKey=value==="results"?"2026-10-21":"2026-11-24"
@@ -74,6 +78,14 @@ ShellRoot {
         for(var row of rows()){
             var card=findChild(row,"scheduleMatchup")
             check(card&&card.scheduleCard,"Agenda lost its shared matchup card")
+            var details = findChild(row, "agendaDetails")
+            check(details && details.visible !== calendar.globalMode, "Details appeared on the wrong schedule surface")
+            if (details.visible) {
+              var actionPoint = details.mapToItem(card, 0, 0)
+              check(actionPoint.x >= 0 && actionPoint.x + details.width <= card.width + 1
+                && actionPoint.y >= 0 && actionPoint.y + details.height <= card.height + 1,
+                "Details exceeded its matchup card")
+            }
             if(row.sectionLabel){
               var heading=findChild(row,"gameGroupHeading"), label=findChild(heading,"gameGroupLabel")
               check(heading&&label&&label.paintedWidth<=heading.width+1&&label.paintedHeight<=heading.height+1,
@@ -265,6 +277,25 @@ ShellRoot {
           check(Math.abs(calendar.captureContext().scrollY-snapshot.scrollY)<1,"Restoration lost agenda scroll: "+JSON.stringify(snapshot)+" -> "+JSON.stringify(calendar.captureContext()))
           last=rows()[rows().length-1];mouseClick(last,last.width/2,last.height*.75,Qt.LeftButton,Qt.NoModifier,20);wait(20)
           check(root.activations===before+2,"Pointer agenda action fired more than once")
+          last.forceActiveFocus();keyClick(Qt.Key_Tab);wait(30)
+          var details = findChild(last, "agendaDetails")
+          check(details.activeFocus && details.Accessible.name.indexOf(last.game.homeTeam.shortName) !== -1,
+            "Tab could not reach accessible Details")
+          keyClick(Qt.Key_Return);wait(20)
+          var detailRequest = root.detailRequests[0]
+          check(root.detailRequests.length === 1 && root.activations === before + 2,
+            "Keyboard Details emitted unexpected intents: " + root.detailRequests.length + " Details; " + root.activations + " View day")
+          check(detailRequest.entry.game.id === last.gameId && detailRequest.entry.dateKey === last.dateKey,
+            "Details did not carry its normalized entry")
+          check(detailRequest.context.gameId === last.gameId && detailRequest.context.focusKind === "agenda-details",
+            "Details activation captured the wrong focus: " + JSON.stringify(detailRequest.context))
+          calendar.visible = false; wait(20); calendar.visible = true
+          calendar.restoreContext(detailRequest.context); wait(80)
+          check(details.activeFocus && Math.abs(calendar.captureContext().scrollY - detailRequest.context.scrollY) < 1,
+            "Returning from Details lost its action focus or viewport")
+          details.Accessible.pressAction();wait(20)
+          check(root.detailRequests.length === 2 && root.activations === before + 2,
+            "Assistive Details press also triggered View day")
           calendar.focusCalendar();wait(30)
           var reached={}, focusTrail=[]
           for(var n=0;n<40;n++){
@@ -291,6 +322,13 @@ ShellRoot {
           checkColumns();capture("agenda-results")
           rows()[0].forceActiveFocus();before=root.activations;keyClick(Qt.Key_Return)
           check(root.activations===before+1&&root.selected==="2026-11-24","Results View day lost exact date")
+          calendar.scheduleState = Object.assign({}, calendar.scheduleState, {stale: true}); wait(30)
+          var resultDetails = findChild(rows()[0], "agendaDetails")
+          resultDetails.forceActiveFocus(); wait(20)
+          mouseClick(resultDetails, resultDetails.width / 2, resultDetails.height / 2); wait(20)
+          check(root.detailRequests.length === 3 && root.activations === before + 1
+            && root.detailRequests[2].entry.game.id === rows()[0].gameId && root.detailRequests[2].stale,
+            "Pointer Details lost the retained result or also triggered View day")
           calendar.scheduleState=Object.assign({},calendar.scheduleState,{entries:[]});wait(30)
           check(calendar.agendaEntries.length===0,"Empty results retained obsolete games")
           check(items(calendar,function(item){return item.visible&&"text"in item&&item.text==="No completed games are listed in this range."},[]).length===1,"Empty results lost truthful recovery copy")
