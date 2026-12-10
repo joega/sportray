@@ -228,11 +228,12 @@ function buildTestDelivery() {
 
 // Same typed Notify payload as Omarchy's helper, sent by one bounded process.
 // No shell or helper descendants can outlive the notification service.
-function notificationArgv(headline, description) {
+function notificationArgv(headline, description, actionKey) {
+  var actions = actionKey ? ["2", actionKey, "Open game"] : ["0"];
   return ["/usr/bin/busctl", "--user", "--timeout=5s", "--", "call",
     "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
     "org.freedesktop.Notifications", "Notify", "susssasa{sv}i",
-    "Sportray", "0", "", headline, description, "0", "1", "urgency", "y", "1", "-1"];
+    "Sportray", "0", "", headline, description].concat(actions, ["1", "urgency", "y", "1", "-1"]);
 }
 
 function helperOutcome(exitCode, exitStatus) {

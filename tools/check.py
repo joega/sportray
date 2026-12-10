@@ -430,10 +430,13 @@ def build_steps(root: Path, profile: str, node: str | None = None) -> list[Step]
         "rendered-views": ("VIEWS_TEST PASS",), "score-change-presentation": tuple("SCORE_CHANGE_PASS " + case for case in CASES),
         "service-lifecycle": (), "settings-store": (), "setup-presentation": tuple("SETUP_PRESENTATION_PASS " + case for case in CASES),
         "status-notice": tuple("STATUS_NOTICE_PASS " + case for case in CASES),
-        "ticker-presentation": tuple("TICKER_PRESENTATION_PASS " + case for case in CASES), "notification-delivery": ()}
+        "ticker-presentation": tuple("TICKER_PRESENTATION_PASS " + case for case in CASES),
+        "notification-delivery": (), "notification-action-listener": ()}
     for name, markers in native.items():
         path = root / "tests" / ("test-" + name + ".py")
-        steps.append(Step(name, (python, str(path)), "omarchy", "unittest", 240, method_count(path), native_markers=markers))
+        interpreter = "/usr/bin/python3" if name == "notification-action-listener" else python
+        steps.append(Step(name, (interpreter, str(path)), "omarchy", "unittest", 240,
+            method_count(path), native_markers=markers))
     for case in CASES:
         steps.append(Step("ui-" + case, (python, "tests/test-ui-presentation.py"), "omarchy", "unittest", 180,
             native_markers=("UI_PRESENTATION_PASS " + case,), env={"SPORTRAY_UI_CASE": case}))
@@ -449,7 +452,7 @@ def preflight(runner: ValidationRunner, steps: list[Step]) -> list[Step]:
     if runner.profile in {"qt", "omarchy"}:
         required.append("/usr/lib/qt6/bin/qmltestrunner")
     if runner.profile == "omarchy":
-        required += ["/usr/bin/quickshell", "/usr/lib/qt6/bin/qmllint", "omarchy", "jq", "fc-match"]
+        required += ["/usr/bin/quickshell", "/usr/lib/qt6/bin/qmllint", "/usr/bin/dbus-daemon", "omarchy", "jq", "fc-match"]
     missing = [name for name in required if not shutil.which(name)]
     if missing:
         raise ValueError("Missing dependencies for " + runner.profile + ": " + ", ".join(missing))

@@ -263,7 +263,10 @@ ShellRoot {
     property bool calendarFeatureEnabled: false
     property double nowMs: root.demoNow
     property string todayDateKey: root.sample ? root.sample.dateKey : ""
+    readonly property string ambientScoreDateKey: todayDateKey
     property string selectedDateKey: todayDateKey
+    property int dateSelections: 0
+    onSelectedDateKeyChanged: dateSelections++
     function registerPanel() { return "readme" }
     function updatePanel(token, open, league) {}
     function unregisterPanel(token) {}
@@ -1512,6 +1515,82 @@ ShellRoot {
         same(probe.height, singleLineHeight, "Group heading retained obsolete wrapped height")
         probe.destroy()
       }
+      function checkNotificationGame(panel) {
+        var states = fetch.leagueStates
+        var settings = store.settings
+        var refreshCalls = fetch.refreshCalls
+        var scheduleCalls = fetch.upcomingRequests.length + fetch.globalRequests.length + fetch.favoriteAgendaRequests.length
+        var source = root.sample.games.find(function(game) { return game.league === "nhl" })
+        var date = DateModel.addDays(service.todayDateKey, -1)
+        var target = {gameId: source.id, league: source.league, dateKey: date}
+        var game = Object.assign({}, source, {awayScore: 99,
+          startTime: new Date(date + "T12:00:00").toISOString()})
+        function setLeagueGames(games, loading) {
+          fetch.leagueStates = states.map(function(state) {
+            return state.leagueId === target.league ? Object.assign({}, state, {games: games,
+              hasData: !loading, loading: loading, stale: false, errorCode: "", errorSummary: ""}) : state
+          })
+        }
+
+        panel.close()
+        panel.openNotificationGame({gameId: "", league: target.league, dateKey: date})
+        check(!panel.opened, "An invalid notification target opened the popup")
+        var dateSelections = service.dateSelections
+        panel.openNotificationGame(target)
+        settle(panel)
+        check(panel.opened && !panel.detailOpen && panel.pendingNotificationGame,
+          "Notification did not open the panel and wait for the intended slate")
+        same(panel.selectedDateKey, date, "Notification opened the wrong local calendar date")
+        same(service.dateSelections, dateSelections + 1, "Opening the old game changed the date more than once")
+        setLeagueGames([source, game], false)
+        settle(panel)
+        check(panel.detailOpen, "The notification did not resolve to game details when its slate arrived")
+        same(panel.detailState.game.id, target.gameId, "Notification opened a different matchup")
+        same(panel.detailState.game.awayScore, 99, "A repeated ID overwrote the notified game's slate")
+        same(panel.detailDateKey, date)
+        same(panel.returnLabel, "Back to Following")
+        setLeagueGames([source], false)
+        settle(panel)
+        check(panel.detailState.missing && panel.detailState.game.awayScore === 99,
+          "The detail lost its last update or switched dates when the game was removed")
+        naturalKey(panel, Qt.Key_Escape)
+        check(panel.opened && !panel.detailOpen && panel.activeDestination === "following", "Back missed the Scores view")
+        same(panel.selectedDateKey, date, "Back lost the notified date")
+        same(service.dateSelections, dateSelections + 1, "Back selected another date")
+
+        panel.openNotificationGame(target)
+        settle(panel)
+        check(!panel.detailOpen && textItem(panel.testChrome, "This game is no longer listed. Showing scores for this date."),
+          "An older duplicate ID defeated the visible missing-game fallback")
+        same(service.dateSelections, dateSelections + 1, "A same-day click initiated a new date selection")
+        setLeagueGames([], true)
+        panel.openNotificationGame(target)
+        settle(panel)
+        check(panel.pendingNotificationGame, "An incomplete slate was treated as missing")
+        store.settings = Object.assign({}, settings, {enabledLeagues: settings.enabledLeagues.filter(function(id) {
+          return id !== target.league
+        })})
+        settle(panel)
+        check(!panel.detailOpen && textItem(panel.testChrome, "This league is turned off. Showing scores for this date."),
+          "Disabling the pending league did not show the scores fallback")
+        store.settings = settings
+
+        panel.openNotificationGame(target)
+        settle(panel)
+        panel.selectDate(service.todayDateKey)
+        setLeagueGames([source, game], false)
+        settle(panel)
+        check(!panel.detailOpen && !panel.pendingNotificationGame && !panel.notificationGameNotice,
+          "Pending notification interrupted the user's subsequent date selection")
+        fetch.leagueStates = states
+        panel.close()
+        panel.open()
+        settle(panel)
+        same(fetch.refreshCalls, refreshCalls, "Notification navigation forced a refresh")
+        same(fetch.upcomingRequests.length + fetch.globalRequests.length + fetch.favoriteAgendaRequests.length,
+          scheduleCalls, "Notification navigation started a schedule fetch")
+      }
+
       function checkProductionDirection(panel) {
         panel.selectDestination("following")
         panel.setFollowingFilter("all")
@@ -1753,6 +1832,7 @@ ShellRoot {
           capture("following")
           checkGameGroupHeadings(panel)
           checkProductionDirection(panel)
+          checkNotificationGame(panel)
           checkFavoriteTeamLogos(panel)
           checkFavoriteReview(panel)
           checkTeamTabs(panel)

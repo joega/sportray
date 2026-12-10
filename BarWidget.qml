@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import qs.Commons
 import qs.Ui
 import "model/BarPresentation.js" as BarPresentation
@@ -50,6 +51,11 @@ BarWidget {
   readonly property bool barHasLiveFavorite: root.barPresentation.hasLiveFavorite === true
   readonly property bool barHasUpcomingFavorite: root.barPresentation.hasUpcomingFavorite === true
   readonly property bool opened: panelLoader.item ? panelLoader.item.opened === true : false
+  readonly property bool notificationPanelReady: !!panelLoader.item && root.notificationScreenName !== ""
+  readonly property string notificationScreenName: {
+    var window = fullButton.QsWindow.window
+    return window && window.screen ? window.screen.name : ""
+  }
   readonly property bool popoutSwitchClosing: panelLoader.item
     ? panelLoader.item.popoutSwitchClosing === true : false
 
@@ -103,6 +109,23 @@ BarWidget {
 
   function open() {
     if (panelLoader.item) panelLoader.item.open()
+  }
+
+  function openGameFromNotification(target) {
+    if (!root.notificationPanelReady || !root.bar || typeof root.bar.moduleWidgets !== "function") return
+    var widgets = root.bar.moduleWidgets(root.moduleName).filter(function(widget) {
+      return widget && widget.notificationPanelReady
+    })
+    var focused = Hyprland.focusedMonitor
+    var destination = widgets.find(function(widget) { return widget.opened })
+      || widgets.find(function(widget) { return focused && widget.notificationScreenName === focused.name })
+      || widgets[0]
+    if (destination === root) panelLoader.item.openNotificationGame(target)
+  }
+
+  Connections {
+    target: root.sharedService.notificationService
+    function onGameActionRequested(target) { root.openGameFromNotification(target) }
   }
 
   function close() {

@@ -252,6 +252,8 @@ context, while the ticker scrolls live scores, upcoming games, and recent finals
   open the scores panel. Games without a safe provider link keep the panel action.
 - Under **Settings → Notifications**, independently choose game starts, score
   changes, and finals, plus optional pregame reminders and close-game alerts.
+- Select **Open game** on an alert to open that matchup on its scheduled local
+  date. If the game is unavailable, Sportray opens the scores for that date.
 - **Send test notification** previews the Omarchy notification channel.
 
 Alerts follow favorite teams and watched games. Requests adapt to the slate and
@@ -388,7 +390,7 @@ python3 tools/check.py --profile omarchy --jobs 2 --artifacts /tmp/sportray-omar
 | --- | --- | --- |
 | `portable` | Linux, Python 3, Node.js, Git, Bash and standard Unix tools | Provider and policy fixtures, storage/transport/image helpers, summon behavior, text safety, syntax, and validation-runner regressions. |
 | `qt` | Portable requirements plus Qt Quick, QtTest and `qmltestrunner` | Real Qt bindings and service transitions with deterministic process fixtures. |
-| `omarchy` | Qt requirements plus the installed Omarchy shell, Quickshell, `qmllint`, theme tools and fonts | Native isolated service/process tests, interaction and rendering fixtures in five layouts, actual shell imports, and plugin validation. |
+| `omarchy` | Qt requirements plus the installed Omarchy shell, Quickshell, `qmllint`, `dbus-daemon`, system PyGObject, theme tools and fonts | Native isolated service/process tests, notification actions on a private session bus, interaction and rendering fixtures in five layouts, actual shell imports, and plugin validation. |
 
 Missing dependencies, skipped tests, empty test runs, failures, and timeouts fail
 the selected profile. `--jobs 2` runs independent checks concurrently.

@@ -14,6 +14,8 @@ import "../model/TransitionDetector.js" as TransitionDetector
 Item {
   id: root
 
+  signal gameActionRequested(var target)
+
   property var games: []
   property var settingsStore: null
   property var previousGames: []
@@ -27,6 +29,14 @@ Item {
   property bool stoppingDelivery: false
   property bool deliveryStarted: false
   readonly property var callbackOwner: LifecyclePolicy.createOwnerState()
+  readonly property string actionHelperPath: decodeURIComponent(
+    Qt.resolvedUrl("../scripts/notification-action-listener.py").toString().replace("file://", ""))
+  readonly property bool actionListenerWanted: root.settingsStore?.ready === true
+    && root.settingsStore.settings?.notifications?.enabled === true
+  property string actionSession: ""
+  property double actionSerial: 0
+  property var gameActions: []
+  property var sendingAction: null
 
   function applyQueue(result) {
     root.pendingDeliveries = result.pending
@@ -110,6 +120,7 @@ Item {
     if (!root.pendingDeliveries.length) return
     var next = root.pendingDeliveries[0].delivery
     root.pendingDeliveries = root.pendingDeliveries.slice(1)
+    var action = null
     if (next.event) {
       var store = root.settingsStore
       var game = root.currentGames().find(function(value) { return value.id === next.gameId })
@@ -120,12 +131,16 @@ Item {
         root.deferDrain()
         return
       }
+      root.startActionListener()
+      action = root.buildGameAction(game)
     }
     root.activeDelivery = next
     root.stoppingDelivery = false
     root.deliveryStarted = false
     root.deliveryOutcome = {status: "sending"}
-    notificationProcess.command = next.argv
+    root.sendingAction = action
+    notificationProcess.command = action
+      ? NotificationModel.notificationArgv(next.headline, next.description, action.key) : next.argv
     notificationProcess.running = true
     deliveryDeadline.restart()
   }
@@ -134,10 +149,80 @@ Item {
     if (!root.activeDelivery) return
     deliveryDeadline.stop()
     deliveryKill.stop()
+    var action = root.sendingAction
+    root.sendingAction = null
     root.activeDelivery = null
     root.deliveryOutcome = {status: status, exitCode: exitCode}
     if (status !== "delivered") console.warn("Sportray notification helper failed", status, exitCode)
+    if (status === "delivered" && action && action.id > 0) {
+      // The daemon owns notification lifetimes. Retain a bounded set for
+      // actionable notifications in this daemon session only.
+      root.gameActions = root.gameActions.slice(-63).concat([action])
+      if (action.requestedId === action.id) root.openGameAction(action.id, action.key)
+    }
     root.deferDrain()
+  }
+
+  function startActionListener() {
+    if (root.actionListenerWanted && !actionListener.running) actionListener.running = true
+  }
+
+  function setActionSession(session) {
+    if (root.actionSession === session) return
+    root.actionSession = session
+    root.actionSerial = 0
+    root.gameActions = []
+    root.sendingAction = null
+  }
+
+  function buildGameAction(game) {
+    if (!root.actionListenerWanted || !root.actionSession || root.actionSerial >= 9999999999
+        || game.isValid !== true || typeof game.league !== "string" || !game.league
+        || typeof game.id !== "string" || !game.id.startsWith(game.league + ":")
+        || game.id.length <= game.league.length + 1 || typeof game.startTime !== "string") return null
+    var dateKey = DateModel.dateKeyFromTimestamp(game.startTime)
+    if (!DateModel.isDateKey(dateKey)) return null
+    root.actionSerial++
+    return {
+      key: "sportray.open-game." + root.actionSession + "." + root.actionSerial,
+      target: {gameId: game.id, league: game.league, dateKey: dateKey},
+      id: 0,
+      requestedId: 0
+    }
+  }
+
+  function readActionFrame(line) {
+    if (!root.actionListenerWanted) return
+    var session = /^ready ([0-9a-f]{32})$/.exec(line)
+    if (session) {
+      root.setActionSession(session[1])
+      return
+    }
+    if (line === "unavailable") {
+      root.setActionSession("")
+      return
+    }
+    var activation = /^open ([1-9][0-9]{0,9}) (sportray\.open-game\.([0-9a-f]{32})\.[1-9][0-9]{0,9})$/.exec(line)
+    if (activation && activation[3] === root.actionSession && Number(activation[1]) <= 4294967295)
+      root.openGameAction(Number(activation[1]), activation[2])
+  }
+
+  function readDeliveryReceipt(line) {
+    var receipt = /^u ([1-9][0-9]{0,9})$/.exec(line)
+    if (root.sendingAction && receipt && Number(receipt[1]) <= 4294967295)
+      root.sendingAction.id = Number(receipt[1])
+  }
+
+  function openGameAction(id, key) {
+    var index = root.gameActions.findIndex(function(action) { return action.id === id && action.key === key })
+    if (index < 0) {
+      // A click may arrive before the Notify process has drained its reply.
+      if (root.sendingAction && root.sendingAction.key === key) root.sendingAction.requestedId = id
+      return
+    }
+    var action = root.gameActions[index]
+    root.gameActions = root.gameActions.slice(0, index).concat(root.gameActions.slice(index + 1))
+    root.gameActionRequested(action.target)
   }
 
   function deferDrain() {
@@ -160,19 +245,41 @@ Item {
   }
 
   onGamesChanged: root.handleGamesChanged()
+  onActionListenerWantedChanged: {
+    if (root.actionListenerWanted) root.startActionListener()
+    else {
+      root.setActionSession("")
+      actionListener.running = false
+    }
+  }
 
   Connections {
     target: root.settingsStore
     function onReadyChanged() { root.handleGamesChanged() }
   }
 
-  Component.onCompleted: root.handleGamesChanged()
+  Component.onCompleted: {
+    root.handleGamesChanged()
+    root.startActionListener()
+  }
+
+  Process {
+    id: actionListener
+    command: ["/usr/bin/python3", "-I", "-B", root.actionHelperPath]
+    stdout: SplitParser {
+      onRead: data => root.readActionFrame(data)
+    }
+    onRunningChanged: if (!running) root.setActionSession("")
+  }
 
   Process {
     id: notificationProcess
     objectName: "notificationProcess"
     running: false
 
+    stdout: SplitParser {
+      onRead: data => root.readDeliveryReceipt(data)
+    }
     onStarted: root.deliveryStarted = true
     onRunningChanged: if (!running) root.deferDrain()
     onExited: function(exitCode, exitStatus) {
@@ -203,6 +310,7 @@ Item {
     deliveryDeadline.stop()
     deliveryKill.stop()
     root.pendingDeliveries = []
+    if (actionListener.running) actionListener.running = false
     if (notificationProcess.running) notificationProcess.running = false
   }
 }

@@ -104,10 +104,12 @@ Panel {
   property var detailGame: null
   property string detailDateKey: ""
   property string detailLastSuccessAt: ""
+  property var pendingNotificationGame: null
+  property string notificationGameNotice: ""
   readonly property var detailState: GameDetailState.resolve(root.detailOpen
     ? {game: root.detailGame, dateKey: root.detailDateKey,
       lastSuccessAt: root.detailLastSuccessAt} : null,
-    root.fetchService ? root.fetchService.leagueStates : [], root.selectedDateKey, root.ambientNowMs)
+    root.detailLeagueStates(root.detailGame), root.selectedDateKey, root.ambientNowMs)
 
   property string utilityReturnDestination: "following"
   property bool utilityReturnTabFocused: true
@@ -172,6 +174,7 @@ Panel {
 
   onCalendarOpenChanged: {
     if (!root.calendarFeatureEnabled && root.calendarOpen) root.calendarOpen = false
+    if (root.calendarOpen) root.clearNotificationGame()
     if (root.fetchService)
       root.fetchService.calendarOpen = root.calendarFeatureEnabled && root.calendarOpen
   }
@@ -745,6 +748,7 @@ Panel {
       root.deferPanelCallback(function() { if (root.scheduleOpen) root.requestUpcoming(false) })
   }
   onEnabledLeaguesChanged: {
+    if (root.pendingNotificationGame) root.deferPanelCallback(root.resolveNotificationGame)
     if (root.scheduleOpen && root.scheduleSurface === "calendar")
       root.deferPanelCallback(function() { if (root.scheduleOpen) root.requestUpcoming(false) })
   }
@@ -860,10 +864,19 @@ Panel {
     root.selectDate(target)
   }
 
+  function detailLeagueStates(game) {
+    if (!root.detailOpen || !game || !root.fetchService) return []
+    var state = root.fetchService.leagueStates.find(function(state) { return state.leagueId === game.league })
+    if (!state) return []
+    // Use the day-filtered scores for identity and the raw state for freshness.
+    var scores = root.scoreboard.leagueStates.find(function(state) { return state.leagueId === game.league })
+    return [Object.assign({}, state, {games: scores ? scores.games : []})]
+  }
+
   function syncDetailSnapshot() {
     if (!root.detailOpen || !root.fetchService) return
     var resolved = GameDetailState.resolve({game: root.detailGame, dateKey: root.detailDateKey,
-      lastSuccessAt: root.detailLastSuccessAt}, root.fetchService.leagueStates,
+      lastSuccessAt: root.detailLastSuccessAt}, root.detailLeagueStates(root.detailGame),
       root.selectedDateKey, root.ambientNowMs)
     // Cache only the newest resolved identity. Keep this event-driven so no
     // presentation binding writes back into its own dependencies.
@@ -874,11 +887,86 @@ Panel {
 
   Connections {
     target: root.fetchService
-    function onLeagueStatesChanged() { root.syncDetailSnapshot() }
+    function onLeagueStatesChanged() {
+      root.syncDetailSnapshot()
+      if (root.pendingNotificationGame) root.deferPanelCallback(root.resolveNotificationGame)
+    }
+  }
+
+  function clearNotificationGame() {
+    if (root.pendingNotificationGame) notificationGameDeadline.stop()
+    root.pendingNotificationGame = null
+    root.notificationGameNotice = ""
+  }
+
+  function openNotificationGame(target) {
+    if (!target || !LeagueCatalog.getLeague(target.league) || !DateModel.isDateKey(target.dateKey)
+        || typeof target.gameId !== "string" || !target.gameId.startsWith(target.league + ":")
+        || target.gameId.length <= target.league.length + 1) return
+    root.clearNotificationGame()
+    if (!root.opened) {
+      root.activeDestination = "following"
+      root.open()
+    }
+    shortcutPopup.close()
+    leaguePicker.close()
+    if (root.scheduleOpen) {
+      root.leaveScheduleForPrimaryPage()
+      root.endFavoriteAgendaSession()
+    }
+    root.settingsOpen = false
+    root.utilityReturnContext = null
+    root.detailOpen = false
+    root.detailGame = null
+    root.navigationStack = []
+    root.selectDestination("following")
+    root.setFollowingTeam("")
+    root.setFollowingFilter("all")
+    // Keep the normal date-cache, pacing and cooldown path for the whole slate.
+    var previousStates = root.fetchService && target.dateKey !== root.selectedDateKey
+      ? root.fetchService.leagueStates : null
+    root.selectDate(target.dateKey)
+    root.pendingNotificationGame = {gameId: target.gameId, league: target.league,
+      dateKey: target.dateKey, previousStates: previousStates}
+    root.notificationGameNotice = "Looking for the game…"
+    notificationGameDeadline.restart()
+    root.deferPanelCallback(root.resolveNotificationGame)
+    root.deferPanelCallback(function() { if (!keyCatcher.blocked) keyCatcher.forceActiveFocus() })
+  }
+
+  function finishNotificationGame(message) {
+    root.clearNotificationGame()
+    root.notificationGameNotice = message
+  }
+
+  function resolveNotificationGame() {
+    var target = root.pendingNotificationGame
+    if (!target || !root.opened || root.selectedDateKey !== target.dateKey) return
+    if (root.enabledLeagues.indexOf(target.league) === -1) {
+      root.finishNotificationGame("This league is turned off. Showing scores for this date.")
+      return
+    }
+    var states = root.fetchService ? root.fetchService.leagueStates : []
+    if (states === target.previousStates) return
+    var game = root.normalizedGames.find(function(game) {
+      return game.id === target.gameId && game.league === target.league
+        && DateModel.dateKeyFromTimestamp(game.startTime) === target.dateKey
+    })
+    if (game) {
+      root.openGameDetail(game)
+      return
+    }
+    var state = states.find(function(state) { return state.leagueId === target.league })
+    if (!state || state.loading) return
+    if (state.errorCode)
+      root.finishNotificationGame("Game details are temporarily unavailable. Showing scores for this date.")
+    else if (state.hasData)
+      root.finishNotificationGame("This game is no longer listed. Showing scores for this date.")
   }
 
   function openGameDetail(game) {
     if (!game || game.isValid !== true) return
+    root.clearNotificationGame()
     if (!root.detailOpen) root.pushNavigation(root.captureNavigationContext())
     root.closeGameActions()
     root.detailDateKey = root.selectedDateKey
@@ -1120,6 +1208,7 @@ Panel {
   function setFollowingTeam(teamId) {
     var next = root.followingTeams.some(function(team) { return team.id === teamId }) ? teamId : ""
     if (next === root.followingTeamId) return
+    root.clearNotificationGame()
     root.closeGameActions()
     root.saveResultPosition(root.activeDestination)
     root.resultActionFocus = ""
@@ -1134,6 +1223,7 @@ Panel {
   function setFollowingFilter(filterId) {
     var next = FollowingPresentation.normalizeFilter(filterId)
     if (next !== root.followingFilterId) {
+      root.clearNotificationGame()
       root.resultActionFocus = ""
       root.pendingResultFocus = null
       root.closeGameActions()
@@ -1325,6 +1415,7 @@ Panel {
   onOpenedChanged: {
     root.syncSharedContext()
     if (!root.opened) {
+      root.clearNotificationGame()
       shortcutPopup.close()
       root.lastContentFocus = null
       root.helpReturnFocus = null
@@ -1371,6 +1462,7 @@ Panel {
   }
 
   onSelectedDateKeyChanged: {
+    root.clearNotificationGame()
     root.resultActionFocus = ""
     root.selectedRowIndex = -1
     root.selectedRowId = ""
@@ -1379,6 +1471,7 @@ Panel {
   }
 
   onActiveDestinationChanged: {
+    root.clearNotificationGame()
     root.resultActionFocus = ""
     root.standingsOpen = false
     root.calendarOpen = false
@@ -1399,7 +1492,10 @@ Panel {
   }
 
   onStandingsOpenChanged: {
-    if (root.standingsOpen) root.hideSchedule()
+    if (root.standingsOpen) {
+      root.clearNotificationGame()
+      root.hideSchedule()
+    }
     root.selectedRowIndex = -1
     root.selectedRowId = ""
     root.recalculatePanelHeight()
@@ -1424,7 +1520,10 @@ Panel {
   }
 
   onSettingsOpenChanged: {
-    if (root.settingsOpen) root.hideSchedule()
+    if (root.settingsOpen) {
+      root.clearNotificationGame()
+      root.hideSchedule()
+    }
     root.deferPanelCallback(root.recalculatePanelHeight)
     root.syncSharedContext()
   }
@@ -1432,6 +1531,14 @@ Panel {
   onTabItemsChanged: if (root.destinationIndex(root.activeDestination) === 0
                          && root.activeDestination !== "following")
     root.activeDestination = "following"
+
+  onScheduleOpenChanged: if (root.scheduleOpen) root.clearNotificationGame()
+
+  Timer {
+    id: notificationGameDeadline
+    interval: 12000
+    onTriggered: root.finishNotificationGame("Game details are temporarily unavailable. Showing scores for this date.")
+  }
 
   function close() {
     shortcutPopup.close()
@@ -2488,6 +2595,13 @@ Panel {
                   projection: root.followingProjection
                   onFilterSelected: function(filterId) { root.setFollowingFilter(filterId) }
                 }
+              }
+
+              StatusNotice {
+                objectName: "notificationGameNotice"
+                width: parent.width
+                notice: ({visible: root.notificationGameNotice !== "", summary: root.notificationGameNotice})
+                onBoundsChanged: root.deferPanelCallback(root.recalculatePanelHeight)
               }
             }
 
