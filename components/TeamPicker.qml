@@ -19,6 +19,7 @@ Item {
   property var settings: null
   property int settingsRevision: 0
   property int cursorIndex: 0
+  property string movingTeamId: ""
   property string query: ""
   property string leagueFilter: "all"
   property var callbackOwner: null
@@ -129,6 +130,40 @@ Item {
     teamList.positionViewAtIndex(root.cursorIndex, ListView.Contain)
   }
 
+  function revealTeam(teamId) {
+    var index = root.visibleTeams.findIndex(function(team) { return team.id === teamId })
+    if (index < 0) return
+    root.cursorIndex = index
+    root.ensureCursorVisible()
+  }
+
+  function canMoveFavorite(team, direction) {
+    if (!team || root.settings?.ready !== true || typeof root.settings.moveFavoriteTeam !== "function") return false
+    var index = root.favoriteIds.indexOf(team.id)
+    return index >= 0 && (direction === "up" ? index > 0 : index < root.favoriteIds.length - 1)
+  }
+
+  function moveFavorite(team, direction) {
+    if (!root.canMoveFavorite(team, direction)) return
+    root.movingTeamId = team.id
+    if (!root.settings.moveFavoriteTeam(team.id, direction)) {
+      root.movingTeamId = ""
+      return
+    }
+    root.revealTeam(team.id)
+    root.browseTeams()
+    root.deferCallback(function() {
+      if (root.movingTeamId !== team.id) return
+      root.revealTeam(team.id)
+      root.movingTeamId = ""
+    })
+  }
+
+  function reorderCursor(delta) {
+    var team = PickerModel.teamAt(root.visibleTeams, root.cursorIndex)
+    root.moveFavorite(team, delta < 0 ? "up" : "down")
+  }
+
   function deferCallback(callback) {
     if (typeof callback !== "function") return
     var owner = root.callbackOwner || root.localCallbackOwner
@@ -147,15 +182,7 @@ Item {
       if (changed === false) return
       // Favoriting reorders the list. Keep the cursor on the team the user
       // just changed rather than silently selecting the replacement index.
-      root.deferCallback(function() {
-        for (var i = 0; i < root.visibleTeams.length; i++) {
-          if (root.visibleTeams[i].id === team.id) {
-            root.cursorIndex = i
-            root.ensureCursorVisible()
-            return
-          }
-        }
-      })
+      root.deferCallback(function() { root.revealTeam(team.id) })
     }
   }
 
@@ -229,6 +256,7 @@ Item {
   // destination is hidden. Release it explicitly so the panel key catcher
   // receives the next shortcut after Escape/Back returns to scores.
   onVisibleChanged: if (!root.visible) {
+    root.movingTeamId = ""
     searchInput.focus = false
     clearButton.focus = false
     reviewLeaguesButton.focus = false
@@ -484,6 +512,8 @@ Item {
         id: teamDelegate
         required property var modelData
         required property int index
+        objectName: "favoritePickerTeam-" + modelData.id
+        readonly property string teamName: modelData.name || modelData.shortName || modelData.abbreviation || "Unnamed team"
         readonly property string logoSource: root.imageStore && modelData.logoUrl
           ? root.imageStore.sourceFor(modelData.logoUrl) : ""
         width: teamList.width
@@ -504,7 +534,7 @@ Item {
           Row {
             anchors.fill: parent
             anchors.leftMargin: Style.spacing.md
-            anchors.rightMargin: Style.spacing.md
+            anchors.rightMargin: Style.spacing.md + (orderControls.visible ? orderControls.width + Style.spacing.xs : 0)
             spacing: Style.spacing.sm
 
             Item {
@@ -551,7 +581,7 @@ Item {
               Text {
                 textFormat: Text.PlainText
                 width: parent.width
-                text: modelData.name || modelData.shortName || modelData.abbreviation || "Unnamed team"
+                text: teamDelegate.teamName
                 color: visual.ink
                 font.family: Typography.family
                 font.pixelSize: visual.body
@@ -594,19 +624,57 @@ Item {
           }
 
           MouseArea {
-            anchors.fill: parent
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.rightMargin: orderControls.visible ? orderControls.width + Style.spacing.md : 0
             hoverEnabled: true
-            onEntered: root.cursorIndex = index
+            onEntered: if (!root.movingTeamId) root.cursorIndex = index
             onClicked: root.activateIndex(index)
           }
 
-          Accessible.name: (modelData.name || modelData.shortName || modelData.abbreviation || "Unnamed team")
+          Accessible.name: teamDelegate.teamName
             + (root.isFavorite(modelData) ? ", selected favorite team" : ", not selected")
             + (root.isFavorite(modelData) && !root.teamLeagueEnabled(modelData) ? ". League disabled; enable it in Review leagues for scores." : "")
           Accessible.role: Accessible.CheckBox
           Accessible.checkable: true
           Accessible.checked: root.isFavorite(modelData)
           Accessible.onToggleAction: root.activateIndex(index)
+        }
+
+        Row {
+          id: orderControls
+          anchors.right: parent.right
+          anchors.rightMargin: Style.spacing.md
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: Style.spacing.xs
+          visible: root.isFavorite(teamDelegate.modelData)
+
+          SemanticActionButton {
+            objectName: "favoriteMoveUp"
+            size: Style.space(30)
+            width: size
+            height: size
+            text: "↑"
+            textFontSize: Style.font.bodySmall
+            tooltipText: "Move up (Ctrl+Up)"
+            Accessible.name: "Move " + teamDelegate.teamName + " up"
+            enabled: root.canMoveFavorite(teamDelegate.modelData, "up")
+            onClicked: root.moveFavorite(teamDelegate.modelData, "up")
+          }
+          SemanticActionButton {
+            objectName: "favoriteMoveDown"
+            size: Style.space(30)
+            width: size
+            height: size
+            text: "↓"
+            textFontSize: Style.font.bodySmall
+            tooltipText: "Move down (Ctrl+Down)"
+            Accessible.name: "Move " + teamDelegate.teamName + " down"
+            enabled: root.canMoveFavorite(teamDelegate.modelData, "down")
+            onClicked: root.moveFavorite(teamDelegate.modelData, "down")
+          }
         }
       }
     }

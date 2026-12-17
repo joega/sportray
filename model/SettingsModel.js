@@ -242,6 +242,12 @@ function toggleFavoriteTeam(value, teamId) {
   return normalized;
 }
 
+function moveFavoriteTeam(value, teamId, direction) {
+  var normalized = normalizeSettings(value).settings;
+  moveOrderedId(normalized.favoriteTeamIds, teamId, direction);
+  return normalized;
+}
+
 function migrateLegacyFavorites(settings, identityApi) {
   var Identity = identityApi || Legacy;
   settings.favoriteTeamReviewIds = [];
@@ -300,16 +306,18 @@ function toggleFollowedLeague(value, leagueId) {
 
 function moveFollowedLeague(value, leagueId, direction) {
   var normalized = normalizeSettings(value).settings;
-  var id = typeof leagueId === "string" ? leagueId.trim().toLowerCase() : "";
-  var index = normalized.followedLeagueIds.indexOf(id);
+  moveOrderedId(normalized.followedLeagueIds, leagueId, direction);
+  return normalized;
+}
+
+function moveOrderedId(ids, value, direction) {
+  var id = typeof value === "string" ? value.trim().toLowerCase() : "";
+  var index = ids.indexOf(id);
   var delta = direction === "up" ? -1 : direction === "down" ? 1 : 0;
   var target = index + delta;
-  if (index < 0 || delta === 0 || target < 0 || target >= normalized.followedLeagueIds.length)
-    return normalized;
-  var followed = normalized.followedLeagueIds;
-  followed[index] = followed[target];
-  followed[target] = id;
-  return normalized;
+  if (index < 0 || delta === 0 || target < 0 || target >= ids.length) return;
+  ids[index] = ids[target];
+  ids[target] = id;
 }
 
 function toggleNotification(value, key) {
@@ -402,6 +410,7 @@ var exported = {
   createDefaults: createDefaults,
   normalizeSettings: normalizeSettings,
   toggleFavoriteTeam: toggleFavoriteTeam,
+  moveFavoriteTeam: moveFavoriteTeam,
   migrateLegacyFavorites: migrateLegacyFavorites,
   resolveFavoriteReview: resolveFavoriteReview,
   toggleLeague: toggleLeague,

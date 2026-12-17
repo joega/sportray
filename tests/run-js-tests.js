@@ -746,7 +746,7 @@ test("favorite team picker filters, chips, and selected-first ordering are deter
   const favorites = ["nfl:17", "nhl:6"];
   assert.deepEqual(
     pickerModel.filterAndOrderTeams(catalog, "", "all", favorites).map((team) => team.id),
-    ["nhl:6", "nfl:17", "nfl:2", "college-football:194"]
+    ["nfl:17", "nhl:6", "nfl:2", "college-football:194"]
   );
   assert.deepEqual(
     pickerModel.filterAndOrderTeams(catalog, "ohio", "college-football", favorites)

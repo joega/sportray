@@ -28,6 +28,18 @@ test("adding and removing a favorite preserves all other preferences", () => {
   preserved(before, added, ["favoriteTeamIds"]);
   assert.deepEqual(model.toggleFavoriteTeam(added, "nba:13"), before);
 });
+test("moving a favorite swaps its saved neighbor without changing membership or preferences", () => {
+  const before = fixture();
+  before.favoriteTeamIds = ["nhl:6", "mlb:2", "nfl:2"];
+  const moved = model.moveFavoriteTeam(before, " NFL:2 ", "up");
+  assert.deepEqual(moved.favoriteTeamIds, ["nhl:6", "nfl:2", "mlb:2"]);
+  preserved(before, moved, ["favoriteTeamIds"]);
+  assert.deepEqual(model.moveFavoriteTeam(moved, "nfl:2", "down"), before);
+  for (const [id, direction] of [["nhl:6", "up"], ["nfl:2", "down"], ["nba:2", "up"], ["nhl:6", "left"], [null, "up"]]) {
+    assert.deepEqual(model.moveFavoriteTeam(before, id, direction), before);
+  }
+  assert.deepEqual(before.favoriteTeamIds, ["nhl:6", "mlb:2", "nfl:2"]);
+});
 test("enabling and disabling a league only changes its enabled/followed state", () => {
   const before = fixture();
   const added = model.toggleLeague(before, "mlb");

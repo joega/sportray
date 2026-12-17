@@ -67,6 +67,21 @@ function patchIds(base, incoming, desired, preserveOrder) {
   }
   return result;
 }
+
+function mergeFavoriteOrder(base, incoming, desired) {
+  var result = patchIds(base, incoming, desired, false);
+  // Membership edits keep the incoming order. If the local edit also moved
+  // favorites, reorder only the surviving favorites involved in that move.
+  var membershipOrder = base.filter(function(id) { return desired.indexOf(id) !== -1; })
+    .concat(desired.filter(function(id) { return base.indexOf(id) === -1; }));
+  var admitted = result.slice(0, MAX_FAVORITES);
+  var moved = desired.filter(function(id, index) {
+    return id !== membershipOrder[index] && admitted.indexOf(id) !== -1;
+  });
+  var index = 0;
+  return result.map(function(id) { return moved.indexOf(id) === -1 ? id : moved[index++]; });
+}
+
 // A helper read may complete after a local intent was queued. Rebase only
 // explicitly changed fields, retaining unrelated external preference changes.
 function mergeSettings(base, incoming, desired, settingsApi, identityApi) {
@@ -74,9 +89,10 @@ function mergeSettings(base, incoming, desired, settingsApi, identityApi) {
   var before = settingsApi.normalizeSettings(base, Identity).settings;
   var current = settingsApi.normalizeSettings(incoming, Identity).settings;
   var pending = settingsApi.normalizeSettings(desired, Identity).settings;
-  ["enabledLeagues", "followedLeagueIds", "favoriteTeamIds"].forEach(function(key) {
+  ["enabledLeagues", "followedLeagueIds"].forEach(function(key) {
     current[key] = patchIds(before[key], current[key], pending[key], key === "followedLeagueIds");
   });
+  current.favoriteTeamIds = mergeFavoriteOrder(before.favoriteTeamIds, current.favoriteTeamIds, pending.favoriteTeamIds);
   // A concurrent external edit can fill the favorites list before a queued
   // selection is saved. Keep the unresolved entry when its candidate cannot fit.
   var overflow = current.favoriteTeamIds.slice(MAX_FAVORITES);

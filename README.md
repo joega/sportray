@@ -66,6 +66,9 @@ the widget's bar section and supports horizontal and vertical bars.
 
 Open **Settings → Favorite teams** to search by team or filter by league.
 Favorites stay at the top of the picker and pin their games in league views.
+Use **Move up** and **Move down** beside a favorite to set its position in the
+saved order. While browsing teams, **Ctrl+Up** and **Ctrl+Down** move the selected
+favorite. Following and schedule tabs use that same order after a restart.
 When no teams are selected, a short guide helps you get started. **Review leagues**
 explains Enable and Follow; selected teams whose scores are disabled are labeled.
 Picking a team never silently enables or follows its league.

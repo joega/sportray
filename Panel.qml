@@ -334,10 +334,8 @@ Panel {
     if (root.favoriteAgendaFilterId && !root.followingTeams.some(function(team) { return team.id === root.favoriteAgendaFilterId }))
       root.favoriteAgendaFilterId = ""
   }
-  readonly property var upcomingTeamOptions: [{value: "", label: "All followed leagues"}].concat(root.pickerTeams.filter(function(team) {
-    return (root.favoriteTeamIds.indexOf(team.id) !== -1 || team.id === root.upcomingTeamId)
-      && root.enabledLeagues.indexOf(team.league) !== -1
-  }).map(function(team) {
+  readonly property var upcomingTeamOptions: [{value: "", label: "All followed leagues"}].concat(root.scheduleTeams.map(function(option) {
+    var team = root.pickerTeams.find(function(team) { return team.id === option.id })
     var league = LeagueCatalog.getLeague(team.league)
     return {value: team.id, label: team.name + " · "
       + (league ? league.displayName : team.league.toUpperCase())}
@@ -1860,6 +1858,8 @@ Panel {
       // editor own all keys, including Escape, while it has focus.
       blocked: root.helpOpen || root.scheduleOpen || root.gameActionsOpen || teamTabs.inputActive || teamScheduleShortcuts.inputActive || KeyboardRoutingPolicy.catcherBlocked(
         settingsHub.inputActive, (sportsPicker && sportsPicker.popupOpen) || followingOverview.popupOpen)
+      reorderable: root.settingsOpen && settingsHub.canReorderFavorite
+      onReorderRequested: function(dy) { settingsHub.reorderFavorite(dy) }
       onCloseRequested: root.detailOpen ? root.closeDetail()
         : root.settingsOpen ? root.closeUtility()
         : root.calendarOpen ? root.closeCalendar() : root.navigationStack.length ? root.goBack() : root.close()

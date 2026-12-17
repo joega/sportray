@@ -36,9 +36,10 @@ function teamName(team) {
 }
 
 function compareTeams(left, right, favorites, query) {
-  var leftFavorite = left && favorites.indexOf(left.id) !== -1;
-  var rightFavorite = right && favorites.indexOf(right.id) !== -1;
-  if (leftFavorite !== rightFavorite) return leftFavorite ? -1 : 1;
+  var leftRank = favorites.indexOf(left.id);
+  var rightRank = favorites.indexOf(right.id);
+  if (leftRank >= 0 || rightRank >= 0)
+    return leftRank < 0 ? 1 : rightRank < 0 ? -1 : leftRank - rightRank;
 
   var byTier = matchTier(left, query) - matchTier(right, query);
   if (byTier !== 0) return byTier;

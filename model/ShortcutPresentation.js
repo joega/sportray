@@ -21,7 +21,7 @@ function forContext(context) {
     navigation.push(row("Tab / Shift+Tab", "Switch neighboring bar panels"));
   } else if (surface === "settings") {
     view = [row("Arrows", "Choose a settings section or action"), row("Enter / Space", "Activate the selected action")];
-    if (c.section === "teams") view.push(row("F", "Filter leagues while browsing teams"), row("/", "Return to team search"), row("V", "Review leagues while browsing teams"));
+    if (c.section === "teams") view.push(row("F", "Filter leagues while browsing teams"), row("/", "Return to team search"), row("V", "Review leagues while browsing teams"), row("Ctrl+Up / Down", "Move the selected favorite up or down"));
     navigation.push(row("Tab / Shift+Tab", "Switch neighboring panels outside editors and menus"));
   } else {
     view = [row("Arrows / J K", "Choose a league or result"), row("Enter / Space", "Open the selected result or action"),

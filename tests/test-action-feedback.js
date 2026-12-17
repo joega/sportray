@@ -69,6 +69,25 @@ test("queued favorite intent preserves unrelated external favorites and ticker f
   assert.deepEqual(result.favoriteTeamIds,["nhl:12","nhl:6"]);
   assert.deepEqual(result.ticker,incoming.ticker);
 });
+test("queued favorite reorder keeps concurrent additions, removals, and unrelated ordering", () => {
+  const base = settings();
+  base.favoriteTeamIds = ["nhl:6", "nhl:12", "nhl:13", "nhl:15", "nhl:17"];
+  const desired = settingsApi.moveFavoriteTeam(base, "nhl:12", "up");
+  const incoming = {...base, favoriteTeamIds: ["nhl:9", "nhl:6", "nhl:17", "nhl:12", "nhl:13"]};
+  assert.deepEqual(feedback.mergeSettings(base, incoming, desired, settingsApi).favoriteTeamIds,
+    ["nhl:9", "nhl:12", "nhl:17", "nhl:6", "nhl:13"]);
+});
+test("queued membership-only edits respect incoming order and capacity", () => {
+  const base = {...settings(), favoriteTeamIds: ["nhl:6", "nhl:12"]};
+  const incoming = {...base, favoriteTeamIds: ["nhl:12", "nhl:6"]};
+  const desired = settingsApi.toggleFavoriteTeam(base, "nhl:13");
+  assert.deepEqual(feedback.mergeSettings(base, incoming, desired, settingsApi).favoriteTeamIds,
+    ["nhl:12", "nhl:6", "nhl:13"]);
+  const full = {...incoming, favoriteTeamIds: incoming.favoriteTeamIds.concat(
+    Array.from({length: 30}, (_, index) => "nhl:" + (100 + index)))};
+  const movedAddition = settingsApi.moveFavoriteTeam(desired, "nhl:13", "up");
+  assert.deepEqual(feedback.mergeSettings(base, full, movedAddition, settingsApi).favoriteTeamIds, full.favoriteTeamIds);
+});
 test("queued notification and ticker edits affect only their explicitly changed keys", () => {
   const base=settings(),incoming=settings(),desired=settings();
   incoming.notifications.gameStart=true; incoming.ticker.enabled=true;

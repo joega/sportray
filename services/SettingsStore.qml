@@ -62,6 +62,16 @@ Item {
   }
   Timer { id: feedbackExpiry; repeat: false; onTriggered: root.dismissFeedback() }
 
+  function publishSettings(next) {
+    // The fetch bindings use these lists as change signals. Reusing equal
+    // lists keeps a favorite move (and its file-watch reload) from rearming polls.
+    var previous = root.settings
+    for (var field of ["enabledLeagues", "followedLeagueIds"]) {
+      if (JSON.stringify(next[field]) === JSON.stringify(previous[field])) next[field] = previous[field]
+    }
+    root.settings = next
+  }
+
   function applyText(raw) {
     var pending = root.pendingWrite
     var result = StateModel.parseStateText(raw, Date.now(), SettingsModel, TransitionDedupe, WatchPolicy, FavoriteIdentity)
@@ -73,7 +83,7 @@ Item {
       result.transitionDedupe = TransitionDedupe.normalizeState({schemaVersion: 1,
         fingerprints: result.transitionDedupe.fingerprints.concat(pending.transitionDedupe.fingerprints)}, Date.now()).state
     }
-    root.settings = result.settings
+    root.publishSettings(result.settings)
     root.transitionDedupe = result.transitionDedupe
     root.watchedGames = result.watchedGames || []
     root.preservedRawStateText = result.preservedRawText || ""
@@ -100,7 +110,7 @@ Item {
     if (!root.mutationReady()) return false
     var normalized = SettingsModel.normalizeSettings(candidate, FavoriteIdentity)
     if (JSON.stringify(normalized.settings) === JSON.stringify(root.settings)) return false
-    root.settings = normalized.settings
+    root.publishSettings(normalized.settings)
     root.writeState(normalized.settings, root.transitionDedupe)
     return true
   }
@@ -119,7 +129,7 @@ Item {
     var state = StateModel.createState(candidateSettings, candidateDedupe, SettingsModel, TransitionDedupe,
       Date.now(), candidateWatches || root.watchedGames, WatchPolicy, FavoriteIdentity)
     if (candidateSettings !== root.settings) {
-      root.settings = {
+      root.publishSettings({
         schemaVersion: state.schemaVersion,
         enabledLeagues: state.enabledLeagues,
         followedLeagueIds: state.followedLeagueIds,
@@ -127,7 +137,7 @@ Item {
         favoriteTeamReviewIds: state.favoriteTeamReviewIds,
         notifications: state.notifications,
         ticker: state.ticker
-      }
+      })
     }
     root.transitionDedupe = state.transitionDedupe
     root.watchedGames = state.watchedGames
@@ -238,6 +248,10 @@ Item {
 
   function toggleFavoriteTeam(teamId, label) {
     return root.setFavoriteTeam(teamId, !root.isFavoriteTeam(teamId), label)
+  }
+
+  function moveFavoriteTeam(teamId, direction) {
+    return root.writeSettings(SettingsModel.moveFavoriteTeam(root.settings, teamId, direction))
   }
 
   function resolveFavoriteReview(legacyId, chosenId) {

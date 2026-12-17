@@ -90,6 +90,12 @@ ShellRoot {
       settings = Object.assign({}, settings, {favoriteTeamIds: ids})
       return true
     }
+    function moveFavoriteTeam(id, direction) {
+      var updated = SettingsModel.moveFavoriteTeam(settings, id, direction)
+      if (JSON.stringify(updated.favoriteTeamIds) === JSON.stringify(settings.favoriteTeamIds)) return false
+      settings = updated
+      return true
+    }
     function resolveFavoriteReview(legacyId, chosenId) {
       var next = SettingsModel.resolveFavoriteReview(settings, legacyId, chosenId, FavoriteIdentity)
       if (next.favoriteTeamReviewIds.length === settings.favoriteTeamReviewIds.length) return false
@@ -1113,6 +1119,73 @@ ShellRoot {
         fetch.leagueStates = leagueStates
         settle(panel)
       }
+      function checkFavoriteOrdering(panel) {
+        var saved = store.settings
+        var initial = ["nfl:17", "nhl:6", "mlb:2"]
+        store.settings = Object.assign({}, saved, {favoriteTeamIds: initial})
+        panel.selectDestination("following")
+        panel.setFollowingTeam("nhl:6")
+        var toggleCount = store.favoriteCalls
+        panel.openUtility("teams")
+        wait(85)
+        var requests = agendaRequestCounts()
+        var picker = find(panel.testHub, function(item) { return "favoriteIds" in item && "visibleTeams" in item })
+        check(picker && picker.visible, "Favorite team picker missing")
+        picker.clearSearch()
+        picker.setLeagueFilter("all")
+        same(picker.visibleTeams.slice(0, 3).map(function(team) { return team.id }).join(","), initial.join(","),
+          "Picker did not show saved favorite order")
+        keyClick(Qt.Key_Return)
+        tryVerify(function() { return picker.inputActive }, 800, "Teams search did not receive focus")
+        keyClick(Qt.Key_Down, Qt.ControlModifier)
+        same(store.settings.favoriteTeamIds.join(","), initial.join(","), "The search field reordered a favorite")
+        if (!picker.inputActive) picker.focusSearch()
+        keyClick(Qt.Key_Down)
+        tryVerify(function() { return panel.testCatcher.activeFocus }, 800, "Browse did not return focus to the panel")
+        keyClick(Qt.Key_Down)
+        same(picker.visibleTeams[picker.cursorIndex].id, "nhl:6")
+        keyClick(Qt.Key_Up, Qt.ControlModifier)
+        tryVerify(function() { return store.settings.favoriteTeamIds[0] === "nhl:6" }, 800,
+          "Ctrl+Up did not move the selected favorite")
+        same(picker.visibleTeams[picker.cursorIndex].id, "nhl:6", "Keyboard reorder lost the selected team")
+        var firstRow = findChild(picker, "favoritePickerTeam-nhl:6")
+        var up = firstRow ? findChild(firstRow, "favoriteMoveUp") : null
+        check(up && !up.enabled, "First favorite can still move up")
+        mouseClick(up, up.width / 2, up.height / 2, Qt.LeftButton, Qt.NoModifier, 20)
+        same(store.favoriteCalls, toggleCount, "An unavailable move toggled the favorite underneath it")
+        keyClick(Qt.Key_Down, Qt.ControlModifier)
+        tryVerify(function() { return store.settings.favoriteTeamIds[1] === "nhl:6" }, 800,
+          "Ctrl+Down did not move the selected favorite")
+        wait(55)
+        var row = findChild(picker, "favoritePickerTeam-nhl:6")
+        var down = row ? findChild(row, "favoriteMoveDown") : null
+        check(down && down.enabled && down.Accessible.name.indexOf("Boston Bruins") !== -1,
+          "Move down did not expose a named accessible action")
+        mouseClick(down, down.width / 2, down.height / 2, Qt.LeftButton, Qt.NoModifier, 20)
+        var expected = ["nfl:17", "mlb:2", "nhl:6"]
+        tryVerify(function() { return store.settings.favoriteTeamIds[2] === "nhl:6" }, 800,
+          "Pointer did not save the new favorite order")
+        same(picker.visibleTeams[picker.cursorIndex].id, "nhl:6", "Pointer reorder lost the selected team")
+        same(store.favoriteCalls, toggleCount, "Reordering toggled a favorite")
+        same(JSON.stringify(store.settings.enabledLeagues), JSON.stringify(saved.enabledLeagues))
+        same(JSON.stringify(store.settings.followedLeagueIds), JSON.stringify(saved.followedLeagueIds))
+        keyClick(Qt.Key_Escape)
+        tryVerify(function() { return !panel.settingsOpen }, 800, "Back did not leave Favorite teams")
+        same(panel.followingTeamId, "nhl:6", "Reordering changed the active Following team")
+        same(panel.testTeamTabs.options.slice(1).map(function(team) { return team.id }).join(","), expected.join(","),
+          "Following tabs lost the saved order")
+        same(panel.testFavoriteAgenda.teams.map(function(team) { return team.id }).join(","), expected.join(","),
+          "All-favorites agenda tabs lost the saved order")
+        var activeOrder = expected.filter(function(id) { return saved.enabledLeagues.indexOf(id.split(":")[0]) !== -1 })
+        same(panel.testUpcomingCalendar.scheduleTeams.map(function(team) { return team.id }).join(","), activeOrder.join(","),
+          "Team schedule tabs lost the saved order")
+        same(panel.testUpcomingCalendar.teamOptions.slice(1).map(function(team) { return team.value }).join(","), activeOrder.join(","),
+          "Calendar selector lost the saved order")
+        same(agendaRequestCounts(), requests, "Favorite reordering started provider work")
+        store.settings = saved
+        panel.setFollowingTeam("")
+      }
+
       function checkFavoriteReview(panel) {
         var preferences = store.settings
         store.favoriteReviewCalls = []
@@ -1983,6 +2056,7 @@ ShellRoot {
           checkProductionDirection(panel)
           checkNotificationGame(panel)
           checkFavoriteTeamLogos(panel)
+          checkFavoriteOrdering(panel)
           checkFavoriteReview(panel)
           checkTeamTabs(panel)
           checkFollowingScheduleShortcuts(panel)

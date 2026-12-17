@@ -30,6 +30,7 @@ Item {
   ]
   readonly property bool inputActive: favoriteTeams.inputActive
   readonly property bool contentHasFocus: root.contentFocused
+  readonly property bool canReorderFavorite: root.destination === "teams" && root.contentFocused && !root.inputActive
 
   signal escapeRequested()
   signal contentBoundsRequested(real top, real bottom)
@@ -116,6 +117,10 @@ Item {
     else if (root.destination === "teams") favoriteTeams.activateCursor()
     else if (root.destination === "notifications") notificationSettings.activateCursor()
     else tickerSettings.activateCursor()
+  }
+
+  function reorderFavorite(delta) {
+    if (root.canReorderFavorite) favoriteTeams.reorderCursor(delta)
   }
 
   function focusContent() {

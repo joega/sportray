@@ -175,6 +175,42 @@ TestCase {
     compare(SettingsModel.pregameReminderLeadMinutes(store.settings), 30)
   }
 
+  function test_favoriteOrderPersistsWithoutChangingLeagueLists() {
+    var state = JSON.parse(stateText())
+    state.favoriteTeamIds = ["nhl:6", "nfl:17", "nhl:12"]
+    state.followedLeagueIds = ["nhl"]
+    loadInitialState(0, JSON.stringify(state))
+    var enabled = store.settings.enabledLeagues
+    var followed = store.settings.followedLeagueIds
+    verify(!store.moveFavoriteTeam("nhl:6", "up"))
+    compare(process.starts, 2)
+    verify(store.moveFavoriteTeam("nfl:17", "up"))
+    var payload = process.command[4]
+    compare(JSON.parse(payload).favoriteTeamIds, ["nfl:17", "nhl:6", "nhl:12"])
+    verify(store.settings.enabledLeagues === enabled && store.settings.followedLeagueIds === followed)
+    process.finish(0, "")
+    watcher.fileChanged()
+    process.finish(0, payload)
+    compare(store.settings.favoriteTeamIds, ["nfl:17", "nhl:6", "nhl:12"])
+    verify(store.settings.enabledLeagues === enabled && store.settings.followedLeagueIds === followed)
+    verify(!store.feedbackAction)
+  }
+
+  function test_queuedFavoriteOrderRebasesOverExternalChange() {
+    var state = JSON.parse(stateText())
+    state.favoriteTeamIds = ["nhl:6", "nhl:12", "nhl:13"]
+    loadInitialState(0, JSON.stringify(state))
+    watcher.fileChanged()
+    verify(store.moveFavoriteTeam("nhl:6", "down"))
+    verify(store.moveFavoriteTeam("nhl:6", "down"))
+    state.favoriteTeamIds = ["nhl:10", "nhl:6", "nhl:12"]
+    state.notifications.scoreChange = true
+    process.finish(0, JSON.stringify(state))
+    var payload = JSON.parse(process.command[4])
+    compare(payload.favoriteTeamIds, ["nhl:10", "nhl:12", "nhl:6"])
+    compare(payload.notifications.scoreChange, true)
+  }
+
   function test_recovery_data() {
     return [
       {tag: "missing", code: 2, text: "", status: "missing"},
