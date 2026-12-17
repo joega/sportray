@@ -210,8 +210,13 @@ function normalizeSettings(value, identityApi) {
     }
   }
 
+  // Older settings and fresh installs show odds. Persist only the opt-out.
+  if (value.hideBettingOdds === true) out.hideBettingOdds = true;
+  else if (value.hideBettingOdds !== undefined && value.hideBettingOdds !== false)
+    invalidFields.push("hideBettingOdds");
+
   var knownFields = ["schemaVersion", "enabledLeagues", "followedLeagueIds", "favoriteTeamIds",
-    "favoriteTeamReviewIds", "notifications", "ticker"];
+    "favoriteTeamReviewIds", "notifications", "ticker", "hideBettingOdds"];
   var unknownFields = [];
   for (var key in value) {
     if (knownFields.indexOf(key) === -1) unknownFields.push(key);

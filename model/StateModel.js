@@ -9,7 +9,7 @@ if (typeof require === "function") {
 
 var SCHEMA_VERSION = 3;
 var SETTINGS_FIELDS = ["schemaVersion", "enabledLeagues", "followedLeagueIds", "favoriteTeamIds",
-  "favoriteTeamReviewIds", "notifications", "ticker"];
+  "favoriteTeamReviewIds", "notifications", "ticker", "hideBettingOdds"];
 var STATE_FIELDS = SETTINGS_FIELDS.concat(["transitionDedupe", "watchedGames"]);
 
 function isRecord(value) {
@@ -24,7 +24,7 @@ function isFutureSchema(value) {
 
 function copySettingsFields(value) {
   var source = isRecord(value) ? value : {};
-  return {
+  var settings = {
     schemaVersion: source.schemaVersion,
     enabledLeagues: source.enabledLeagues,
     followedLeagueIds: source.followedLeagueIds,
@@ -33,6 +33,8 @@ function copySettingsFields(value) {
     notifications: source.notifications,
     ticker: source.ticker
   };
+  if (source.hideBettingOdds !== undefined) settings.hideBettingOdds = source.hideBettingOdds;
+  return settings;
 }
 
 function settingsModule(value) {
@@ -50,17 +52,11 @@ function createState(settings, dedupeState, settingsApi, dedupeApi, currentTime,
   var normalizedDedupe = Dedupe.normalizeState(dedupeState, currentTime).state;
   var Watches = watchApi || WatchPolicy;
   var normalizedWatches = Watches.normalizeWatches(watchedGames, currentTime).watches;
-  return {
+  return Object.assign(copySettingsFields(normalizedSettings), {
     schemaVersion: SCHEMA_VERSION,
-    enabledLeagues: normalizedSettings.enabledLeagues,
-    followedLeagueIds: normalizedSettings.followedLeagueIds,
-    favoriteTeamIds: normalizedSettings.favoriteTeamIds,
-    favoriteTeamReviewIds: normalizedSettings.favoriteTeamReviewIds,
-    notifications: normalizedSettings.notifications,
-    ticker: normalizedSettings.ticker,
     transitionDedupe: normalizedDedupe,
     watchedGames: normalizedWatches
-  };
+  });
 }
 
 function parseStateText(raw, currentTime, settingsApi, dedupeApi, watchApi, identityApi) {

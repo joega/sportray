@@ -7,6 +7,7 @@ import "../model/GameTime.js" as GameTime
 
 Item {
   id: root
+  property bool showBettingOdds: true
   required property var modelData
   property string teamId: ""
   property string sectionLabel: ""
@@ -73,6 +74,7 @@ Item {
   GameRow {
     id: scheduleCard
     objectName: "scheduleMatchup"
+    showBettingOdds: root.showBettingOdds
     y: root.sectionLabel ? groupLabel.implicitHeight + Commons.Style.spacing.sm : 0
     width: parent.width
     game: AgendaPresentation.cardGame(root.game, root.leagueLabel,

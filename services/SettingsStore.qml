@@ -128,17 +128,7 @@ Item {
     }
     var state = StateModel.createState(candidateSettings, candidateDedupe, SettingsModel, TransitionDedupe,
       Date.now(), candidateWatches || root.watchedGames, WatchPolicy, FavoriteIdentity)
-    if (candidateSettings !== root.settings) {
-      root.publishSettings({
-        schemaVersion: state.schemaVersion,
-        enabledLeagues: state.enabledLeagues,
-        followedLeagueIds: state.followedLeagueIds,
-        favoriteTeamIds: state.favoriteTeamIds,
-        favoriteTeamReviewIds: state.favoriteTeamReviewIds,
-        notifications: state.notifications,
-        ticker: state.ticker
-      })
-    }
+    if (candidateSettings !== root.settings) root.publishSettings(StateModel.copySettingsFields(state))
     root.transitionDedupe = state.transitionDedupe
     root.watchedGames = state.watchedGames
     root.writePending = true
@@ -285,6 +275,14 @@ Item {
     return root.writeSettings(Object.assign({}, root.settings, {notifications: notifications}))
   }
 
+  function setBettingOddsVisible(visible) {
+    if (typeof visible !== "boolean") return false
+    var candidate = Object.assign({}, root.settings)
+    if (visible) delete candidate.hideBettingOdds
+    else candidate.hideBettingOdds = true
+    return root.writeSettings(candidate)
+  }
+
   function setTicker(key, value) {
     var current = root.settings && root.settings.ticker ? root.settings.ticker : SettingsModel.createDefaults().ticker
     var next = {
@@ -294,16 +292,7 @@ Item {
     }
     if (["enabled", "position", "speed"].indexOf(key) === -1) return false
     next[key] = value
-    var candidate = {
-      schemaVersion: root.settings.schemaVersion,
-      enabledLeagues: root.settings.enabledLeagues,
-      followedLeagueIds: root.settings.followedLeagueIds,
-      favoriteTeamIds: root.settings.favoriteTeamIds,
-      favoriteTeamReviewIds: root.settings.favoriteTeamReviewIds,
-      notifications: root.settings.notifications,
-      ticker: next
-    }
-    return root.writeSettings(candidate)
+    return root.writeSettings(Object.assign({}, root.settings, {ticker: next}))
   }
 
   function isLeagueFollowed(leagueId) {

@@ -17,6 +17,7 @@ import "../model/NoticePresentation.js" as NoticePresentation
 
 Item {
   id: root
+  property bool showBettingOdds: true
 
   property var game: null
   property var imageStore: null
@@ -97,7 +98,7 @@ Item {
   readonly property var linesData: root.detail.lines
   readonly property var statsData: root.detail.stats
   readonly property var situationData: root.detail.situation
-  readonly property var oddsData: root.detail.odds
+  readonly property var oddsData: root.showBettingOdds ? root.detail.odds : null
   readonly property var extraLinks: root.detail.links || []
   readonly property var updateNotice: NoticePresentation.noticeFor({
     kind: "detail", hasData: Boolean(root.game && root.game.isValid === true),
@@ -476,7 +477,7 @@ Item {
           visible: root.oddsData !== null
           spacing: Commons.Style.spacing.xs
           Text {
-            text: "Pregame odds"
+            text: root.oddsData ? "Pregame odds" : ""
             textFormat: Text.PlainText
             color: Commons.Color.popups.text
             font.family: Typography.family

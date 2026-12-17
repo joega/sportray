@@ -17,6 +17,7 @@ import "../model/NoticePresentation.js" as NoticePresentation
 // owner supplies coverage and data; this view emits navigation intent only.
 FocusScope {
   id: root
+  property bool showBettingOdds: true
 
   property var teamOptions: []
   property var scheduleTeams: []
@@ -903,6 +904,7 @@ FocusScope {
           model: root.agendaEntries
           AgendaGameRow {
             required property int index
+            showBettingOdds: root.showBettingOdds
             width: parent.width
             teamId: root.teamId
             favoriteTeamIds: root.favoriteTeamIds

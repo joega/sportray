@@ -26,7 +26,8 @@ Item {
     {id: "sports", label: "Sports & leagues", shortLabel: "Sports"},
     {id: "teams", label: "Favorite teams", shortLabel: "Teams"},
     {id: "notifications", label: "Notifications", shortLabel: "Alerts"},
-    {id: "ticker", label: "Ticker", shortLabel: "Ticker"}
+    {id: "ticker", label: "Ticker", shortLabel: "Ticker"},
+    {id: "display", label: "Display", shortLabel: "Display"}
   ]
   readonly property bool inputActive: favoriteTeams.inputActive
   readonly property bool contentHasFocus: root.contentFocused
@@ -104,7 +105,7 @@ Item {
     if (root.destination === "sports") sportsSettings.moveCursor(dy)
     else if (root.destination === "teams") favoriteTeams.moveCursor(dy)
     else if (root.destination === "notifications") notificationSettings.moveCursor(dy)
-    else tickerSettings.moveCursor(dy)
+    else if (root.destination === "ticker") tickerSettings.moveCursor(dy)
     root.deferCallback(root.ensureCursorVisible)
   }
 
@@ -116,7 +117,8 @@ Item {
     if (root.destination === "sports") sportsSettings.activateCursor()
     else if (root.destination === "teams") favoriteTeams.activateCursor()
     else if (root.destination === "notifications") notificationSettings.activateCursor()
-    else tickerSettings.activateCursor()
+    else if (root.destination === "ticker") tickerSettings.activateCursor()
+    else if (oddsToggle.enabled) oddsToggle.clicked()
   }
 
   function reorderFavorite(delta) {
@@ -131,8 +133,9 @@ Item {
   function ensureCursorVisible() {
     var content = root.destination === "teams" ? favoriteTeams
       : root.destination === "sports" ? sportsSettings
-      : root.destination === "notifications" ? notificationSettings : tickerSettings
-    var bounds = content.cursorBounds()
+      : root.destination === "notifications" ? notificationSettings
+      : root.destination === "ticker" ? tickerSettings : oddsToggle
+    var bounds = content === oddsToggle ? {top: 0, bottom: oddsToggle.height} : content.cursorBounds()
     var origin = content.mapToItem(root, 0, 0)
     root.contentBoundsRequested(origin.y + bounds.top, origin.y + bounds.bottom)
   }
@@ -252,6 +255,19 @@ Item {
       visible: root.destination === "ticker"
       settingsStore: root.settingsStore
       settingsRevision: root.settingsRevision
+    }
+
+    SettingsToggle {
+      id: oddsToggle
+      objectName: "bettingOddsToggle"
+      width: hubColumn.width
+      visible: root.destination === "display"
+      enabled: root.settingsStore?.ready === true
+      label: "Show betting odds"
+      description: "Display betting lines, totals, and bookmaker names where available."
+      checked: root.settingsStore?.settings?.hideBettingOdds !== true
+      hasCursor: visible && root.contentFocused
+      onClicked: root.settingsStore.setBettingOddsVisible(!checked)
     }
   }
 }

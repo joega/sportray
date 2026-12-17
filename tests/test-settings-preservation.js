@@ -3,6 +3,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const model = require("../model/SettingsModel.js");
+const stateModel = require("../model/StateModel.js");
+const dedupe = require("../model/TransitionDedupe.js");
+const feedback = require("../model/ActionFeedbackPolicy.js");
 let count = 0;
 function test(name, body) { body(); count++; console.log("ok - " + name); }
 function fixture() {
@@ -95,6 +98,28 @@ test("normalization still drops unknown fields and recovers malformed ticker set
   assert.deepEqual(after.ticker, model.createDefaults().ticker);
   assert.equal(Object.hasOwn(after, "unknown"), false);
 });
+test("betting odds opt-out round-trips and leaves older files on the visible default", () => {
+  const before = fixture();
+  const now = Date.parse("2026-12-17T20:00:00Z");
+  const saved = stateModel.createState(before, dedupe.createDefaults(), null, null, now, []);
+  const loaded = stateModel.parseStateText(JSON.stringify(saved), now);
+  assert.equal(loaded.needsWrite, false);
+  assert.equal(loaded.settings.hideBettingOdds, undefined);
+  const hidden = {...before, hideBettingOdds: true};
+  const hiddenState = stateModel.createState(hidden, dedupe.createDefaults(), null, null, now, []);
+  const hiddenReloaded = stateModel.parseStateText(JSON.stringify(hiddenState), now);
+  assert.equal(hiddenReloaded.needsWrite, false);
+  assert.deepEqual(hiddenReloaded.settings, hidden);
+  assert.deepEqual(model.normalizeSettings({...before, hideBettingOdds: "true"}).invalidFields, ["hideBettingOdds"]);
+  assert.deepEqual(model.normalizeSettings({...before, hideBettingOdds: false}).settings, before);
+  const editedElsewhere = {...before, ticker: {...before.ticker, speed: "fast"}};
+  assert.deepEqual(feedback.mergeSettings(before, editedElsewhere, hidden, model),
+    {...editedElsewhere, hideBettingOdds: true});
+  assert.deepEqual(feedback.mergeSettings(hidden, {...editedElsewhere, hideBettingOdds: true}, before, model),
+    editedElsewhere);
+  assert.equal(feedback.mergeSettings(before, hidden, editedElsewhere, model).hideBettingOdds, true);
+});
+
 test("favorite capacity and input immutability remain enforced", () => {
   const before = fixture();
   before.favoriteTeamIds = Array.from({length: model.MAX_FAVORITE_TEAM_IDS}, (_, i) => "nhl:" + (i + 1));

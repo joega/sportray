@@ -18,6 +18,7 @@ ShellRoot {
   id: root
   property var sample: null
   property var logoSources: ({})
+  readonly property var fixtureOdds: ({details: "Fixture -3.5", overUnder: 43.5, provider: "Fixture Sportsbook"})
   property var uiCase: ({name: "light", width: 400, fontSize: 12})
   readonly property double demoNow: sample ? Date.parse(sample.now) : 0
 
@@ -40,6 +41,14 @@ ShellRoot {
     property int favoriteCalls: 0
     property var favoriteReviewCalls: []
     property var tickerCalls: []
+    property int oddsWrites: 0
+    function setBettingOddsVisible(visible) {
+      var next = Object.assign({}, settings)
+      if (visible) delete next.hideBettingOdds
+      else next.hideBettingOdds = true
+      settings = next
+      oddsWrites++
+    }
     property var leagueCalls: []
     property var feedbackAction: null
     readonly property bool canUndoFeedback: Boolean(feedbackAction && !feedbackAction.undone)
@@ -154,6 +163,7 @@ ShellRoot {
         var game = Object.assign({}, original, {id: original.league + ":favorite-fixture-" + i,
           startTime: date + "T20:00:00Z", status: past ? "final" : "scheduled",
           statusDetail: past ? "Final" : null, awayScore: past ? 3 : null, homeScore: past ? 2 : null})
+        if (!past && i === 0) game.odds = root.fixtureOdds
         entries.push({game: game, dateKey: date, timeKnown: i !== 1})
       }
       var sessions = Object.assign({}, favoriteAgendaSessions)
@@ -208,6 +218,7 @@ ShellRoot {
         game.clock = null
         game.awayScore = results ? 3 : null
         game.homeScore = results ? 2 : null
+        if (!results && index === 0) game.odds = root.fixtureOdds
         return {game: game, dateKey: date, timeKnown: results || index === 0}
       }).filter(function(entry) { return entry.dateKey >= first && entry.dateKey <= last })
       upcomingState = {owner: owner, scope: "team", teamId: teamId, loading: false, hasData: true,
@@ -228,6 +239,7 @@ ShellRoot {
         game.id = game.league + ":global-ui-" + index
         game.providerGameId = "global-ui-" + index
         game.startTime = dateKey + "T20:00:00Z"
+        if (game.status === "scheduled") game.odds = root.fixtureOdds
         return {game: game, dateKey: dateKey, timeKnown: true}
       })
       upcomingState = {owner: owner, scope: "global", teamId: "", dateKey: dateKey,
@@ -679,6 +691,8 @@ ShellRoot {
           var homeFavorite=store.settings.favoriteTeamIds.indexOf(dayCard.game.homeTeam.id)!==-1
           same(dayCard.leadAway,awayFavorite&&!homeFavorite,"Global card perspective differs from Following")
         }
+        var globalOddsRow = globalCardRows.find(function(row) { return row.game.odds })
+        checkAgendaOdds(calendar, globalOddsRow ? globalOddsRow.gameId : "")
         capture("calendar-global", window.contentItem)
         var leaguesAction = find(panel, function(item) {
           return item.visible && "tooltipText" in item && item.tooltipText === "Choose followed leagues"
@@ -794,6 +808,7 @@ ShellRoot {
         check(calendar.agendaEntries.every(function(entry) { return entry.game.status === "scheduled" }), "Upcoming mixed completed results")
         check(find(calendar, function(item) { return item.visible && "text" in item && item.text === "Recent results" }) !== null,
           "Team agenda lost its view switch")
+        checkAgendaOdds(calendar, calendar.agendaEntries[0].game.id)
         capture("upcoming", window.contentItem)
         var lastDate = calendar.agendaEntries[calendar.agendaEntries.length - 1].dateKey
         var lastRow = find(calendar, function(item) {
@@ -1520,9 +1535,34 @@ ShellRoot {
         same(panel.navigationStack.length,0,"Schedule shortcuts leaked Back frames")
       }
 
-      function agendaRequestCounts() {
+      function agendaRequestCounts(includeCancellations) {
         return JSON.stringify([fetch.refreshCalls, fetch.upcomingRequests.length, fetch.globalRequests.length,
-          fetch.favoriteAgendaRequests.length, fetch.upcomingCancellations.length, service.dateSelections])
+          fetch.favoriteAgendaRequests.length, includeCancellations === false ? 0 : fetch.upcomingCancellations.length,
+          service.dateSelections])
+      }
+
+      function checkAgendaOdds(schedule, gameId) {
+        var row = findChild(schedule, "agenda:" + gameId)
+        var card = row ? findChild(row, "scheduleMatchup") : null
+        var odds = root.fixtureOdds.details
+        check(card && card.cardStateLabel.includes(odds) && row.Accessible.name.includes(odds),
+          "Scheduled odds should be visible and accessible by default")
+        var requests = agendaRequestCounts()
+        var startTime = card.game.startTime
+        store.setBettingOddsVisible(false)
+        wait(85)
+        row = findChild(schedule, "agenda:" + gameId)
+        card = row ? findChild(row, "scheduleMatchup") : null
+        check(card && !card.cardStateLabel.includes(odds) && !row.Accessible.name.includes(odds),
+          "Hidden odds remained in a schedule card or its accessible name")
+        same(card.game.startTime, startTime, "Hiding odds changed the schedule time")
+        same(card.game.odds.details, odds, "The presentation preference modified the source odds")
+        same(agendaRequestCounts(), requests, "Odds setting requested a schedule refresh")
+        store.setBettingOddsVisible(true)
+        wait(65)
+        row = findChild(schedule, "agenda:" + gameId)
+        check(row && row.Accessible.name.includes(odds), "Re-enabling odds did not restore the schedule label")
+        same(agendaRequestCounts(), requests, "Restoring odds requested provider work")
       }
 
       function checkAgendaDetails(panel, schedule, row, pointer, nestedTeam) {
@@ -1618,6 +1658,7 @@ ShellRoot {
         same(fetch.favoriteAgendaRequests.length, counts[0] + 1, "Load schedules did not submit one intent")
         same(panel.favoriteAgendaRemaining, 6)
         same(agenda.entries.length, 12)
+        checkAgendaOdds(agenda, agenda.entries[0].game.id)
         var teamId = fetch.favoriteAgendaSessions[panel.panelToken].windows[store.settings.favoriteTeamIds[0]].state.teamId
         same(agenda.coverage.find(function(team) { return team.id === teamId }).status, "partial",
           "A partial schedule published between panel ticks was shown as retained")
@@ -1963,6 +2004,52 @@ ShellRoot {
         same(fetch.refreshCalls, refreshCalls, "Choosing a reminder lead time forced a refresh")
         store.settings = originalSettings
       }
+      function checkOddsSettings(panel, game) {
+        var detail = panel.testDetail
+        var odds = game.odds.details
+        // Back from Settings clears the schedule owner even on a score page.
+        // Check cancellations separately within each toggle's own action.
+        var requests = agendaRequestCounts(false)
+        var writes = store.oddsWrites
+        panel.openSettings("ticker")
+        settle(panel)
+        naturalKey(panel, Qt.Key_Right)
+        naturalKey(panel, Qt.Key_Return)
+        same(panel.testHub.destination, "display", "Display is unreachable from the settings tabs")
+        var toggle = findChild(panel.testHub, "bettingOddsToggle")
+        check(toggle && toggle.visible && toggle.checked && toggle.Accessible.checked,
+          "The legacy default should show odds")
+        var keyboardRequests = agendaRequestCounts()
+        naturalKey(panel, Qt.Key_Space)
+        same(agendaRequestCounts(), keyboardRequests, "Keyboard toggle started or canceled provider work")
+        check(!toggle.checked && !toggle.Accessible.checked, "Keyboard did not hide betting odds")
+        same(store.oddsWrites, writes + 1, "Keyboard changed the preference more than once")
+        naturalKey(panel, Qt.Key_Escape)
+        check(detail.visible && detail.oddsData === null && detail.oddsLabel() === ""
+          && textItem(detail, "Pregame odds") === null && detail.sourceAvailable,
+          "Hidden details still show betting content or lost their source")
+        same(detail.game.odds.details, odds, "Detail odds data was mutated")
+        key(panel, Qt.Key_Escape)
+        panel.selectDestination(game.league)
+        settle(panel)
+        var score = visibleGame(panel, game.league).row
+        check(!score.cardStateLabel.includes(odds) && !score.Accessible.name.includes(odds)
+          && !score.Accessible.description.includes(odds), "Scores exposed hidden odds")
+        panel.openSettings("display")
+        settle(panel)
+        var pointerRequests = agendaRequestCounts()
+        mouseClick(toggle, toggle.width / 2, toggle.height / 2, Qt.LeftButton, Qt.NoModifier, 20)
+        settle(panel)
+        same(agendaRequestCounts(), pointerRequests, "Pointer toggle started or canceled provider work")
+        check(toggle.checked && toggle.Accessible.checked, "Pointer did not restore betting odds")
+        same(store.oddsWrites, writes + 2, "Pointer changed the preference more than once")
+        naturalKey(panel, Qt.Key_Escape)
+        score = visibleGame(panel, game.league).row
+        check(score.cardStateLabel.includes(odds) && score.Accessible.name.includes(odds),
+          "Restoring odds did not update the score card")
+        same(agendaRequestCounts(false), requests, "Odds preference changed provider or score-date intent")
+      }
+
       function verifyClockFormat(panel, row) {
         check(row.game.status === "scheduled", "Clock fixture needs a scheduled game")
         var start = row.game.startTime
@@ -2308,6 +2395,7 @@ ShellRoot {
           showGame(pregame)
           check(detail.oddsData !== null && textItem(detail, "Pregame odds") !== null,
             "Pregame odds section was not rendered")
+          checkOddsSettings(panel, pregame)
           var finalGame = JSON.parse(JSON.stringify(pregame))
           finalGame.status = "final"
           finalGame.awayScore = 2

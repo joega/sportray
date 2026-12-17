@@ -231,6 +231,8 @@ change while it remains available. Other preferences stay unchanged.
 Select a loaded score row for its local detail view: score, status, venue, period
 or inning totals, team stats, and live situation where the provider supplies them.
 Upcoming games can show a bookmaker line and over/under with attribution.
+Odds are shown by default. Turn off **Settings → Display → Show betting odds**
+to hide betting lines, totals, and bookmaker names throughout Sportray.
 Missing optional sections stay out of the way; long play descriptions wrap and
 long period tables scroll horizontally.
 Upcoming details emphasize the matchup, start time, venue, and available odds.

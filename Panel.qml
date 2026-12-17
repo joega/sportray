@@ -195,6 +195,7 @@ Panel {
     return result
   }
 
+  readonly property bool showBettingOdds: root.settingsStore?.settings?.hideBettingOdds !== true
   readonly property var favoriteTeamIds: root.copyStringList(
     root.settingsStore && root.settingsStore.settings ? root.settingsStore.settings.favoriteTeamIds : [], [])
   readonly property int favoritesNeedingReview: root.copyStringList(root.settingsStore && root.settingsStore.settings
@@ -323,6 +324,9 @@ Panel {
   }
   readonly property var followedLeagueIds: root.copyStringList(root.settingsStore && root.settingsStore.settings
     ? root.settingsStore.settings.followedLeagueIds : [], [])
+
+  readonly property string enabledLeagueSelection: JSON.stringify(root.enabledLeagues)
+  readonly property string calendarLeagueSelection: JSON.stringify([root.enabledLeagues, root.followedLeagueIds])
 
   function calendarLeagueLabel() {
     if (root.calendarLeagueId === "") return "All leagues"
@@ -778,14 +782,12 @@ Panel {
     root.switchTeamSchedule("", "upcoming", false)
   }
 
-  onFollowedLeagueIdsChanged: {
+  onCalendarLeagueSelectionChanged: {
     if (root.scheduleOpen && root.scheduleSurface === "calendar")
       root.deferPanelCallback(function() { if (root.scheduleOpen) root.requestUpcoming(false) })
   }
-  onEnabledLeaguesChanged: {
+  onEnabledLeagueSelectionChanged: {
     if (root.pendingNotificationGame) root.deferPanelCallback(root.resolveNotificationGame)
-    if (root.scheduleOpen && root.scheduleSurface === "calendar")
-      root.deferPanelCallback(function() { if (root.scheduleOpen) root.requestUpcoming(false) })
   }
 
   function openStandings() {
@@ -2338,6 +2340,7 @@ Panel {
           UpcomingCalendar {
             id: upcomingCalendar
             gameTimeFormat: root.gameTimeFormat
+            showBettingOdds: root.showBettingOdds
             anchors.fill: parent
             visible: !root.favoriteAgendaOpen
             teamOptions: root.upcomingTeamOptions
@@ -2389,6 +2392,7 @@ Panel {
           FavoriteAgenda {
             id: favoriteAgenda
             gameTimeFormat: root.gameTimeFormat
+            showBettingOdds: root.showBettingOdds
             anchors.fill: parent
             visible: root.favoriteAgendaOpen
             projection: root.favoriteAgendaProjection
@@ -2745,6 +2749,7 @@ Panel {
                     GameRow {
                       id: gameRow
                       gameTimeFormat: root.gameTimeFormat
+                      showBettingOdds: root.showBettingOdds
                       width: parent.width
                       height: modelData && modelData.kind === "game" ? implicitHeight : 0
                       visible: modelData && modelData.kind === "game"
@@ -3017,6 +3022,7 @@ Panel {
           GameDetailView {
             id: gameDetailView
             gameTimeFormat: root.gameTimeFormat
+            showBettingOdds: root.showBettingOdds
             imageStore: root.logoImageStore
             anchors.fill: parent
             visible: root.detailOpen && !root.scheduleOpen

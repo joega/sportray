@@ -10,6 +10,7 @@ import "../providers/LeagueCatalog.js" as LeagueCatalog
 
 FocusScope {
   id: root
+  property bool showBettingOdds: true
   objectName: "favoriteAgenda"
 
   property var projection: ({entries: [], coverage: [], summary: ""})
@@ -384,6 +385,7 @@ FocusScope {
       onMovementStarted: root.pendingContext = null
       delegate: AgendaGameRow {
         id: row
+        showBettingOdds: root.showBettingOdds
         required property int index
         width: games.width
         teamId: root.filterId

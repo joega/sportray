@@ -103,6 +103,35 @@ TestCase {
     compare(store.pendingWrite, null)
   }
 
+  function test_bettingOddsPersistThroughTickerWritesAndReloads() {
+    loadInitialState(0, stateText("slow"))
+    compare(store.settings.hideBettingOdds, undefined)
+    var enabled = store.settings.enabledLeagues
+    var followed = store.settings.followedLeagueIds
+    verify(store.setBettingOddsVisible(false))
+    compare(store.settings.hideBettingOdds, true)
+    verify(store.settings.enabledLeagues === enabled && store.settings.followedLeagueIds === followed)
+    var hidden = JSON.parse(process.command[4])
+    compare(hidden.hideBettingOdds, true)
+    verify(store.setTicker("speed", "fast"))
+    process.finish(0, "")
+    var saved = JSON.parse(process.command[4])
+    compare(saved.hideBettingOdds, true)
+    compare(saved.ticker.speed, "fast")
+    watcher.fileChanged()
+    process.finish(0, "")
+    process.finish(0, JSON.stringify(saved))
+    compare(store.settings.hideBettingOdds, true)
+    verify(store.settings.enabledLeagues === enabled && store.settings.followedLeagueIds === followed)
+    verify(store.setBettingOddsVisible(true))
+    compare(store.settings.hideBettingOdds, undefined)
+    var visible = JSON.parse(process.command[4])
+    compare(visible.hideBettingOdds, undefined)
+    compare(visible.ticker.speed, "fast")
+    compare(visible.notifications, hidden.notifications)
+    compare(visible.favoriteTeamIds, hidden.favoriteTeamIds)
+  }
+
   function test_timedSnoozePersistsAndCanResume() {
     var saved = JSON.parse(stateText())
     saved.notifications.enabled = true

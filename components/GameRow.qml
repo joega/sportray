@@ -12,6 +12,7 @@ import "../model/LifecyclePolicy.js" as LifecyclePolicy
 
 Item {
   id: root
+  property bool showBettingOdds: true
 
   required property var game
   property var settingsStore: null
@@ -132,7 +133,7 @@ Item {
   readonly property string homeLabel: Formatters.teamLabel(root.game.homeTeam)
   readonly property string awayScoreLabel: Formatters.formatScoreboardTeamScore(root.game, "away")
   readonly property string homeScoreLabel: Formatters.formatScoreboardTeamScore(root.game, "home")
-  readonly property string oddsSuffix: root.game
+  readonly property string oddsSuffix: root.showBettingOdds && root.game
     && root.game.status === "scheduled" && root.game.odds
     && typeof root.game.odds.details === "string" && root.game.odds.details !== ""
     ? " · " + root.game.odds.details : ""

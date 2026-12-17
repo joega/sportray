@@ -2527,13 +2527,13 @@ test("optional betting odds project bounded attributed lines without provider fi
   assert.equal(Object.prototype.hasOwnProperty.call(runtimeById["odds-missing"], "odds"), false);
 
   const view = readSource("components/GameDetailView.qml");
-  assert.match(view, /readonly property var oddsData: root\.detail\.odds/);
-  assert.match(view, /text: "Pregame odds"/);
+  assert.match(view, /readonly property var oddsData: root\.showBettingOdds \? root\.detail\.odds : null/);
+  assert.match(view, /text: root\.oddsData \? "Pregame odds" : ""/);
   assert.match(view, /visible: root\.oddsData !== null/);
   assert.match(view, /function oddsLabel\(\)/);
 
   const row = readSource("components/GameRow.qml");
-  assert.match(row, /readonly property string oddsSuffix: root\.game/);
+  assert.match(row, /readonly property string oddsSuffix: root\.showBettingOdds && root\.game/);
   assert.match(row, /root\.game\.status === "scheduled" && root\.game\.odds/);
   assert.match(row, /\) \+ root\.oddsSuffix/);
 });
