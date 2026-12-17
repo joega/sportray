@@ -6,6 +6,14 @@ var EVENT_TYPES = {
   CLOSE_GAME: "close-game"
 };
 
+var EVENT_PREFERENCES = {
+  "game-start": "gameStart",
+  "score-change": "scoreChange",
+  "game-final": "gameFinal",
+  "pregame-reminder": "pregameReminder",
+  "close-game": "closeGame"
+};
+
 var MAX_DISPLAY_TEXT_LENGTH = 160;
 var MAX_DESCRIPTION_LENGTH = 320;
 
@@ -94,30 +102,6 @@ function eventKey(event) {
   return null;
 }
 
-function notificationsFor(settings) {
-  var source = isRecord(settings) ? settings : {};
-  var value = isRecord(source.notifications) ? source.notifications : {};
-  return {
-    enabled: value.enabled === true,
-    gameStart: value.gameStart === true,
-    scoreChange: value.scoreChange === true,
-    gameFinal: value.gameFinal === true,
-    pregameReminder: value.pregameReminder === true,
-    closeGame: value.closeGame === true
-  };
-}
-
-function eventEnabled(event, settings) {
-  var notifications = notificationsFor(settings);
-  if (!notifications.enabled || !isRecord(event)) return false;
-  if (event.type === EVENT_TYPES.GAME_START) return notifications.gameStart;
-  if (event.type === EVENT_TYPES.SCORE_CHANGE) return notifications.scoreChange;
-  if (event.type === EVENT_TYPES.GAME_FINAL) return notifications.gameFinal;
-  if (event.type === EVENT_TYPES.PREGAME_REMINDER) return notifications.pregameReminder;
-  if (event.type === EVENT_TYPES.CLOSE_GAME) return notifications.closeGame;
-  return false;
-}
-
 function favoriteTeamIds(settings) {
   var source = isRecord(settings) && Array.isArray(settings.favoriteTeamIds)
     ? settings.favoriteTeamIds : [];
@@ -157,6 +141,24 @@ function isActiveWatch(game, watches, currentTime) {
 
 function isAdmittedGame(game, settings, watches, currentTime) {
   return isFavoriteGame(game, settings) || isActiveWatch(game, watches, currentTime);
+}
+
+function gameEventEnabled(type, game, settings, watches, currentTime) {
+  var key = EVENT_PREFERENCES[type];
+  var global = settings && settings.notifications;
+  if (!global || global.enabled !== true || typeof key !== "string" || !game || game.isValid !== true)
+    return false;
+
+  // A manual watch keeps its global preferences. Favorite preferences are
+  // combined at game level so admission never fans out to multiple deliveries.
+  if (global[key] === true && isActiveWatch(game, watches, currentTime)) return true;
+  var favorites = favoriteTeamIds(settings);
+  var overrides = settings.teamNotifications || {};
+  return [teamId(game.awayTeam), teamId(game.homeTeam)].some(function(id) {
+    if (favorites.indexOf(id) === -1) return false;
+    var flags = overrides[id];
+    return flags && typeof flags[key] === "boolean" ? flags[key] : global[key] === true;
+  });
 }
 
 function gameForId(games, gameId) {
@@ -234,8 +236,7 @@ function buildDeliveries(events, games, settings, watches, currentTime) {
   for (var i = 0; i < events.length; i++) {
     var event = events[i];
     var game = gameForId(games, event && event.gameId);
-    if (!eventEnabled(event, settings)
-        || !isAdmittedGame(game, settings, watches, currentTime)) continue;
+    if (!event || !gameEventEnabled(event.type, game, settings, watches, currentTime)) continue;
     var delivery = buildDelivery(event, game, settings && settings.spoilerMode === true);
     if (delivery) result.push(delivery);
   }
@@ -274,7 +275,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     EVENT_TYPES: EVENT_TYPES,
     eventKey: eventKey,
-    eventEnabled: eventEnabled,
+    gameEventEnabled: gameEventEnabled,
     isFavoriteGame: isFavoriteGame,
     isActiveWatch: isActiveWatch,
     isAdmittedGame: isAdmittedGame,

@@ -29,8 +29,11 @@ ShellRoot {
   QtObject {
     id: settings
     readonly property bool ready: true
-    readonly property var settings: ({ favoriteTeamIds: ["nhl:away"], spoilerMode: true, notifications: {
-      enabled: true, scoreChange: true } })
+    readonly property var teamAlerts: ({gameStart: false, scoreChange: true, gameFinal: false,
+      pregameReminder: false, closeGame: false})
+    readonly property var settings: ({favoriteTeamIds: ["nhl:away", "nhl:home"], spoilerMode: true,
+      teamNotifications: {"nhl:away": teamAlerts, "nhl:home": teamAlerts},
+      notifications: {enabled: true, scoreChange: false}})
     readonly property var watchedGames: []
     property var dedupeState: TransitionDedupe.createDefaults()
     property int acceptanceAttempts: 0

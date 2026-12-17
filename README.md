@@ -272,6 +272,12 @@ context, while the ticker scrolls live scores, upcoming games, and recent finals
   open the scores panel. Games without a safe provider link keep the panel action.
 - Under **Settings → Notifications**, independently choose game starts, score
   changes, and finals, plus optional pregame reminders and close-game alerts.
+- Under **Team alerts**, choose a favorite and turn on **Customize alerts**
+  to set its alert types. Favorites inherit the global settings by default,
+  and turning customization off restores inheritance. For a matchup between
+  two favorites, either team's enabled preference can trigger one alert per
+  event. Explicit game watches use the global alert types. The main Notifications
+  switch and Snooze apply to all game alerts.
 - **Pregame reminder lead time** offers 15, 30, or 60 minutes, with 30 minutes
   as the default. Reminders use the latest known start time for today's games.
 - Select **Open game** on an alert to open that matchup on its scheduled local

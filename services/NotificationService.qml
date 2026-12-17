@@ -114,14 +114,14 @@ Item {
     ).concat(
       CloseGamePolicy.eligibleEvents(
         previous, current, store.settings,
-        DateModel.localDateKey(new Date(nowMs)), store.watchedGames, nowMs)
+        DateModel.localDateKey(new Date(nowMs)), store.watchedGames, nowMs, NotificationModel)
     )
     root.deliverEvents(events, current, store, nowMs)
   }
 
   function pregameEvents(current, store, nowMs) {
     return PregameReminderPolicy.eligibleEvents(current, store.settings, nowMs,
-      DateModel.localDateKey(new Date(nowMs)), store.watchedGames, SettingsModel)
+      DateModel.localDateKey(new Date(nowMs)), store.watchedGames, SettingsModel, NotificationModel)
   }
 
   function checkPregameReminders(nowMs) {
@@ -152,7 +152,9 @@ Item {
     }
 
     var ready = deliveries.filter(function(delivery) {
-      return acceptedKeys[delivery.fingerprint] === true
+      if (acceptedKeys[delivery.fingerprint] !== true) return false
+      delete acceptedKeys[delivery.fingerprint]
+      return true
     })
     root.enqueue(ready)
   }
@@ -169,8 +171,8 @@ Item {
     if (next.event) {
       var store = root.settingsStore
       var game = root.currentGames().find(function(value) { return value.id === next.gameId })
-      if (!store || !store.ready || !NotificationModel.eventEnabled(next.event, store.settings)
-          || !NotificationModel.isAdmittedGame(game, store.settings, store.watchedGames, Date.now())) {
+      if (!store || !store.ready || !NotificationModel.gameEventEnabled(
+          next.event.type, game, store.settings, store.watchedGames, now)) {
         root.droppedDeliveries++
         root.deliveryOutcome = {status: "suppressed"}
         root.deferDrain()

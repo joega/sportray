@@ -42,10 +42,11 @@ Item {
     root.preservedRawStateText.length > 0, WatchPolicy)
 
   function dismissFeedback() { root.feedbackAction = null }
-  function publishFeedback(kind, targetId, before, after, label) {
+  function publishFeedback(kind, targetId, before, after, label, teamNotificationOverride) {
     root.feedbackSerial = root.feedbackSerial >= 2147483646 ? 1 : root.feedbackSerial + 1
     var action = ActionFeedbackPolicy.action(root.feedbackSerial, kind, targetId,
       before, after, label, Date.now())
+    if (teamNotificationOverride) action.teamNotificationOverride = teamNotificationOverride
     if (kind === "watch" && before) action.expiresAt = Math.min(action.expiresAt,
       Date.parse(before.expiresAt), Date.parse(before.createdAt) + WatchPolicy.HARD_MAX_AGE_MS)
     root.feedbackAction = action
@@ -63,10 +64,9 @@ Item {
   Timer { id: feedbackExpiry; repeat: false; onTriggered: root.dismissFeedback() }
 
   function publishSettings(next) {
-    // The fetch bindings use these lists as change signals. Reusing equal
-    // lists keeps a favorite move (and its file-watch reload) from rearming polls.
+    // Keep equal lists stable for consumers that use them as change signals.
     var previous = root.settings
-    for (var field of ["enabledLeagues", "followedLeagueIds"]) {
+    for (var field of ["enabledLeagues", "followedLeagueIds", "favoriteTeamIds"]) {
       if (JSON.stringify(next[field]) === JSON.stringify(previous[field])) next[field] = previous[field]
     }
     root.settings = next
@@ -230,9 +230,10 @@ Item {
     var id = teamId.trim().toLowerCase()
     var before = root.isFavoriteTeam(id)
     if (before === favorite) return false
+    var alerts = SettingsModel.teamNotificationOverride(root.settings, id)
     var next = SettingsModel.toggleFavoriteTeam(root.settings, id)
     if ((next.favoriteTeamIds.indexOf(id) !== -1) !== favorite || !root.writeSettings(next)) return false
-    root.publishFeedback("favorite", id, before, favorite, label)
+    root.publishFeedback("favorite", id, before, favorite, label, alerts)
     return true
   }
 
@@ -252,6 +253,16 @@ Item {
   function toggleNotification(key) {
     var next = SettingsModel.toggleNotification(root.settings, key)
     return root.writeSettings(next)
+  }
+
+  function setTeamNotificationsCustomized(teamId, customized) {
+    return root.isFavoriteTeam(teamId) && root.writeSettings(SettingsModel.setTeamNotificationsCustomized(
+      root.settings, teamId.trim().toLowerCase(), customized))
+  }
+
+  function toggleTeamNotification(teamId, key) {
+    return root.isFavoriteTeam(teamId) && root.writeSettings(SettingsModel.toggleTeamNotification(
+      root.settings, teamId.trim().toLowerCase(), key))
   }
 
   function setPregameReminderLeadMinutes(minutes) {
@@ -349,6 +360,8 @@ Item {
         root.ready, root.shuttingDown, root.preservedRawStateText.length > 0, WatchPolicy)) return false
     if (action.kind === "favorite") {
       var next = SettingsModel.toggleFavoriteTeam(root.settings, action.targetId)
+      if (action.before && action.teamNotificationOverride)
+        next = SettingsModel.withTeamNotificationOverride(next, action.targetId, action.teamNotificationOverride)
       if ((next.favoriteTeamIds.indexOf(action.targetId) !== -1) !== action.before || !root.writeSettings(next)) return false
     } else {
       var watches = WatchPolicy.removeExpired(root.effectiveWatchedGames, Date.now()).filter(function(entry) {

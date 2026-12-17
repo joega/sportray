@@ -31,6 +31,7 @@ Item {
     {id: "display", label: "Display", shortLabel: "Display"}
   ]
   readonly property bool inputActive: favoriteTeams.inputActive
+    || (root.destination === "notifications" && notificationSettings.inputActive)
   readonly property bool contentHasFocus: root.contentFocused
   readonly property bool canReorderFavorite: root.destination === "teams" && root.contentFocused && !root.inputActive
 
@@ -251,9 +252,11 @@ Item {
       visible: root.destination === "notifications"
       settingsStore: root.settingsStore
       notificationService: root.notificationService
+      teams: root.teams
       settingsRevision: root.settingsRevision
       onSnoozedChanged: if (visible && cursorIndex === snoozeCursor)
         root.deferCallback(root.ensureCursorVisible)
+      onTeamPickerClosed: root.contentFocusRequested()
     }
 
     TickerSettings {

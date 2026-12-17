@@ -7,6 +7,8 @@ var MAX_FAVORITE_TEAM_IDS = 32;
 var MAX_ID_LENGTH = 64;
 var PREGAME_REMINDER_LEAD_OPTIONS = [15, 30, 60];
 var DEFAULT_PREGAME_REMINDER_LEAD_MINUTES = 30;
+var TEAM_NOTIFICATION_KEYS = ["gameStart", "scoreChange", "gameFinal", "pregameReminder", "closeGame"];
+var NOTIFICATION_KEYS = ["enabled"].concat(TEAM_NOTIFICATION_KEYS);
 
 // The default remains NHL-only. Supported and expanded league IDs are admitted
 // here so the picker can persist them without exposing provider-shaped data.
@@ -108,9 +110,8 @@ function normalizeNotifications(value) {
   if (!isPlainObject(value)) return null;
   var defaults = createDefaults().notifications;
   var out = {};
-  var keys = ["enabled", "gameStart", "scoreChange", "gameFinal", "pregameReminder", "closeGame"];
-  for (var i = 0; i < keys.length; i++) {
-    var key = keys[i];
+  for (var i = 0; i < NOTIFICATION_KEYS.length; i++) {
+    var key = NOTIFICATION_KEYS[i];
     out[key] = typeof value[key] === "boolean" ? value[key] : defaults[key];
   }
   var snoozedUntilMs = normalizedSnoozeUntil(value.snoozedUntilMs);
@@ -118,6 +119,43 @@ function normalizeNotifications(value) {
   var leadMinutes = pregameReminderLeadMinutes({notifications: value});
   if (leadMinutes !== DEFAULT_PREGAME_REMINDER_LEAD_MINUTES) out.pregameReminderLeadMinutes = leadMinutes;
   return out;
+}
+
+function teamNotificationOverride(settings, teamId) {
+  var overrides = isPlainObject(settings) ? settings.teamNotifications : null;
+  var flags = isPlainObject(overrides) ? overrides[teamId] : null;
+  return isPlainObject(flags) && TEAM_NOTIFICATION_KEYS.every(function(key) {
+    return typeof flags[key] === "boolean";
+  }) ? flags : null;
+}
+
+function teamNotificationFlags(source) {
+  var flags = {};
+  TEAM_NOTIFICATION_KEYS.forEach(function(key) { flags[key] = source[key] === true; });
+  return flags;
+}
+
+function withTeamNotificationOverride(settings, teamId, flags) {
+  if (settings.favoriteTeamIds.indexOf(teamId) === -1) return settings;
+  var next = Object.assign({}, settings);
+  var overrides = Object.assign({}, settings.teamNotifications);
+  if (flags) overrides[teamId] = teamNotificationFlags(flags);
+  else delete overrides[teamId];
+  if (Object.keys(overrides).length) next.teamNotifications = overrides;
+  else delete next.teamNotifications;
+  return next;
+}
+
+function setTeamNotificationsCustomized(settings, teamId, customized) {
+  if (typeof customized !== "boolean" || !!teamNotificationOverride(settings, teamId) === customized)
+    return settings;
+  return withTeamNotificationOverride(settings, teamId, customized ? settings.notifications : null);
+}
+
+function toggleTeamNotification(settings, teamId, key) {
+  var flags = teamNotificationOverride(settings, teamId);
+  if (!flags || TEAM_NOTIFICATION_KEYS.indexOf(key) === -1) return settings;
+  return withTeamNotificationOverride(settings, teamId, Object.assign({}, flags, {[key]: !flags[key]}));
 }
 
 function normalizeTicker(value) {
@@ -182,9 +220,8 @@ function normalizeSettings(value, identityApi) {
     else invalidFields.push("notifications");
   } else {
     out.notifications = notifications;
-    var notificationKeys = ["enabled", "gameStart", "scoreChange", "gameFinal", "pregameReminder", "closeGame"];
-    for (var i = 0; i < notificationKeys.length; i++) {
-      var notificationKey = notificationKeys[i];
+    for (var i = 0; i < NOTIFICATION_KEYS.length; i++) {
+      var notificationKey = NOTIFICATION_KEYS[i];
       if (value.notifications[notificationKey] === undefined)
         missingFields.push("notifications." + notificationKey);
       else if (typeof value.notifications[notificationKey] !== "boolean")
@@ -195,6 +232,20 @@ function normalizeSettings(value, identityApi) {
     var leadMinutes = value.notifications.pregameReminderLeadMinutes;
     if (leadMinutes !== undefined && PREGAME_REMINDER_LEAD_OPTIONS.indexOf(leadMinutes) === -1)
       invalidFields.push("notifications.pregameReminderLeadMinutes");
+  }
+
+  // An override is optional, complete, and scoped to a current favorite.
+  // Visit only the bounded canonical favorites, never an untrusted key list.
+  if (isPlainObject(value.teamNotifications) && value.schemaVersion === SCHEMA_VERSION) {
+    var overrides = {};
+    out.favoriteTeamIds.forEach(function(id) {
+      var flags = teamNotificationOverride(value, id);
+      if (flags) overrides[id] = teamNotificationFlags(flags);
+      else if (value.teamNotifications[id] !== undefined) invalidFields.push("teamNotifications." + id);
+    });
+    if (Object.keys(overrides).length) out.teamNotifications = overrides;
+  } else if (value.teamNotifications !== undefined) {
+    invalidFields.push("teamNotifications");
   }
 
   var ticker = value.ticker === undefined ? out.ticker : normalizeTicker(value.ticker);
@@ -217,7 +268,7 @@ function normalizeSettings(value, identityApi) {
   });
 
   var knownFields = ["schemaVersion", "enabledLeagues", "followedLeagueIds", "favoriteTeamIds",
-    "favoriteTeamReviewIds", "notifications", "ticker", "hideBettingOdds", "spoilerMode"];
+    "favoriteTeamReviewIds", "notifications", "teamNotifications", "ticker", "hideBettingOdds", "spoilerMode"];
   var unknownFields = [];
   for (var key in value) {
     if (knownFields.indexOf(key) === -1) unknownFields.push(key);
@@ -239,6 +290,8 @@ function toggleFavoriteTeam(value, teamId) {
   if (typeof teamId !== "string") return normalized;
 
   var id = teamId.trim().toLowerCase();
+  if (normalized.favoriteTeamIds.indexOf(id) !== -1 && teamNotificationOverride(normalized, id))
+    normalized = withTeamNotificationOverride(normalized, id, null);
   var favorites = normalized.favoriteTeamIds;
   var index = favorites.indexOf(id);
   if (index === -1) favorites.push(id);
@@ -328,8 +381,7 @@ function moveOrderedId(ids, value, direction) {
 
 function toggleNotification(value, key) {
   var normalized = normalizeSettings(value).settings;
-  var keys = ["enabled", "gameStart", "scoreChange", "gameFinal", "pregameReminder", "closeGame"];
-  if (typeof key !== "string" || keys.indexOf(key) === -1) return normalized;
+  if (NOTIFICATION_KEYS.indexOf(key) === -1) return normalized;
 
   normalized.notifications[key] = !normalized.notifications[key];
   return normalized;
@@ -413,6 +465,7 @@ var exported = {
   MAX_FOLLOWED_LEAGUES: MAX_FOLLOWED_LEAGUES,
   MAX_FAVORITE_TEAM_IDS: MAX_FAVORITE_TEAM_IDS,
   PREGAME_REMINDER_LEAD_OPTIONS: PREGAME_REMINDER_LEAD_OPTIONS,
+  TEAM_NOTIFICATION_KEYS: TEAM_NOTIFICATION_KEYS,
   createDefaults: createDefaults,
   normalizeSettings: normalizeSettings,
   toggleFavoriteTeam: toggleFavoriteTeam,
@@ -423,6 +476,10 @@ var exported = {
   toggleFollowedLeague: toggleFollowedLeague,
   moveFollowedLeague: moveFollowedLeague,
   toggleNotification: toggleNotification,
+  teamNotificationOverride: teamNotificationOverride,
+  withTeamNotificationOverride: withTeamNotificationOverride,
+  setTeamNotificationsCustomized: setTeamNotificationsCustomized,
+  toggleTeamNotification: toggleTeamNotification,
   notificationSnoozeUntil: notificationSnoozeUntil,
   pregameReminderLeadMinutes: pregameReminderLeadMinutes,
   normalizeTicker: normalizeTicker,

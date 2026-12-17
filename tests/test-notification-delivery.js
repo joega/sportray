@@ -29,7 +29,7 @@ state = policy.enqueue([], [delivery("nhl:1","pregame-reminder")],1000);
 state = policy.enqueue(state.pending,[delivery("nhl:1","game-start")],1001);
 assert.equal(state.pending.length,1);
 assert.equal(state.coalesced,1);
-const game = {id: "nhl:1", isValid: true, status: "final", awayScore: 4, homeScore: 3,
+const game = {id: "nhl:1", league: "nhl", providerGameId: "1", isValid: true, status: "final", awayScore: 4, homeScore: 3,
   awayTeam: {id: "nhl:away", abbreviation: "AWY"}, homeTeam: {id: "nhl:home", abbreviation: "HOM"},
   statusDetail: "AWY won in OT", periodLabel: "3rd", clock: "1:42"};
 const settings = {favoriteTeamIds: ["nhl:away"], notifications: {enabled: true,
@@ -46,4 +46,32 @@ assert.deepEqual(hidden.map(value => value.description),
 assert.deepEqual(visible.map(value => notifications.hideDeliveryResult(value, game)), hidden);
 assert.equal(notifications.hideDeliveryResult(hidden[0], null), hidden[0]);
 assert.equal(notifications.hideDeliveryResult(visible[0], null).description, "Scores and results hidden.");
-console.log("Notification delivery: 22 checks passed");
+
+const closeGame = require("../model/CloseGamePolicy.js");
+const pregameReminder = require("../model/PregameReminderPolicy.js");
+const teamFlags = {gameStart: false, scoreChange: false, gameFinal: false, closeGame: false, pregameReminder: false};
+const custom = {...settings, favoriteTeamIds: ["nhl:away", "nhl:home"], teamNotifications: {
+  "nhl:away": {...teamFlags, scoreChange: true, pregameReminder: true},
+  "nhl:home": {...teamFlags, scoreChange: true, gameFinal: true, closeGame: true}
+}, notifications: {...settings.notifications, closeGame: false, pregameReminder: false}};
+const types = deliveries => deliveries.map(({event}) => event.type);
+assert.deepEqual(types(notifications.buildDeliveries(events, [game], custom)),
+  ["score-change", "game-final", "close-game", "pregame-reminder"]);
+assert.deepEqual(types(notifications.buildDeliveries(events, [game], {...custom, favoriteTeamIds: ["nhl:away"]})),
+  ["score-change", "pregame-reminder"]);
+assert.deepEqual(notifications.buildDeliveries(events, [game], {...custom,
+  notifications: {...custom.notifications, enabled: false}}), []);
+const now = new Date(2042, 2, 17, 14).getTime();
+const watch = {status: "active", gameId: game.id, league: "nhl", providerGameId: "1",
+  expiresAt: new Date(now + 3600000).toISOString()};
+assert.deepEqual(types(notifications.buildDeliveries(events, [game], custom, [watch], now)),
+  ["game-start", "score-change", "game-final", "close-game", "pregame-reminder"]);
+const scheduled = {...game, status: "scheduled", startTime: new Date(now + 600000).toISOString()};
+assert.equal(pregameReminder.eligibleEvents([scheduled, scheduled], custom, now).length, 1);
+assert.deepEqual(pregameReminder.eligibleEvents([scheduled], {...custom, favoriteTeamIds: ["nhl:home"]}, now), []);
+const live = {...game, status: "live", startTime: new Date(now).toISOString()};
+assert.equal(closeGame.eligibleEvents([{...live, awayScore: 0}], [live, live], custom,
+  "2042-03-17", [], now).length, 1);
+assert.deepEqual(closeGame.eligibleEvents([], [live], {...custom, favoriteTeamIds: ["nhl:away"]},
+  "2042-03-17", [], now), []);
+console.log("Notification delivery and per-team eligibility checks passed");

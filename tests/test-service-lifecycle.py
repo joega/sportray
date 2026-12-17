@@ -18,12 +18,18 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # These replace helpers only inside each isolated config copy. No production
 # injection switch, endpoint, notification helper or desktop shell is used.
-SLEEPING_HELPER = '''import json, os, sys, time
+LOGGING_HELPER = '''import json, os, sys, time
 from pathlib import Path
 home = Path(os.environ["HOME"])
 with (home / "helper-starts.jsonl").open("a") as output:
     output.write(json.dumps({"pid": os.getpid(), "kind": Path(__file__).name}) + "\\n")
-time.sleep(30)
+'''
+SLEEPING_HELPER = LOGGING_HELPER + "time.sleep(30)\n"
+NHL_SCORES_HELPER = LOGGING_HELPER + r'''import re
+match = re.fullmatch(r"https://api-web\.nhle\.com/v1/score/(\d{4}-\d{2}-\d{2})", sys.argv[1])
+if match is None:
+    raise SystemExit("expected the NHL daily scoreboard")
+print(json.dumps({"currentDate": match[1], "games": []}))
 '''
 SETTINGS_WRAPPER = '''import json, os, runpy, sys, time
 from pathlib import Path
@@ -45,7 +51,10 @@ class ServiceLifecycleTests(unittest.TestCase):
     def test_stalled_write_has_bounded_shutdown(self):
         self.exercise(stalled=True)
 
-    def exercise(self, stalled):
+    def test_team_notification_edits_keep_provider_pacing(self):
+        self.exercise(stalled=False, team_notifications=True)
+
+    def exercise(self, stalled, team_notifications=False):
         with tempfile.TemporaryDirectory(prefix="sportray-lifecycle-test-") as temporary:
             base = Path(temporary)
             home = base / "home"
@@ -62,8 +71,9 @@ class ServiceLifecycleTests(unittest.TestCase):
             (config / "shell.qml").write_text(harness.replace(
                 'import "../../services" as Services', 'import "services" as Services'))
             scripts = config / "scripts"
-            for name in ("provider-transport-helper.py", "logo-image-helper.py"):
-                (scripts / name).write_text(SLEEPING_HELPER)
+            provider_helper = NHL_SCORES_HELPER if team_notifications else SLEEPING_HELPER
+            (scripts / "provider-transport-helper.py").write_text(provider_helper)
+            (scripts / "logo-image-helper.py").write_text(SLEEPING_HELPER)
             shutil.copy2(scripts / "settings-state-helper.py", scripts / "settings-state-real.py")
             (scripts / "settings-state-helper.py").write_text(SETTINGS_WRAPPER)
             (home / "control.json").write_text(json.dumps({"sequence": 0, "action": "inert"}))
@@ -81,10 +91,12 @@ class ServiceLifecycleTests(unittest.TestCase):
                 environment.pop(name, None)
             captures = base / "captures"
             captures.mkdir()
-            artifacts = NativeArtifacts(captures, subdirectory="service-lifecycle-" + ("stalled" if stalled else "normal"),
+            case = "team-alerts" if team_notifications else ("stalled" if stalled else "normal")
+            artifacts = NativeArtifacts(captures, subdirectory="service-lifecycle-" + case,
                                         log_name="runtime.log")
             evidence = {"schemaVersion": 1, "instrumentation": {
-                "scripts/provider-transport-helper.py": "sleeping owned-process fixture",
+                "scripts/provider-transport-helper.py": "local NHL scores fixture" if team_notifications
+                    else "sleeping owned-process fixture",
                 "scripts/logo-image-helper.py": "sleeping owned-process fixture",
                 "scripts/settings-state-helper.py": "delay wrapper around copied production helper"},
                 "productionSha256": {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
@@ -124,34 +136,10 @@ class ServiceLifecycleTests(unittest.TestCase):
                         self.assert_no_children()
                         self.command("acquire", "ready")
                         self.command("release-one", "one-retained")
-                        self.command("work", "work-started")
-                        self.wait_helpers({"provider-transport-helper.py", "logo-image-helper.py"})
-                        self.mode(write=30 if stalled else 0.2)
-                        start = time.monotonic()
-                        self.command("release-stall" if stalled else "release-persist", "workers-stopped")
-                        self.wait_marker("drained")
-                        self.assertLess(time.monotonic() - start, 4.5)
-                        self.assert_helpers_stopped()
-                        self.assert_no_children()
-                        state = json.loads((home / ".local/state/omarchy/settings/sportray.json").read_text())
-                        self.assertEqual(state["ticker"]["speed"], "normal" if stalled else "fast")
-                        if not stalled:
-                            self.mode()
-                            self.command("acquire", "ready")
-                            self.command("release-one", "one-retained")
-                            self.mode(write=0.2)
-                            self.command("drain-reacquire", "reacquired")
-                            self.mode(read=0.2, write=0.2)
-                            self.command("release-read", "workers-stopped")
-                            self.wait_marker("read-drained")
-                            self.assert_helpers_stopped()
-                            self.assert_no_children()
-                            state = json.loads((home / ".local/state/omarchy/settings/sportray.json").read_text())
-                            self.assertEqual(state["ticker"]["speed"], "normal")
-                            self.mode()
-                        self.command("rapid", "rapid-stopped")
-                        self.assert_helpers_stopped()
-                        self.assert_no_children()
+                        if team_notifications:
+                            self.check_team_notification_pacing(artifacts)
+                        else:
+                            self.check_worker_lifecycle(stalled)
                     checks_passed = True
                 finally:
                     if process.poll() is None:
@@ -165,6 +153,59 @@ class ServiceLifecycleTests(unittest.TestCase):
                     metadata.update(status="finished" if checks_passed else "failed", checksPassed=checks_passed,
                                     returncode=process.returncode, finishedAtUnixMs=int(time.time() * 1000))
                     artifacts.write_json("native-run.json", metadata)
+
+    def check_worker_lifecycle(self, stalled):
+        self.command("work", "work-started")
+        self.wait_helpers({"provider-transport-helper.py", "logo-image-helper.py"})
+        self.mode(write=30 if stalled else 0.2)
+        start = time.monotonic()
+        self.command("release-stall" if stalled else "release-persist", "workers-stopped")
+        self.wait_marker("drained")
+        self.assertLess(time.monotonic() - start, 4.5)
+        self.assert_helpers_stopped()
+        self.assert_no_children()
+        state_path = self.home / ".local/state/omarchy/settings/sportray.json"
+        state = json.loads(state_path.read_text())
+        self.assertEqual(state["ticker"]["speed"], "normal" if stalled else "fast")
+        if not stalled:
+            self.mode()
+            self.command("acquire", "ready")
+            self.command("release-one", "one-retained")
+            self.mode(write=0.2)
+            self.command("drain-reacquire", "reacquired")
+            self.mode(read=0.2, write=0.2)
+            self.command("release-read", "workers-stopped")
+            self.wait_marker("read-drained")
+            self.assert_helpers_stopped()
+            self.assert_no_children()
+            state = json.loads(state_path.read_text())
+            self.assertEqual(state["ticker"]["speed"], "normal")
+            self.mode()
+        self.command("rapid", "rapid-stopped")
+        self.assert_helpers_stopped()
+        self.assert_no_children()
+
+    def check_team_notification_pacing(self, artifacts):
+        state_path = self.home / ".local/state/omarchy/settings/sportray.json"
+        self.command("team-alerts-prepare", "team-alerts-prepare-done")
+        before = json.loads(state_path.read_text())
+        self.assertEqual(before["favoriteTeamIds"], ["nhl:6"])
+        self.assertNotIn("teamNotifications", before)
+        initial_helpers = self.collect_helpers()
+        self.assertEqual([entry["kind"] for entry in initial_helpers], ["provider-transport-helper.py"])
+        self.command("team-alerts-configure", "team-alerts-configure-done")
+        configured = json.loads(state_path.read_text())
+        self.assertEqual(configured.pop("teamNotifications"), {"nhl:6": {
+            "gameStart": False, "scoreChange": True, "gameFinal": False,
+            "pregameReminder": False, "closeGame": False}})
+        self.assertEqual(configured, before)
+        self.assertEqual(self.collect_helpers(), initial_helpers)
+        self.command("team-alerts-reset", "team-alerts-reset-done")
+        self.assertEqual(json.loads(state_path.read_text()), before)
+        self.assertEqual(self.collect_helpers(), initial_helpers)
+        artifacts.write_json("team-alerts-pacing.json", {"initialProviderLaunches": len(initial_helpers),
+            "providerLaunchesDuringEdits": 0, "samePollingDeadline": True,
+            "extraRefreshRequests": 0, "persistedAndReset": True})
 
     def mode(self, **values):
         (self.home / "helper-mode.json").write_text(json.dumps(values))

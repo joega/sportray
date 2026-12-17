@@ -1,3 +1,4 @@
+var NotificationModel = typeof require === "function" ? require("./NotificationModel.js") : null;
 var CLOSE_MARGIN = 1;
 var IN_PROGRESS_STATES = {live: true, intermission: true};
 
@@ -8,23 +9,6 @@ function isRecord(value) {
 function integerScore(value) {
   return typeof value === "number" && isFinite(value) && value >= 0
     && Math.floor(value) === value;
-}
-
-function favoriteTeamIds(settings) {
-  var source = isRecord(settings) && Array.isArray(settings.favoriteTeamIds)
-    ? settings.favoriteTeamIds : [];
-  return source.map(function(value) {
-    return typeof value === "string" ? value.trim().toLowerCase() : "";
-  }).filter(function(value) { return value !== ""; });
-}
-
-function isFavorite(game, favorites) {
-  if (!isRecord(game)) return false;
-  var awayId = isRecord(game.awayTeam) && typeof game.awayTeam.id === "string"
-    ? game.awayTeam.id.trim().toLowerCase() : "";
-  var homeId = isRecord(game.homeTeam) && typeof game.homeTeam.id === "string"
-    ? game.homeTeam.id.trim().toLowerCase() : "";
-  return favorites.indexOf(awayId) !== -1 || favorites.indexOf(homeId) !== -1;
 }
 
 function validIdentity(game) {
@@ -53,12 +37,6 @@ function localDateKey(timestampMs) {
   return date.getFullYear() + "-" + month + "-" + day;
 }
 
-function notificationSettings(settings) {
-  var source = isRecord(settings) && isRecord(settings.notifications)
-    ? settings.notifications : {};
-  return {enabled: source.enabled === true, closeGame: source.closeGame === true};
-}
-
 function eventFor(game) {
   return {
     type: "close-game",
@@ -73,9 +51,9 @@ function eventFor(game) {
 // Admit only a transition into a one-score-or-tied in-progress game. The
 // previous snapshot is required so a startup snapshot cannot replay an alert;
 // first-fetch suppression remains owned by NotificationService.
-function eligibleEvents(previousGames, currentGames, settings, todayDate, watches, currentTime) {
-  var notifications = notificationSettings(settings);
-  if (!notifications.enabled || !notifications.closeGame) return [];
+function eligibleEvents(previousGames, currentGames, settings, todayDate, watches, currentTime, notificationApi) {
+  if (settings?.notifications?.enabled !== true) return [];
+  var notifications = notificationApi || NotificationModel;
 
   var previous = Array.isArray(previousGames) ? previousGames : [];
   var current = Array.isArray(currentGames) ? currentGames : [];
@@ -88,7 +66,7 @@ function eligibleEvents(previousGames, currentGames, settings, todayDate, watche
   for (var i = 0; i < current.length; i++) {
     var game = current[i];
     if (!validIdentity(game) || seen[game.id] || !isClose(game)
-        || !(isFavorite(game, favoriteTeamIds(settings)) || isActiveWatch(game, watches, currentTime))
+        || !notifications.gameEventEnabled("close-game", game, settings, watches, currentTime)
         || typeof game.startTime !== "string") continue;
 
     var startTimeMs = Date.parse(game.startTime);
@@ -107,27 +85,6 @@ function eligibleEvents(previousGames, currentGames, settings, todayDate, watche
     events.push(eventFor(game));
   }
   return events;
-}
-
-function isActiveWatch(game, watches, currentTime) {
-  if (!isRecord(game) || game.isValid !== true || typeof game.id !== "string"
-      || !Array.isArray(watches)) return false;
-  var gameId = game.id.trim().toLowerCase();
-  var now = typeof currentTime === "number" && isFinite(currentTime) && currentTime >= 0
-    ? currentTime : Date.now();
-  for (var i = 0; i < watches.length; i++) {
-    var watch = watches[i];
-    if (!isRecord(watch) || watch.status !== "active"
-        || typeof watch.gameId !== "string" || typeof watch.league !== "string"
-        || typeof watch.providerGameId !== "string" || typeof watch.expiresAt !== "string") continue;
-    var watchId = watch.gameId.trim().toLowerCase();
-    var league = watch.league.trim().toLowerCase();
-    var providerGameId = watch.providerGameId.trim().toLowerCase();
-    var expiresAt = Date.parse(watch.expiresAt);
-    if (watchId === gameId && watchId === league + ":" + providerGameId
-        && isFinite(expiresAt) && expiresAt > now) return true;
-  }
-  return false;
 }
 
 if (typeof module !== "undefined" && module.exports) {

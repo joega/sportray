@@ -11,6 +11,7 @@ Item {
 
   required property var settingsStore
   required property var notificationService
+  required property var teams
   property int settingsRevision: 0
   property int cursorIndex: 0
   property double nowMs: Date.now()
@@ -23,6 +24,12 @@ Item {
   readonly property int leadCursor: root.preferenceOptions.length
   readonly property int snoozeCursor: root.leadCursor + 1
   readonly property int previewCursor: root.snoozeCursor + (root.snoozeAvailable ? 1 : 0)
+  readonly property int teamPickerCursor: root.previewCursor + 1
+  readonly property int customizeCursor: root.teamPickerCursor + 1
+  readonly property int firstTeamEventCursor: root.customizeCursor + 1
+  readonly property int lastCursor: !root.teamId ? root.previewCursor
+    : root.teamOverride ? root.customizeCursor + root.teamEventOptions.length : root.customizeCursor
+  readonly property bool inputActive: teamPicker.popupOpen
 
   readonly property var preferenceOptions: [
     {key: "enabled", label: "Notifications", description: "Allow Sportray to send desktop notifications."},
@@ -32,6 +39,27 @@ Item {
     {key: "pregameReminder", label: "Pregame reminders", description: "Before a favorite or watched game starts."},
     {key: "closeGame", label: "Close-game alerts", description: "When a favorite or watched game is within one score."}
   ]
+  readonly property var teamEventOptions: root.preferenceOptions.slice(1)
+  readonly property var teamOptions: {
+    var revision = root.settingsRevision
+    var favorites = root.settingsStore?.settings?.favoriteTeamIds
+    if (!Array.isArray(favorites)) return []
+    return favorites.map(function(id) {
+      var team = root.teams.find(function(entry) { return entry.id === id })
+      var name = team && (team.name || team.shortName || team.abbreviation)
+      return {value: id, label: name && team.league ? name + " · " + team.league.toUpperCase() : name || id}
+    })
+  }
+  property string preferredTeamId: ""
+  readonly property string teamId: root.teamOptions.some(function(option) {
+    return option.value === root.preferredTeamId
+  }) ? root.preferredTeamId : root.teamOptions.length ? root.teamOptions[0].value : ""
+  readonly property var teamOverride: {
+    var revision = root.settingsRevision
+    return SettingsModel.teamNotificationOverride(root.settingsStore?.settings, root.teamId)
+  }
+
+  signal teamPickerClosed()
 
   implicitHeight: settingsColumn.implicitHeight
   height: visible ? implicitHeight : 0
@@ -39,7 +67,9 @@ Item {
 
   onSnoozeUntilChanged: root.nowMs = Date.now()
   onVisibleChanged: if (root.visible) root.nowMs = Date.now()
-  onPreviewCursorChanged: root.cursorIndex = Math.min(root.cursorIndex, root.previewCursor)
+  onLastCursorChanged: root.cursorIndex = Math.min(root.cursorIndex, root.lastCursor)
+  // The native selector writes its value on selection, replacing the binding.
+  onTeamIdChanged: if (teamPicker && teamPicker.value !== root.teamId) teamPicker.value = root.teamId
 
   Timer {
     running: root.visible && root.snoozed
@@ -61,12 +91,16 @@ Item {
   }
 
   function moveCursor(delta) {
-    root.cursorIndex = Math.max(0, Math.min(root.previewCursor, root.cursorIndex + delta))
+    root.cursorIndex = Math.max(0, Math.min(root.lastCursor, root.cursorIndex + delta))
   }
 
   function cursorBounds() {
     var item = preferenceRepeater.itemAt(root.cursorIndex)
-    if (root.cursorIndex === root.previewCursor) item = testNotificationButton
+    if (root.cursorIndex >= root.firstTeamEventCursor)
+      item = teamEvents.itemAt(root.cursorIndex - root.firstTeamEventCursor)
+    else if (root.cursorIndex === root.customizeCursor) item = teamCustomize
+    else if (root.cursorIndex === root.teamPickerCursor) item = teamPicker
+    else if (root.cursorIndex === root.previewCursor) item = testNotificationButton
     else if (root.cursorIndex === root.snoozeCursor) item = snoozeControls
     else if (root.cursorIndex === root.leadCursor) item = leadControls
     if (!item) return {top: 0, bottom: 0}
@@ -75,6 +109,18 @@ Item {
   }
 
   function activateCursor() {
+    if (root.cursorIndex >= root.firstTeamEventCursor) {
+      root.toggleTeamEvent(root.teamEventOptions[root.cursorIndex - root.firstTeamEventCursor].key)
+      return
+    }
+    if (root.cursorIndex === root.customizeCursor) {
+      root.toggleTeamCustomize()
+      return
+    }
+    if (root.cursorIndex === root.teamPickerCursor) {
+      teamPicker.open()
+      return
+    }
     if (root.cursorIndex === root.previewCursor) {
       root.sendTestNotification()
       return
@@ -115,6 +161,20 @@ Item {
     if (root.settingsStore?.ready !== true) return
     root.cursorIndex = root.leadCursor
     root.settingsStore.setPregameReminderLeadMinutes(minutes)
+  }
+
+  function toggleTeamCustomize() {
+    if (!root.teamId || root.settingsStore?.ready !== true) return
+    root.cursorIndex = root.customizeCursor
+    root.settingsStore.setTeamNotificationsCustomized(root.teamId, !root.teamOverride)
+  }
+
+  function toggleTeamEvent(key) {
+    if (!root.teamOverride || root.settingsStore?.ready !== true) return
+    root.cursorIndex = root.firstTeamEventCursor + root.teamEventOptions.findIndex(function(option) {
+      return option.key === key
+    })
+    root.settingsStore.toggleTeamNotification(root.teamId, key)
   }
 
   Column {
@@ -250,6 +310,88 @@ Item {
       font.family: Typography.family
       font.pixelSize: Style.font.bodySmall
       wrapMode: Text.WordWrap
+    }
+
+    Column {
+      width: settingsColumn.width
+      spacing: Style.spacing.sm
+
+      Text {
+        textFormat: Text.PlainText
+        width: parent.width
+        text: "Team alerts"
+        color: visual.ink
+        font.family: Typography.family
+        font.pixelSize: visual.body
+        font.bold: true
+        wrapMode: Text.WordWrap
+        Accessible.role: Accessible.Heading
+      }
+
+      Text {
+        textFormat: Text.PlainText
+        width: parent.width
+        visible: !root.teamId
+        text: "Add a favorite team to customize its alerts."
+        color: visual.muted
+        font.family: Typography.family
+        font.pixelSize: Style.font.bodySmall
+        wrapMode: Text.WordWrap
+      }
+
+      Dropdown {
+        id: teamPicker
+        objectName: "teamAlertsTeamPicker"
+        width: parent.width
+        height: visible ? implicitHeight : 0
+        visible: root.teamId !== ""
+        label: "Favorite team"
+        showLabel: false
+        value: root.teamId
+        options: root.teamOptions
+        fontFamily: Typography.family
+        hasCursor: root.cursorIndex === root.teamPickerCursor
+        onChanged: function(value) { root.preferredTeamId = value }
+        onPopupOpenChanged: {
+          if (popupOpen) root.cursorIndex = root.teamPickerCursor
+          else if (root.visible) root.teamPickerClosed()
+        }
+        Accessible.name: "Favorite team for alerts"
+        Accessible.role: Accessible.ComboBox
+        Accessible.onPressAction: teamPicker.open()
+      }
+
+      SettingsToggle {
+        id: teamCustomize
+        objectName: "teamAlertsCustomizeToggle"
+        width: parent.width
+        visible: root.teamId !== ""
+        enabled: root.settingsStore?.ready === true
+        label: "Customize alerts"
+        description: root.teamOverride ? "Turn off to use global alert types." : "Uses global alert types."
+        checked: !!root.teamOverride
+        hasCursor: root.cursorIndex === root.customizeCursor
+        onClicked: root.toggleTeamCustomize()
+        Accessible.name: label + " for " + teamPicker.currentLabel()
+      }
+
+      Repeater {
+        id: teamEvents
+        model: root.teamOverride ? root.teamEventOptions : []
+
+        delegate: SettingsToggle {
+          required property var modelData
+          required property int index
+          objectName: "teamAlertsEvent-" + modelData.key
+          width: settingsColumn.width
+          enabled: root.settingsStore?.ready === true
+          label: modelData.label
+          checked: !!root.teamOverride && root.teamOverride[modelData.key] === true
+          hasCursor: root.cursorIndex === root.firstTeamEventCursor + index
+          onClicked: root.toggleTeamEvent(modelData.key)
+          Accessible.name: label + " for " + teamPicker.currentLabel()
+        }
+      }
     }
   }
 }

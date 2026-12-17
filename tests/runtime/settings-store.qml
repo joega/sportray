@@ -8,7 +8,8 @@ ShellRoot {
   property var store: null
   property var watcher: null
   readonly property bool testFavoriteMigration: Quickshell.env("SPORTRAY_TEST_FAVORITE_MIGRATION") === "1"
-  property string stage: testFavoriteMigration ? "migration" : "creation"
+  property string stage: Quickshell.env("SPORTRAY_TEST_TEAM_ALERTS_PHASE")
+    || (testFavoriteMigration ? "migration" : "creation")
   property int ticks: 0
 
   function fail(message) {
@@ -47,7 +48,33 @@ ShellRoot {
       }
       if (!root.store.ready || root.store.helperOperation !== "" || root.store.writePending) return
       if (root.watcher.path !== root.store.statePath) { root.fail("watcher path not admitted"); return }
-      if (root.stage === "migration" && root.store.loadStatus === "valid") {
+      if (root.stage === "save-team-alerts" && root.store.loadStatus === "valid") {
+        var store = root.store
+        if (store.settings.teamNotifications !== undefined
+            || !store.setFavoriteTeam("nhl:6", true, "Bruins")
+            || !store.toggleNotification("gameFinal")
+            || !store.setTeamNotificationsCustomized("nhl:6", true)
+            || !store.toggleTeamNotification("nhl:6", "scoreChange")
+            || !store.setFavoriteTeam("nhl:6", false, "Bruins")
+            || store.settings.teamNotifications !== undefined
+            || !store.undoFeedback()
+            || store.settings.teamNotifications?.["nhl:6"]?.scoreChange !== true) {
+          root.fail("team notification defaults, customize, and favorite Undo")
+          return
+        }
+        root.stage = "team-alerts-saved"
+      } else if (root.stage === "reload-team-alerts" && root.store.loadStatus === "valid") {
+        var flags = root.store.settings.teamNotifications?.["nhl:6"]
+        if (!flags || !flags.scoreChange || !flags.gameFinal || root.store.settings.notifications.scoreChange
+            || !root.store.setTeamNotificationsCustomized("nhl:6", false)) {
+          root.fail("saved team notification flags did not survive restart")
+          return
+        }
+        root.stage = "team-alerts-reset"
+      } else if (root.stage === "team-alerts-saved" || root.stage === "team-alerts-reset") {
+        console.log("SETTINGS_TEST " + root.stage)
+        stop()
+      } else if (root.stage === "migration" && root.store.loadStatus === "valid") {
         var settings = root.store.settings
         if (JSON.stringify(settings.favoriteTeamIds) !== '["mlb:2"]'
             || JSON.stringify(settings.favoriteTeamReviewIds) !== '["nfl:6","nba:18"]'

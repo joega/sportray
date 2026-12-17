@@ -76,6 +76,50 @@ test("each notification toggle preserves every other notification and preference
     assert.deepEqual(after.notifications, {...before.notifications, [key]: !before.notifications[key]});
   }
 });
+test("team alerts inherit by default, round-trip custom flags, and reset cleanly", () => {
+  const before = fixture();
+  assert.equal(model.teamNotificationOverride(before, "nhl:6"), null);
+  const custom = model.setTeamNotificationsCustomized(before, "nhl:6", true);
+  assert.deepEqual(custom.teamNotifications["nhl:6"], {
+    gameStart: false, scoreChange: true, gameFinal: false, pregameReminder: true, closeGame: false
+  });
+  const edited = model.toggleTeamNotification(custom, "nhl:6", "scoreChange");
+  preserved(before, edited, []);
+  assert.equal(edited.teamNotifications["nhl:6"].scoreChange, false);
+  assert.equal(model.teamNotificationOverride(edited, "nfl:2"), null);
+  assert.equal(model.toggleTeamNotification(edited, "nhl:6", "enabled"), edited);
+  assert.equal(model.setTeamNotificationsCustomized(edited, "nhl:1", true), edited);
+  const now = Date.parse("2026-12-17T20:00:00Z");
+  const state = stateModel.createState(edited, dedupe.createDefaults(), null, null, now, []);
+  const parsed = stateModel.parseStateText(JSON.stringify(state), now);
+  assert.equal(parsed.needsWrite, false);
+  assert.deepEqual(parsed.settings, edited);
+  assert.deepEqual(model.setTeamNotificationsCustomized(parsed.settings, "nhl:6", false), before);
+  assert.equal(model.toggleFavoriteTeam(edited, "nhl:6").teamNotifications, undefined);
+  const invalid = {...edited, teamNotifications: {"nhl:6": {scoreChange: "false"}, "nhl:1": custom.teamNotifications["nhl:6"]}};
+  const recovered = model.normalizeSettings(invalid);
+  assert.deepEqual(recovered.invalidFields, ["teamNotifications.nhl:6"]);
+  assert.deepEqual(recovered.settings, before);
+});
+test("team alerts rebase edits per team and type without reviving removed favorites", () => {
+  const before = model.setTeamNotificationsCustomized(fixture(), "nhl:6", true);
+  const desired = model.toggleTeamNotification(before, "nhl:6", "scoreChange");
+  const incoming = model.setTeamNotificationsCustomized(
+    model.toggleTeamNotification(before, "nhl:6", "gameStart"), "nfl:2", true);
+  const merge = (base, other, local) => feedback.mergeSettings(base, other, local, model);
+  assert.deepEqual(merge(before, incoming, desired).teamNotifications, {
+    ...incoming.teamNotifications, "nhl:6": {...incoming.teamNotifications["nhl:6"], scoreChange: false}
+  });
+
+  const reset = model.setTeamNotificationsCustomized(incoming, "nhl:6", false);
+  assert.deepEqual(merge(before, incoming, model.setTeamNotificationsCustomized(before, "nhl:6", false)), reset);
+  const resetWithNewGlobal = model.toggleNotification(reset, "closeGame");
+  assert.deepEqual(merge(before, resetWithNewGlobal, desired).teamNotifications["nhl:6"], {
+    gameStart: false, scoreChange: false, gameFinal: false, pregameReminder: true, closeGame: true
+  });
+  const removed = model.toggleFavoriteTeam(incoming, "nhl:6");
+  assert.deepEqual(merge(before, removed, desired), removed);
+});
 test("all valid ticker combinations survive each preference mutation", () => {
   for (const enabled of [false, true]) for (const position of ["top", "bottom"])
     for (const speed of ["slow", "normal", "fast"]) {

@@ -82,6 +82,27 @@ function mergeFavoriteOrder(base, incoming, desired) {
   return result.map(function(id) { return moved.indexOf(id) === -1 ? id : moved[index++]; });
 }
 
+function mergeTeamNotifications(before, current, pending, settingsApi) {
+  current.favoriteTeamIds.forEach(function(id) {
+    var old = settingsApi.teamNotificationOverride(before, id);
+    var next = settingsApi.teamNotificationOverride(pending, id);
+    if (same(old, next)) return;
+    if (!next || !old) {
+      current = settingsApi.withTeamNotificationOverride(current, id, next);
+      return;
+    }
+    // If the other writer restored inheritance, carry only this editor's
+    // changed types forward from the current globals.
+    var observed = settingsApi.teamNotificationOverride(current, id) || current.notifications;
+    var flags = Object.assign({}, observed);
+    settingsApi.TEAM_NOTIFICATION_KEYS.forEach(function(key) {
+      if (old[key] !== next[key]) flags[key] = next[key];
+    });
+    current = settingsApi.withTeamNotificationOverride(current, id, flags);
+  });
+  return current;
+}
+
 // A helper read may complete after a local intent was queued. Rebase only
 // explicitly changed fields, retaining unrelated external preference changes.
 function mergeSettings(base, incoming, desired, settingsApi, identityApi) {
@@ -118,7 +139,7 @@ function mergeSettings(base, incoming, desired, settingsApi, identityApi) {
       else current[group][key] = pending[group][key];
     });
   });
-  return settingsApi.normalizeSettings(current, Identity).settings;
+  return settingsApi.normalizeSettings(mergeTeamNotifications(before, current, pending, settingsApi), Identity).settings;
 }
 function mergeWatches(base, incoming, desired, now, watchApi, enabledLeagues) {
   var before = watchApi.removeExpired(base, now);

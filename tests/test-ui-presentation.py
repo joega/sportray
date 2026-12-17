@@ -186,18 +186,19 @@ class UiPresentationTests(unittest.TestCase):
         cases = [case for case in CASES if not os.environ.get("SPORTRAY_UI_CASE")
                  or case["name"] == os.environ["SPORTRAY_UI_CASE"]]
         self.assertTrue(cases, "Unknown SPORTRAY_UI_CASE")
-        spoiler_flow = os.environ.get("SPORTRAY_UI_FLOW") == "spoilers"
+        flow = os.environ.get("SPORTRAY_UI_FLOW", "")
+        self.assertIn(flow, ("", "spoilers", "team-notifications"))
+        prefix = {"": "ui-", "spoilers": "spoiler-ui-", "team-notifications": "team-notifications-ui-"}[flow]
         for case in cases:
             with self.subTest(case=case["name"]), tempfile.TemporaryDirectory(prefix="sportray-ui-test-") as temporary:
                 base = Path(temporary)
                 config, env, captures = stage(base, case)
-                prefix = "spoiler-ui-" if spoiler_flow else "ui-"
                 artifacts = NativeArtifacts(captures, subdirectory=prefix + case["name"],
                                             log_name="ui-presentation.log")
                 captures = artifacts.directory
                 try:
                     result = artifacts.run(["/usr/bin/quickshell", "-n", "--no-color", "-p", str(config)],
-                                           env=env, timeout=75 if spoiler_flow else 150)
+                                           env=env, timeout=75 if flow else 150)
                 except subprocess.TimeoutExpired:
                     self.fail("UI test timed out:\n" + artifacts.transcript)
                 finally:
@@ -221,7 +222,11 @@ class UiPresentationTests(unittest.TestCase):
                 for forbidden in ("UI_PRESENTATION_FAIL", "TypeError:", "ReferenceError:",
                                   "Binding loop detected", "Error loading configuration", "Unable to assign [undefined]"):
                     self.assertNotIn(forbidden, transcript, transcript)
-                if spoiler_flow:
+                if flow == "team-notifications":
+                    self.assertIn("TEAM_NOTIFICATIONS_UI_PASS " + case["name"], transcript, transcript)
+                    self.assertFalse((base / "browser.log").exists(), "Team alert settings launched a game source")
+                    names = ("team-notifications",)
+                elif flow == "spoilers":
                     self.assertIn("SPOILER_UI_PASS " + case["name"], transcript, transcript)
                     self.assertFalse((base / "browser.log").exists(), "A spoiler control launched a game source")
                     names = ("spoiler-hidden", "spoiler-revealed")

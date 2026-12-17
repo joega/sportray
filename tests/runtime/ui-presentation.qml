@@ -91,6 +91,12 @@ ShellRoot {
       settings = Object.assign({}, settings, {notifications: Object.assign({}, settings.notifications,
         {pregameReminderLeadMinutes: minutes})})
     }
+    function setTeamNotificationsCustomized(id, customized) {
+      settings = SettingsModel.setTeamNotificationsCustomized(settings, id, customized)
+    }
+    function toggleTeamNotification(id, key) {
+      settings = SettingsModel.toggleTeamNotification(settings, id, key)
+    }
     function isLeagueEnabled(league) { return settings.enabledLeagues.indexOf(league) !== -1 }
     function toggleWatch(game) {
       watchCalls++
@@ -1979,6 +1985,7 @@ ShellRoot {
         store.settings = Object.assign({}, originalSettings, {notifications: Object.assign({},
           originalSettings.notifications, {enabled: true})})
         var section = checkSettingsGeometry(panel, "notifications")
+        section.moveCursor(section.previewCursor - section.cursorIndex)
         // From the preview, move to the snooze button through the normal keyboard route.
         naturalKey(panel, Qt.Key_Up)
         var action = find(section, function(item) { return item.visible && item.hasCursor === true })
@@ -2002,6 +2009,7 @@ ShellRoot {
           originalSettings.notifications, {enabled: true, pregameReminder: false})})
         var refreshCalls = fetch.refreshCalls
         var section = checkSettingsGeometry(panel, "notifications")
+        section.moveCursor(section.previewCursor - section.cursorIndex)
         naturalKey(panel, Qt.Key_Up)
         naturalKey(panel, Qt.Key_Up)
         function choice(minutes) {
@@ -2025,6 +2033,67 @@ ShellRoot {
         check(shortChoice.selected && section.leadMinutes === 15, "Pointer selection did not choose a 15-minute reminder")
         check(store.settings.notifications.pregameReminder === false, "Choosing a lead time enabled reminders")
         same(fetch.refreshCalls, refreshCalls, "Choosing a reminder lead time forced a refresh")
+        store.settings = originalSettings
+      }
+      function checkTeamAlertPreferences(panel) {
+        var originalSettings = store.settings
+        var favorites = ["nhl:6", "nba:2"]
+        var notifications = Object.assign({}, originalSettings.notifications, {enabled: true, scoreChange: true})
+        store.settings = Object.assign({}, originalSettings, {favoriteTeamIds: favorites, notifications: notifications})
+        var section = checkSettingsGeometry(panel, "notifications")
+        var requests = agendaRequestCounts()
+        var picker = findChild(section, "teamAlertsTeamPicker")
+        var customize = findChild(section, "teamAlertsCustomizeToggle")
+        check(picker && picker.visible && customize && !customize.checked, "A favorite should start with global alert types")
+        same(picker.options.map(function(option) { return option.value }).join(","), favorites.join(","),
+          "Team alerts did not follow the saved favorite order")
+        same(picker.value, favorites[0], "Team alerts did not select the first favorite")
+        check(!findChild(section, "teamAlertsEvent-scoreChange"), "Inherited team showed custom switches")
+
+        naturalKey(panel, Qt.Key_Up)
+        check(picker.hasCursor, "Keyboard did not reach the favorite picker")
+        keyClick(Qt.Key_Return)
+        tryVerify(function() { return picker.popupOpen && panel.testHub.inputActive }, 800,
+          "The native team picker did not take keyboard focus")
+        keyClick(Qt.Key_Down)
+        keyClick(Qt.Key_Return)
+        tryVerify(function() { return !picker.popupOpen && panel.testCatcher.activeFocus }, 800,
+          "Choosing a favorite did not return keyboard focus to settings")
+        same(picker.value, favorites[1], "Keyboard did not choose the second favorite")
+
+        naturalKey(panel, Qt.Key_Down)
+        var mapped = customize.mapToItem(panel.testUtilityScroll, 0, 0)
+        check(mapped.y >= -1 && mapped.y + customize.height <= panel.testUtilityScroll.height + 1,
+          "The team customization switch was outside the settings viewport")
+        mouseClick(customize, customize.width / 2, customize.height / 2, Qt.LeftButton, Qt.NoModifier, 20)
+        wait(65)
+        check(customize.checked && customize.Accessible.checked, "Pointer did not customize the selected favorite")
+        var scoreToggle = findChild(section, "teamAlertsEvent-scoreChange")
+        check(scoreToggle && scoreToggle.checked && scoreToggle.Accessible.name.indexOf("Boston Celtics") !== -1,
+          "Custom preferences did not start with the global alert types or name the selected favorite")
+        keyClick(Qt.Key_Down)
+        wait(35)
+        naturalKey(panel, Qt.Key_Down)
+        check(scoreToggle.hasCursor, "Keyboard did not reach the team's score-change switch")
+        keyClick(Qt.Key_Space)
+        wait(45)
+        check(!scoreToggle.checked && !scoreToggle.Accessible.checked, "Keyboard did not disable team score changes")
+        same(store.settings.teamNotifications[favorites[1]].scoreChange, false)
+        same(SettingsModel.teamNotificationOverride(store.settings, favorites[0]), null,
+          "Customizing the Celtics changed the Bruins' settings")
+        same(JSON.stringify(store.settings.notifications), JSON.stringify(notifications),
+          "Editing a team changed global notification settings")
+        capture("team-notifications")
+
+        keyClick(Qt.Key_Up)
+        wait(35)
+        naturalKey(panel, Qt.Key_Up)
+        keyClick(Qt.Key_Return)
+        wait(45)
+        check(!customize.checked && !findChild(section, "teamAlertsEvent-scoreChange"),
+          "Returning to global settings left the favorite customized")
+        same(SettingsModel.teamNotificationOverride(store.settings, favorites[1]), null)
+        same(agendaRequestCounts(), requests, "Editing team alerts started or canceled provider work")
         store.settings = originalSettings
       }
       function checkOddsSettings(panel, game) {
@@ -2185,7 +2254,17 @@ ShellRoot {
           panel.observedTodayDateKey = root.sample.dateKey
           settle(panel)
           same(panel.activeDestination, "following")
-          if (Quickshell.env("SPORTRAY_UI_FLOW") === "spoilers") {
+          var flow = Quickshell.env("SPORTRAY_UI_FLOW")
+          if (flow === "team-notifications") {
+            panel.openUtility("notifications")
+            settle(panel)
+            checkTeamAlertPreferences(panel)
+            console.log("TEAM_NOTIFICATIONS_UI_PASS " + root.uiCase.name)
+            panel.destroy()
+            Qt.quit()
+            return
+          }
+          if (flow === "spoilers") {
             checkFavoriteAgenda(panel, true)
             var sample = root.sample.games.find(function(game) { return game.id === root.sample.detailGameId })
             var completed = Object.assign({}, sample, {status: "final", statusDetail: "Final score 5–3",

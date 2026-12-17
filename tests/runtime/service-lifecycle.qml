@@ -16,6 +16,11 @@ ShellRoot {
   property var firstFetch: null
   property var firstStore: null
   property double releaseAt: 0
+  readonly property string teamId: "nhl:6"
+  property var teamAlertScheduler: null
+  property double teamAlertDeadline: 0
+  property int teamAlertRefreshRequests: 0
+  property double teamAlertSettleAt: 0
 
   function fail(message) {
     console.error("LIFECYCLE_TEST FAIL " + message)
@@ -33,6 +38,14 @@ ShellRoot {
   }
 
   function reply(message) { console.log("LIFECYCLE_TEST " + message) }
+
+  function checkTeamAlertPolling() {
+    require(root.teamAlertScheduler.timerDueAtMs === root.teamAlertDeadline,
+      "team alert edits changed the polling deadline")
+    require(root.teamAlertRefreshRequests === 0, "team alert edits requested an extra poll")
+    require(service.fetchService.hasData && !service.fetchService.loading,
+      "team alert edits disturbed the settled scores")
+  }
 
   function execute(command) {
     try {
@@ -54,6 +67,19 @@ ShellRoot {
         require(service.widgetCount === 1 && service.fetchService === firstFetch,
           "one consumer or duplicate release tears down another consumer")
         reply("one-retained")
+      } else if (command.action === "team-alerts-prepare") {
+        require(service.settingsStore.setFavoriteTeam(root.teamId, true, "Boston Bruins"),
+          "could not add a favorite for the team alert check")
+        root.phase = "team-alerts-prepare"
+      } else if (command.action === "team-alerts-configure" || command.action === "team-alerts-reset") {
+        root.checkTeamAlertPolling()
+        var customize = command.action === "team-alerts-configure"
+        require(service.settingsStore.setTeamNotificationsCustomized(root.teamId, customize),
+          "could not change the team alert mode")
+        if (customize) require(service.settingsStore.toggleTeamNotification(root.teamId, "scoreChange"),
+          "could not change the favorite's score-change alert")
+        root.teamAlertSettleAt = Date.now() + 200
+        root.phase = command.action
       } else if (command.action === "work") {
         // Mark the outgoing notification baseline without emitting an event.
         // A subsequent acquire must not inherit an earlier worker's games.
@@ -107,6 +133,11 @@ ShellRoot {
     } catch (error) { fail(String(error)) }
   }
 
+  Connections {
+    target: root.teamAlertScheduler
+    function onRefreshRequested() { root.teamAlertRefreshRequests++ }
+  }
+
   FileView {
     id: control
     path: Quickshell.env("HOME") + "/control.json"
@@ -137,6 +168,25 @@ ShellRoot {
             "startup replays notification deliveries")
           if (phase === "reacquired") require(store.settings.ticker.speed === "fast", "queued write lost")
           reply(phase)
+          phase = ""
+        } else if (phase.indexOf("team-alerts-") === 0) {
+          var teamStore = service.settingsStore
+          if (teamStore.helperOperation !== "" || teamStore.writePending || teamStore.readQueued
+              || Date.now() < root.teamAlertSettleAt) return
+          if (phase === "team-alerts-prepare") {
+            if (!service.fetchService.hasData || service.fetchService.loading) return
+            var scheduler = Array.from(service.fetchService.children).find(function(child) {
+              return "timerDueAtMs" in child
+            })
+            require(scheduler && scheduler.timerDueAtMs > Date.now() + 3000,
+              "isolated idle polling deadline did not settle")
+            root.teamAlertDeadline = scheduler.timerDueAtMs
+            root.teamAlertScheduler = scheduler
+          }
+          root.checkTeamAlertPolling()
+          console.log("TEAM_ALERTS_POLLING " + JSON.stringify({stage: phase, deadline: root.teamAlertDeadline,
+            refreshRequests: root.teamAlertRefreshRequests}))
+          reply(phase + "-done")
           phase = ""
         } else if (phase === "drain" || phase === "stalled-drain" || phase === "read-drain") {
           require(stopped(), "worker restarted during settings drain")

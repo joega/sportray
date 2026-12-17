@@ -27,7 +27,10 @@ class SettingsStoreRuntimeTests(unittest.TestCase):
     def test_legacy_favorites_migrate_before_explicit_choice(self):
         self.exercise_metadata_watcher(parent_exists=True, favorite_migration=True)
 
-    def exercise_metadata_watcher(self, parent_exists, favorite_migration=False):
+    def test_team_notification_preferences_survive_restart(self):
+        self.exercise_metadata_watcher(parent_exists=True, team_notifications=True)
+
+    def exercise_metadata_watcher(self, parent_exists, favorite_migration=False, team_notifications=False):
         with tempfile.TemporaryDirectory(prefix="sportray-settings-test-") as temporary:
             isolated = Path(temporary)
             fixture_home = isolated / "home"
@@ -75,40 +78,48 @@ class SettingsStoreRuntimeTests(unittest.TestCase):
             captures.mkdir()
             case = ("favorite-migration" if favorite_migration
                     else "existing-parent" if parent_exists else "first-install")
-            artifacts = NativeArtifacts(captures, subdirectory="settings-store-" + case,
-                log_name="runtime.log")
-            artifacts.write_json("source-evidence.json", {"schemaVersion": 1,
-                "productionSha256": {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
-                    for path in [ROOT / "services/SettingsStore.qml", ROOT / "scripts/settings-state-helper.py",
-                                 *list((ROOT / "model").glob("*.js"))]},
-                "stagedSha256": {str(path.relative_to(config_dir)): hashlib.sha256(path.read_bytes()).hexdigest()
-                    for path in [config_dir / "services/SettingsStore.qml", config_dir / "scripts/settings-state-helper.py",
-                                 *list((config_dir / "model").glob("*.js"))]},
-                "harnessSha256": hashlib.sha256((config_dir / "shell.qml").read_bytes()).hexdigest()})
-            metadata = {"schemaVersion": 1, "command": command, "status": "starting", "pid": None,
-                        "startedAtUnixMs": int(time.time() * 1000)}
+            if team_notifications:
+                for phase in ("save-team-alerts", "reload-team-alerts"):
+                    environment["SPORTRAY_TEST_TEAM_ALERTS_PHASE"] = phase
+                    self.run_native_case(command, state_file, environment, config_dir, captures, phase, False)
+            else:
+                self.run_native_case(command, state_file, environment, config_dir, captures, case, favorite_migration)
+
+    def run_native_case(self, command, state_file, environment, config_dir, captures, case, favorite_migration):
+        artifacts = NativeArtifacts(captures, subdirectory="settings-store-" + case,
+            log_name="runtime.log")
+        artifacts.write_json("source-evidence.json", {"schemaVersion": 1,
+            "productionSha256": {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
+                for path in [ROOT / "services/SettingsStore.qml", ROOT / "scripts/settings-state-helper.py",
+                             *list((ROOT / "model").glob("*.js"))]},
+            "stagedSha256": {str(path.relative_to(config_dir)): hashlib.sha256(path.read_bytes()).hexdigest()
+                for path in [config_dir / "services/SettingsStore.qml", config_dir / "scripts/settings-state-helper.py",
+                             *list((config_dir / "model").glob("*.js"))]},
+            "harnessSha256": hashlib.sha256((config_dir / "shell.qml").read_bytes()).hexdigest()})
+        metadata = {"schemaVersion": 1, "command": command, "status": "starting", "pid": None,
+                    "startedAtUnixMs": int(time.time() * 1000)}
+        artifacts.write_json("native-run.json", metadata)
+        with artifacts.log_path.open("wb", buffering=0) as raw_log:
+            process = subprocess.Popen(command, env=environment,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            metadata.update(status="running", pid=process.pid)
             artifacts.write_json("native-run.json", metadata)
-            with artifacts.log_path.open("wb", buffering=0) as raw_log:
-                process = subprocess.Popen(command, env=environment,
-                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-                metadata.update(status="running", pid=process.pid)
+            checks_passed = False
+            try:
+                self.observe(process, state_file, environment, raw_log, favorite_migration)
+                checks_passed = True
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                process.wait(timeout=2)
+                process.stdout.close()
+                metadata.update(status="finished" if checks_passed else "failed", checksPassed=checks_passed,
+                                returncode=process.returncode, finishedAtUnixMs=int(time.time() * 1000))
                 artifacts.write_json("native-run.json", metadata)
-                checks_passed = False
-                try:
-                    self.observe(process, state_file, environment, raw_log, favorite_migration)
-                    checks_passed = True
-                finally:
-                    if process.poll() is None:
-                        process.terminate()
-                        try:
-                            process.wait(timeout=2)
-                        except subprocess.TimeoutExpired:
-                            process.kill()
-                    process.wait(timeout=2)
-                    process.stdout.close()
-                    metadata.update(status="finished" if checks_passed else "failed", checksPassed=checks_passed,
-                                    returncode=process.returncode, finishedAtUnixMs=int(time.time() * 1000))
-                    artifacts.write_json("native-run.json", metadata)
 
     def observe(self, process, state_file, environment, raw_log, favorite_migration):
         transcript = bytearray()
@@ -139,6 +150,22 @@ class SettingsStoreRuntimeTests(unittest.TestCase):
                         self.assertEqual(state["favoriteTeamReviewIds"], ["nba:18"])
                         self.assertEqual(state["followedLeagueIds"], ["mlb"])
                         self.assertTrue(state["notifications"]["enabled"])
+                        return
+                    if marker == "team-alerts-saved" and environment.get("SPORTRAY_TEST_TEAM_ALERTS_PHASE") == "save-team-alerts":
+                        state = json.loads(state_file.read_text())
+                        self.assertEqual(state["favoriteTeamIds"], ["nhl:6"])
+                        self.assertEqual(state["teamNotifications"], {"nhl:6": {
+                            "gameStart": False, "scoreChange": True, "gameFinal": True,
+                            "pregameReminder": False, "closeGame": False,
+                        }})
+                        self.assertFalse(state["notifications"]["scoreChange"])
+                        return
+                    if marker == "team-alerts-reset" and environment.get("SPORTRAY_TEST_TEAM_ALERTS_PHASE") == "reload-team-alerts":
+                        state = json.loads(state_file.read_text())
+                        self.assertEqual(state["favoriteTeamIds"], ["nhl:6"])
+                        self.assertNotIn("teamNotifications", state)
+                        self.assertTrue(state["notifications"]["gameFinal"])
+                        self.assertFalse(state["notifications"]["scoreChange"])
                         return
                     if marker not in ("created", "atomic", "changed", "PASS"):
                         continue

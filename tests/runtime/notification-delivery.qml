@@ -146,6 +146,31 @@ ShellRoot {
     require(service.pendingDeliveries[0].delivery.resultsHidden, "queued score was unmasked")
     root.phase = "spoiler-queued"
   }
+  function setTeamScoreAlerts(enabled) {
+    var flags = {gameStart: false, scoreChange: enabled, gameFinal: false,
+      pregameReminder: false, closeGame: false}
+    store.settings = Object.assign({}, store.settings, {favoriteTeamIds: ["nhl:away", "nhl:home"],
+      teamNotifications: {"nhl:away": flags, "nhl:home": flags},
+      notifications: Object.assign({}, store.settings.notifications, {scoreChange: false})})
+  }
+  function exerciseTeamAlerts(service) {
+    require(root.idle(), "team alerts precondition")
+    root.processExits = 0
+    var live = root.fixtureGame("team-alerts-score", "live", 0, new Date().toISOString())
+    root.setTeamScoreAlerts(true)
+    service.games = [live]
+    service.sendTestNotification()
+    live = Object.assign({}, live, {awayScore: 1})
+    service.games = [live]
+    require(service.pendingDeliveries.length === 1, "two enabled favorites queued more than one score")
+    var queued = service.pendingDeliveries[0].delivery
+    var fingerprint = queued.fingerprint
+    service.deliverEvents([queued.event, queued.event], [live], store, Date.now())
+    require(service.pendingDeliveries.length === 1 && service.pendingDeliveries[0].delivery.fingerprint === fingerprint,
+      "replaying the transition duplicated a queued score")
+    root.setTeamScoreAlerts(false)
+    root.phase = "team-score-suppressed"
+  }
   function execute(command) {
     try {
       var service = serviceLoader.item
@@ -202,6 +227,8 @@ ShellRoot {
         root.exerciseReminderLead(service)
       } else if (command.action === "spoiler") {
         root.exerciseSpoilers(service)
+      } else if (command.action === "team-alerts") {
+        root.exerciseTeamAlerts(service)
       } else if (command.action === "finish") {
         require(root.idle(), "final delivery queue not idle")
         root.reply("PASS")
@@ -317,6 +344,22 @@ ShellRoot {
           root.require(root.processExits === 3, "masked final was lost or replayed")
           root.phase = ""
           root.reply("spoiler-verified")
+        } else if (root.phase === "team-score-suppressed" && root.idle()) {
+          var service = serviceLoader.item
+          root.require(root.processExits === 1 && service.deliveryOutcome.status === "suppressed",
+            "a queued score ignored the latest team preferences")
+          var game = service.games[0]
+          service.games = [Object.assign({}, game, {awayScore: 0})]
+          root.setTeamScoreAlerts(true)
+          service.games = [game]
+          root.require(root.idle(), "reenabling team alerts replayed a suppressed score")
+          service.games = [Object.assign({}, game, {awayScore: 2})]
+          root.phase = "team-score-delivered"
+        } else if (root.phase === "team-score-delivered" && root.idle()) {
+          root.require(root.processExits === 2 && serviceLoader.item.deliveryOutcome.status === "delivered",
+            "the next score failed to deliver once")
+          root.phase = ""
+          root.reply("team-alerts-verified")
         }
       } catch (error) { root.fail(String(error)) }
     }

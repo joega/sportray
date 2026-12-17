@@ -444,6 +444,9 @@ def build_steps(root: Path, profile: str, node: str | None = None) -> list[Step]
         steps.append(Step("spoiler-ui-" + case, (python, "tests/test-ui-presentation.py"), "omarchy", "unittest", 90,
             native_markers=("SPOILER_UI_PASS " + case,),
             env={"SPORTRAY_UI_CASE": case, "SPORTRAY_UI_FLOW": "spoilers"}))
+        steps.append(Step("team-notifications-ui-" + case, (python, "tests/test-ui-presentation.py"),
+            "omarchy", "unittest", 90, native_markers=("TEAM_NOTIFICATIONS_UI_PASS " + case,),
+            env={"SPORTRAY_UI_CASE": case, "SPORTRAY_UI_FLOW": "team-notifications"}))
     qml = [str(root / name) for name in source_snapshot(root)["files"]
            if Path(name).suffix == ".qml" and (name.startswith(("components/", "services/")) or name in {"Panel.qml", "BarWidget.qml"})]
     steps.extend([Step("qml-lint", ("/usr/lib/qt6/bin/qmllint", "-I", "{imports}", *qml), "omarchy", timeout=120),
