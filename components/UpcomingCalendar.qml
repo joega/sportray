@@ -7,6 +7,7 @@ import "../model/CalendarModel.js" as CalendarModel
 import "../model/AgendaPresentation.js" as AgendaPresentation
 import "../providers/LeagueCatalog.js" as LeagueCatalog
 import "../model/DateModel.js" as DateModel
+import "../model/GameTime.js" as GameTime
 import "../model/UiTypography.js" as Typography
 import "../model/UiContrast.js" as UiContrast
 import "../model/LifecyclePolicy.js" as LifecyclePolicy
@@ -22,6 +23,7 @@ FocusScope {
   property var favoriteTeamIds: []
   property var teamLogos: ({})
   property string teamId: ""
+  property string gameTimeFormat: ""
   property string viewId: "upcoming"
   property bool globalMode: root.teamId === ""
   property bool globalSelectionEmpty: false
@@ -68,7 +70,7 @@ FocusScope {
     && Array.isArray(root.scheduleState.daySummaries) ? root.scheduleState.daySummaries.slice(0, 8) : []
   readonly property var selectedDayEntries: root.entriesOn(root.selectedDateKey || root.todayDateKey)
   readonly property var teamProjection: AgendaPresentation.projectTeam(root.entries, root.teamId,
-    root.viewId, root.anchorDateKey, root.todayDateKey)
+    root.viewId, root.anchorDateKey, root.todayDateKey, GameTime.dayLabel)
   readonly property var agendaEntries: root.globalMode ? root.selectedDayEntries : root.teamProjection.entries
   readonly property var agendaSectionLabels: root.globalMode ? [] : root.teamProjection.labels
   readonly property string windowStartKey: root.stateMatchesTeam && DateModel.isDateKey(root.scheduleState.coverageStart || "")
@@ -162,8 +164,7 @@ FocusScope {
 
   function entryTime(entry) {
     if (!entry || entry.timeKnown === false) return "Time TBD"
-    var value = new Date(entry.game.startTime)
-    return isNaN(value.getTime()) ? "Time TBD" : Qt.formatDateTime(value, "h:mm AP")
+    return GameTime.format(entry.game.startTime, root.gameTimeFormat) || "Time TBD"
   }
 
   function relativeLabel(dateKey) {
@@ -649,8 +650,8 @@ FocusScope {
       Text {
         width: Math.max(0, parent.width - previousWindow.width - nextWindow.width - parent.spacing * 2)
         height: Math.max(previousWindow.height, implicitHeight)
-        text: Qt.formatDate(DateModel.parseDateKey(root.windowStartKey), "MMM d") + " – "
-          + Qt.formatDate(DateModel.parseDateKey(DateModel.addDays(root.windowStartKey, 34)), "MMM d, yyyy")
+        text: GameTime.dayLabel(root.windowStartKey) + " – "
+          + GameTime.dayLabel(DateModel.addDays(root.windowStartKey, 34), false, true)
         textFormat: Text.PlainText
         color: visual.muted
         font.family: Typography.family

@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls as QQC
 import qs.Commons as Commons
 import "../model/DateModel.js" as DateModel
+import "../model/GameTime.js" as GameTime
 import "../model/UiTypography.js" as Typography
 import "../providers/LeagueCatalog.js" as LeagueCatalog
 
@@ -16,6 +17,7 @@ FocusScope {
   property string windowStart: ""
   property string todayDateKey: ""
   property string filterId: ""
+  property string gameTimeFormat: ""
   property var teams: []
   property var favoriteTeamIds: []
   property var imageStore: null
@@ -122,8 +124,7 @@ FocusScope {
   function rangeLabel() {
     if (!DateModel.isDateKey(root.windowStart)) return ""
     var end = DateModel.addDays(root.windowStart, 34)
-    return Qt.formatDate(DateModel.parseDateKey(root.windowStart), "MMM d")
-      + " – " + Qt.formatDate(DateModel.parseDateKey(end), "MMM d, yyyy")
+    return GameTime.dayLabel(root.windowStart) + " – " + GameTime.dayLabel(end, false, true)
   }
 
   function statusLabel(status) {
@@ -140,8 +141,7 @@ FocusScope {
 
   function entryTime(entry) {
     if (entry.timeKnown === false) return "Time TBD"
-    var date = new Date(entry.game.startTime)
-    return isNaN(date.getTime()) ? "Time TBD" : Qt.formatTime(date, "h:mm AP")
+    return GameTime.format(entry.game.startTime, root.gameTimeFormat) || "Time TBD"
   }
 
   onVisibleChanged: root.scheduleRestore()

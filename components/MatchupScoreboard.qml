@@ -5,6 +5,7 @@ import qs.Commons as Commons
 import "../model/UiTypography.js" as Typography
 import "../model/GameDetailModel.js" as GameDetailModel
 import "../model/Formatters.js" as Formatters
+import "../model/GameTime.js" as GameTime
 
 // Shared presentation of a normalized matchup. Owns no requests/preferences.
 Rectangle {
@@ -24,6 +25,7 @@ Rectangle {
   property string kickerText: ""
   property string dateText: ""
   property string timeText: ""
+  property string gameTimeFormat: ""
   property string statusText: ""
   property bool timeKnown: true
   property bool showContext: true
@@ -38,19 +40,21 @@ Rectangle {
   readonly property var participants: root.normalized.participants
   readonly property var presentationStatus: root.state === "scheduled" || root.state === "final" || root.state === "postponed"
     || root.state === "canceled" || root.state === "unknown"
-    ? {state: root.state, detail: root.normalized.status.detail} : root.normalized.status
+    ? {state: root.state, detail: root.scheduled ? "" : root.normalized.status.detail} : root.normalized.status
   readonly property bool childActionPressed: awayTeamLink.pointerPressed || homeTeamLink.pointerPressed
   readonly property bool teamPointerPressed: root.childActionPressed
   readonly property string contextLabel: root.kickerText || (root.normalized.league
     ? root.normalized.league.toUpperCase() + (root.normalized.venue ? " · " + root.normalized.venue : "") : "")
+  readonly property string formattedStartTime: root.timeText || (root.timeKnown
+    ? GameTime.format(root.normalized.timing.startTime, root.gameTimeFormat) : "")
   readonly property string stateLabel: root.statusText || (root.stale
-    ? Formatters.formatGameStateLabel(root.game, {stale: true, now: root.currentTime})
+    ? Formatters.formatGameStateLabel(root.game, {stale: true, now: root.currentTime,
+      startTimeText: root.formattedStartTime || "Time unavailable"})
     : Formatters.formatDetailStatus(root.presentationStatus))
-  readonly property string startLabel: root.timeText || (root.timeKnown && root.normalized.timing.startTime
-    ? Qt.formatDateTime(new Date(root.normalized.timing.startTime), "h:mm AP") : "Start time unavailable")
-  readonly property bool startTimeAvailable: root.timeText !== "" || Boolean(root.timeKnown && root.normalized.timing.startTime)
+  readonly property string startLabel: root.formattedStartTime || "Start time unavailable"
+  readonly property bool startTimeAvailable: root.formattedStartTime !== ""
   readonly property string startDateLabel: root.dateText || (root.normalized.timing.startTime
-    ? Qt.formatDateTime(new Date(root.normalized.timing.startTime), "ddd, MMM d") : "")
+    ? GameTime.dateLabel(new Date(root.normalized.timing.startTime), true) : "")
   readonly property real innerWidth: Math.max(0, width - Commons.Style.space(28))
   readonly property int maximumScoreCharacters: Math.max(root.scoreText(0).length, root.scoreText(1).length)
   readonly property real sideWidth: innerWidth * (root.showScores && root.maximumScoreCharacters >= 4 ? .25 : .29)

@@ -3,6 +3,7 @@ import QtQuick
 import qs.Commons as Commons
 import "../model/AgendaPresentation.js" as AgendaPresentation
 import "../model/DateModel.js" as DateModel
+import "../model/GameTime.js" as GameTime
 
 Item {
   id: root
@@ -47,7 +48,7 @@ Item {
   }
   Accessible.role: Accessible.Button
   Accessible.name: (root.sectionLabel ? root.sectionLabel + ". " : "")
-    + DateModel.shortDateLabel(root.dateKey) + (root.leagueLabel ? ". " + root.leagueLabel : "") + ". "
+    + GameTime.dayLabel(root.dateKey, true) + (root.leagueLabel ? ". " + root.leagueLabel : "") + ". "
     + (root.globalMode ? AgendaPresentation.teamLabel(root.game.awayTeam) + " at " + AgendaPresentation.teamLabel(root.game.homeTeam)
       : root.opposing ? root.opposing.prefix + " " + AgendaPresentation.teamLabel(root.opposing.team) : "Matchup unavailable")
     + ". " + AgendaPresentation.teamLabel(scheduleCard.leadTeam) + ": " + scheduleCard.resultLabel
@@ -111,7 +112,7 @@ Item {
     tooltipText: "Open game details"
     focusable: true
     Accessible.name: "Details for " + AgendaPresentation.teamLabel(root.game.awayTeam)
-      + " at " + AgendaPresentation.teamLabel(root.game.homeTeam) + ", " + DateModel.shortDateLabel(root.dateKey)
+      + " at " + AgendaPresentation.teamLabel(root.game.homeTeam) + ", " + GameTime.dayLabel(root.dateKey, true)
     Keys.onLeftPressed: root.forceActiveFocus()
     onClicked: {
       root.focusDetails()

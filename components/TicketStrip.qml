@@ -5,6 +5,7 @@ import Quickshell
 import qs.Commons as Commons
 import qs.Ui
 import "../model/TicketPresentation.js" as TicketPresentation
+import "../model/GameTime.js" as GameTime
 import "../model/UiContrast.js" as UiContrast
 import "../model/ProviderUrlPolicy.js" as ProviderUrlPolicy
 import "../model/PointerInteractionPolicy.js" as PointerInteractionPolicy
@@ -14,6 +15,7 @@ import "../providers/LeagueCatalog.js" as LeagueCatalog
 Item {
   id: root
   property var games: []
+  property string gameTimeFormat: ""
   property var favoriteTeamIds: []
   property string tickerState: "empty"
   property double nowMs: Date.now()
@@ -50,19 +52,19 @@ Item {
     Quickshell.execDetached(["omarchy-launch-browser", safeUrl])
   }
 
-  readonly property var ticker: TicketPresentation.build({
-    games: root.games, favoriteTeamIds: root.favoriteTeamIds,
-    state: root.tickerState, nowMs: root.nowMs,
-    formatStartTime: function(value) {
-      var date = new Date(value)
-      return isNaN(date.getTime()) ? "UPCOMING" : Qt.formatTime(date, "h:mm AP")
-    },
-    leagueInfo: function(value) {
-      var league = LeagueCatalog.getLeague(value)
-      return league ? {label: league.displayName,
-        sport: league.sport || (league.id === "nhl" ? "hockey" : "")} : null
-    }
-  })
+  readonly property var ticker: {
+    var timeFormat = root.gameTimeFormat
+    return TicketPresentation.build({
+      games: root.games, favoriteTeamIds: root.favoriteTeamIds,
+      state: root.tickerState, nowMs: root.nowMs,
+      formatStartTime: function(value) { return GameTime.format(value, timeFormat) || "UPCOMING" },
+      leagueInfo: function(value) {
+        var league = LeagueCatalog.getLeague(value)
+        return league ? {label: league.displayName,
+          sport: league.sport || (league.id === "nhl" ? "hockey" : "")} : null
+      }
+    })
+  }
 
   width: parent ? parent.width : 0
   height: Commons.Style.space(32)

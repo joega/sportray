@@ -10,6 +10,7 @@ import "../../components" as Components
 import "../../model/WatchPolicy.js" as WatchPolicy
 import "../../model/PointerInteractionPolicy.js" as PointerPolicy
 import "../../model/UiContrast.js" as Contrast
+import "../../model/GameTime.js" as GameTime
 
 ShellRoot {
   id: root
@@ -431,8 +432,8 @@ ShellRoot {
             "Pregame uses the wrong presentation")
           check(!node("detailScore0").visible && !node("detailScore1").visible,
             "Pregame exposes unplayed score placeholders")
-          check(node("detailPregame").visible && node("detailStartDate").text.indexOf("Oct 11") !== -1
-            && node("detailStartTime").text === "4:00 PM",
+          check(node("detailPregame").visible && node("detailStartDate").text === GameTime.dayLabel("2026-10-11", true)
+            && node("detailStartTime").text === new Date(pregame.startTime).toLocaleTimeString(Qt.locale(), Locale.ShortFormat),
             "Pregame does not feature its normalized start")
           check(node("detailPregame").mapToItem(detail, 0, 0).y
             < node("detailActions").mapToItem(detail, 0, 0).y,

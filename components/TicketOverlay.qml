@@ -11,6 +11,7 @@ PanelWindow {
   required property var targetScreen
   property var hostWidget: null
   property var games: []
+  property string gameTimeFormat: ""
   property var favoriteTeamIds: []
   property string tickerState: "empty"
   property double nowMs: Date.now()
@@ -49,6 +50,7 @@ PanelWindow {
   TicketStrip {
     anchors.fill: parent
     games: root.games
+    gameTimeFormat: root.gameTimeFormat
     favoriteTeamIds: root.favoriteTeamIds
     tickerState: root.tickerState
     nowMs: root.nowMs

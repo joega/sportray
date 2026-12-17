@@ -24,6 +24,7 @@ import "model/WatchPolicy.js" as WatchPolicy
 import "model/ScoreboardModel.js" as ScoreboardModel
 import "model/Iconography.js" as Iconography
 import "model/DateModel.js" as DateModel
+import "model/GameTime.js" as GameTime
 import "model/AgendaPresentation.js" as AgendaPresentation
 import "model/FavoriteAgenda.js" as FavoriteAgendaPolicy
 import "model/PanelLayout.js" as PanelLayout
@@ -41,6 +42,8 @@ Panel {
   moduleName: "io.github.joega.sportray"
   ipcTarget: "io.github.joega.sportray"
   manageIpc: false
+  readonly property string gameTimeFormat: GameTime.forBar(root.bar?.layoutConfig,
+    root.bar?.vertical === true, Qt.locale().timeFormat(Locale.ShortFormat))
 
   property var anchorItem: null
   property var hostWidget: null
@@ -88,7 +91,8 @@ Panel {
       catalog: root.pickerTeams, filterId: root.favoriteAgendaFilterId, startDate: root.favoriteAgendaStart,
       endDate: DateModel.addDays(root.favoriteAgendaStart, 34), nowMs: root.nowMs,
       windows: root.favoriteAgendaSession ? root.favoriteAgendaSession.windows : ({}), viewId: root.favoriteAgendaViewId,
-      todayDateKey: root.todayDateKey, sharedCache: root.fetchService ? root.fetchService.favoriteAgendaCache : null}, AgendaPresentation.dayLabel)
+      todayDateKey: root.todayDateKey, sharedCache: root.fetchService ? root.fetchService.favoriteAgendaCache : null},
+        function(key, todayKey) { return AgendaPresentation.dayLabel(key, todayKey, GameTime.dayLabel) })
     if (root.favoriteAgendaNotice) projected.summary += (projected.summary ? " " : "") + root.favoriteAgendaNotice
     return projected
   }
@@ -1696,17 +1700,10 @@ Panel {
     onTriggered: root.nowMs = Date.now()
   }
 
-  function localStartTime(value) {
-    if (typeof value !== "string") return ""
-    var date = new Date(value)
-    if (isNaN(date.getTime())) return ""
-    return Qt.formatDateTime(date, "h:mm AP")
-  }
-
   function barFormatOptions(maxLength) {
     var options = {leagueLabel: barState.game ? String(barState.game.league || "").toUpperCase() : "SPORTRAY"}
     options.maxLength = typeof maxLength === "number" ? maxLength : 32
-    if (barState.game) options.startTimeText = localStartTime(barState.game.startTime)
+    if (barState.game) options.startTimeText = GameTime.format(barState.game.startTime, root.gameTimeFormat)
     return options
   }
 
@@ -2340,6 +2337,7 @@ Panel {
             visible: root.scheduleOpen && !root.settingsOpen
           UpcomingCalendar {
             id: upcomingCalendar
+            gameTimeFormat: root.gameTimeFormat
             anchors.fill: parent
             visible: !root.favoriteAgendaOpen
             teamOptions: root.upcomingTeamOptions
@@ -2390,6 +2388,7 @@ Panel {
           }
           FavoriteAgenda {
             id: favoriteAgenda
+            gameTimeFormat: root.gameTimeFormat
             anchors.fill: parent
             visible: root.favoriteAgendaOpen
             projection: root.favoriteAgendaProjection
@@ -2745,6 +2744,7 @@ Panel {
 
                     GameRow {
                       id: gameRow
+                      gameTimeFormat: root.gameTimeFormat
                       width: parent.width
                       height: modelData && modelData.kind === "game" ? implicitHeight : 0
                       visible: modelData && modelData.kind === "game"
@@ -2754,9 +2754,6 @@ Panel {
                       imageStore: root.logoImageStore
                       currentTime: root.ambientNowMs
                       stale: modelData && modelData.stale === true
-                      startTimeTextOverride: modelData
-                        && typeof modelData.timeLabel === "string"
-                        ? modelData.timeLabel : ""
                       selected: root.selectedRowId === (modelData ? modelData.rowId : "")
                       onPrimaryActionRequested: {
                         root.setSelectedRow(index)
@@ -2878,6 +2875,7 @@ Panel {
 
                     NextGameCard {
                       id: nextGameCard
+                      gameTimeFormat: root.gameTimeFormat
                       width: parent.width
                       visible: modelData && modelData.kind === "next-game"
                       game: gameValue
@@ -3018,6 +3016,7 @@ Panel {
 
           GameDetailView {
             id: gameDetailView
+            gameTimeFormat: root.gameTimeFormat
             imageStore: root.logoImageStore
             anchors.fill: parent
             visible: root.detailOpen && !root.scheduleOpen

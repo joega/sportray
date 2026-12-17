@@ -300,6 +300,12 @@ ShellRoot {
     height: 640
     color: Commons.Color.popups.background
     Item { id: surface; anchors.fill: parent }
+    QtObject {
+      id: clockBar
+      property var layoutConfig: ({center: [{id: "omarchy.clock", format: "dddd h:mm AP"}]})
+      property bool vertical: false
+      property color barForeground: Commons.Color.foreground
+    }
     Timer { interval: 300; running: true; onTriggered: checks.run() }
     Test.TestCase {
       id: checks
@@ -1957,6 +1963,27 @@ ShellRoot {
         same(fetch.refreshCalls, refreshCalls, "Choosing a reminder lead time forced a refresh")
         store.settings = originalSettings
       }
+      function verifyClockFormat(panel, row) {
+        check(row.game.status === "scheduled", "Clock fixture needs a scheduled game")
+        var start = row.game.startTime
+        var date = new Date(start)
+        var requests = JSON.stringify([fetch.refreshCalls, fetch.globalRequests.length, fetch.upcomingRequests.length])
+        panel.bar = clockBar
+        same(row.startLabel, date.toLocaleTimeString(Qt.locale(), panel.gameTimeFormat), "12-hour score card")
+        check(/[h]/.test(panel.gameTimeFormat) && /[aA]/.test(panel.gameTimeFormat), "Host 12-hour clock ignored")
+        var firstLabel = row.startLabel
+        clockBar.layoutConfig = {center: [{id: "omarchy.clock", format: "dddd HH:mm", verticalFormat: "h\nmm\nAP"}]}
+        same(row.startLabel, date.toLocaleTimeString(Qt.locale(), panel.gameTimeFormat), "24-hour score card")
+        check(row.startLabel !== firstLabel && row.Accessible.name.includes(row.startLabel),
+          "Clock change did not reach the visible or accessible label")
+        clockBar.vertical = true
+        same(row.startLabel, firstLabel, "Vertical bar did not supply its own hour cycle")
+        clockBar.vertical = false
+        panel.bar = null
+        same(row.game.startTime, start, "Time display changed the canonical timestamp")
+        same(JSON.stringify([fetch.refreshCalls, fetch.globalRequests.length, fetch.upcomingRequests.length]), requests,
+          "Changing the clock format requested provider data")
+      }
       function run() {
         var panel = null
         try {
@@ -1993,6 +2020,7 @@ ShellRoot {
             "Busy fixture must retain a league-specific failure notice alongside games")
           check(panel.testLeaguePicker.width > 0 && panel.testLeaguePicker.width <= root.uiCase.width)
           var scheduledRow = visibleGame(panel, "nba").row
+          verifyClockFormat(panel, scheduledRow)
           var baselineComponent = Qt.createComponent(Qt.resolvedUrl("../../components/LegacyDensityGameRow.qml"))
           same(baselineComponent.status, Component.Ready, baselineComponent.errorString())
           var baselineCard = baselineComponent.createObject(surface, {visible: false, width: scheduledRow.width,

@@ -1,7 +1,7 @@
 import QtQuick
 import qs.Commons as Commons
 import qs.Ui
-import "../model/DateModel.js" as DateModel
+import "../model/GameTime.js" as GameTime
 import "../model/Formatters.js" as Formatters
 import "../model/UiTypography.js" as Typography
 
@@ -10,6 +10,7 @@ Item {
   id: root
   required property var game
   required property string dateKey
+  property string gameTimeFormat: ""
   property var imageStore: null
   property double currentTime: Date.now()
   signal jumpRequested()
@@ -23,7 +24,7 @@ Item {
   width: parent ? parent.width : implicitWidth
   Accessible.name: "Next game: " + Formatters.teamLabel(root.game.awayTeam)
     + " versus " + Formatters.teamLabel(root.game.homeTeam) + " on "
-    + DateModel.shortDateLabel(root.dateKey) + ". "
+    + GameTime.dayLabel(root.dateKey, true) + ". "
     + (root.venueName ? "At " + root.venueName + ". " : "") + "View day."
   Accessible.role: Accessible.Button
   Accessible.onPressAction: root.activatePrimaryAction()
@@ -41,13 +42,14 @@ Item {
       width: parent.width
       spacing: Commons.Style.spacing.sm
       MatchupScoreboard {
+        gameTimeFormat: root.gameTimeFormat
         width: parent.width
         game: root.game
         imageStore: root.imageStore
         currentTime: root.currentTime
         teamLinksEnabled: false
         kickerText: "Next game" + (root.venueName ? " · " + root.venueName : "")
-        dateText: DateModel.shortDateLabel(root.dateKey)
+        dateText: GameTime.dayLabel(root.dateKey, true)
         showStatus: root.game.status !== "scheduled"
       }
       Rectangle {
@@ -69,7 +71,7 @@ Item {
           foreground: visual.accent
           focusable: true
           onClicked: root.jumpRequested()
-          Accessible.name: "View " + DateModel.shortDateLabel(root.dateKey)
+          Accessible.name: "View " + GameTime.dayLabel(root.dateKey, true)
         }
       }
     }

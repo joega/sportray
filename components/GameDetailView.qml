@@ -10,6 +10,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "../model/GameDetailModel.js" as GameDetailModel
 import "../model/DateModel.js" as DateModel
+import "../model/GameTime.js" as GameTime
 import "../model/Formatters.js" as Formatters
 import "../model/LifecyclePolicy.js" as LifecyclePolicy
 import "../model/NoticePresentation.js" as NoticePresentation
@@ -24,6 +25,7 @@ Item {
   property bool loading: false
   property string lastSuccessAt: ""
   property string scheduleDateKey: ""
+  property string gameTimeFormat: ""
   property bool scheduleTimeKnown: true
   property var settingsStore: null
   property double currentTime: Date.now()
@@ -43,7 +45,7 @@ Item {
   readonly property bool sourceAvailable: Boolean(root.detail.source
     && typeof root.detail.source.url === "string" && root.detail.source.url !== "")
   readonly property string scheduleDateLabel: DateModel.isDateKey(root.scheduleDateKey)
-    ? Qt.formatDate(DateModel.parseDateKey(root.scheduleDateKey), "ddd, MMM d") : ""
+    ? GameTime.dayLabel(root.scheduleDateKey, true) : ""
 
   PresentationTokens { id: visual }
 
@@ -80,7 +82,7 @@ Item {
     if (!value) return "—"
     var date = new Date(value)
     if (isNaN(date.getTime())) return "—"
-    return Qt.formatDateTime(date, "MMM d, h:mm AP")
+    return GameTime.dateLabel(date) + ", " + GameTime.format(value, root.gameTimeFormat)
   }
 
   function outcomeLabel() {
@@ -432,6 +434,7 @@ Item {
 
         MatchupScoreboard {
           id: matchupScoreboard
+          gameTimeFormat: root.gameTimeFormat
           width: parent.width
           game: root.game
           detail: root.detail

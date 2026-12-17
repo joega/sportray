@@ -73,7 +73,6 @@ function addMonths(value, delta) {
 var DEFAULT_HALF_WIDTH_DAYS = 2;
 var MAX_HALF_WIDTH_DAYS = 7;
 var MAX_GAMES_PER_DAY = 64;
-var MAX_TIME_LABEL_LENGTH = 24;
 var MAX_LEAGUES_PER_DAY_SUMMARY = 4;
 var MAX_MONTH_CELLS = 42;
 
@@ -162,23 +161,6 @@ function defaultOrder(games) {
     return left.index - right.index;
   });
   return entries.map(function(entry) { return entry.game; });
-}
-
-// Explicit local-time rendering choice for calendar game rows. The label is
-// derived from the normalized startTime in the viewer's local timezone and is
-// bounded; missing or malformed times fail closed to an empty label so the
-// row keeps its existing neutral presentation.
-function localTimeLabel(value) {
-  if (typeof value !== "string") return "";
-  var date = new Date(value);
-  if (isNaN(date.getTime())) return "";
-  var hours = date.getHours();
-  var minutes = date.getMinutes();
-  var meridiem = hours < 12 ? "AM" : "PM";
-  var twelveHour = hours % 12 === 0 ? 12 : hours % 12;
-  var label = twelveHour + ":" + pad(minutes) + " " + meridiem + " local";
-  if (label.length > MAX_TIME_LABEL_LENGTH) return "";
-  return label;
 }
 
 function windowKeys(centerDateKey, halfWidth) {
@@ -426,7 +408,6 @@ function gameRow(game) {
     kind: "game",
     rowId: "game:" + identity,
     game: game,
-    timeLabel: localTimeLabel(game.startTime),
     stale: false,
     action: {
       type: "open-detail",
@@ -557,7 +538,6 @@ if (typeof module !== "undefined" && module.exports) {
     DEFAULT_HALF_WIDTH_DAYS: DEFAULT_HALF_WIDTH_DAYS,
     MAX_HALF_WIDTH_DAYS: MAX_HALF_WIDTH_DAYS,
     MAX_GAMES_PER_DAY: MAX_GAMES_PER_DAY,
-    MAX_TIME_LABEL_LENGTH: MAX_TIME_LABEL_LENGTH,
     MAX_LEAGUES_PER_DAY_SUMMARY: MAX_LEAGUES_PER_DAY_SUMMARY,
     MAX_MONTH_CELLS: MAX_MONTH_CELLS,
     addMonths: addMonths,
@@ -569,7 +549,6 @@ if (typeof module !== "undefined" && module.exports) {
     monthGrid: monthGrid,
     monthKey: monthKey,
     nextGamesDateKey: nextGamesDateKey,
-    localTimeLabel: localTimeLabel,
     gameDateKey: gameDateKey,
     gameIdentity: gameIdentity
   };

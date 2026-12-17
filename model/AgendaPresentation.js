@@ -96,19 +96,21 @@ function cardGame(game, leagueLabel, favoriteIds) {
   return Object.assign({}, source, {presentation: presentation});
 }
 
-function dayLabel(key, todayKey) {
+function dayLabel(key, todayKey, formatDate) {
   var parts = dateParts(key), today = dateParts(todayKey);
   if (!parts) return "Date unavailable";
   if (today && parts.ordinal === today.ordinal) return "Today";
   if (today && parts.ordinal === today.ordinal - 1) return "Yesterday";
   if (today && parts.ordinal === today.ordinal + 1) return "Tomorrow";
+  var includeYear = !!today && parts.year !== today.year;
+  if (typeof formatDate === "function") return formatDate(key, true, includeYear);
   return parts.weekday + ", " + parts.monthLabel + " " + parts.day
-    + (today && parts.year !== today.year ? ", " + parts.year : "");
+    + (includeYear ? ", " + parts.year : "");
 }
 
 // Projection over one admitted, bounded team window. This does not fetch,
 // infer results from scores, or claim complete provider coverage.
-function projectTeam(entries, teamId, viewId, startKey, todayKey) {
+function projectTeam(entries, teamId, viewId, startKey, todayKey, formatDate) {
   if (!Array.isArray(entries) || entries.length > 256 || !teamId) return {entries: [], labels: []};
   var mode = normalizeView(viewId), first = dateParts(startKey), today = dateParts(todayKey);
   var seen = Object.create(null);
@@ -131,7 +133,7 @@ function projectTeam(entries, teamId, viewId, startKey, todayKey) {
   });
   var previous = "";
   var labels = values.map(function(entry) {
-    var result = entry.dateKey !== previous ? dayLabel(entry.dateKey, todayKey) : "";
+    var result = entry.dateKey !== previous ? dayLabel(entry.dateKey, todayKey, formatDate) : "";
     previous = entry.dateKey;
     return result;
   });

@@ -4,6 +4,7 @@ import Quickshell.Hyprland
 import qs.Commons
 import qs.Ui
 import "model/BarPresentation.js" as BarPresentation
+import "model/GameTime.js" as GameTime
 import "model/BarPlacement.js" as BarPlacement
 import "model/CountdownProjectionPolicy.js" as CountdownProjectionPolicy
 import "model/Iconography.js" as Iconography
@@ -75,6 +76,8 @@ BarWidget {
 
   TicketOverlay {
     id: ticketOverlay
+    gameTimeFormat: GameTime.forBar(root.bar?.layoutConfig,
+      root.bar?.vertical === true, Qt.locale().timeFormat(Locale.ShortFormat))
     bar: root.bar
     targetScreen: fullButton.QsWindow.window ? fullButton.QsWindow.window.screen : null
     hostWidget: root

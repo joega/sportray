@@ -5,6 +5,7 @@ import QtTest as Test
 import Quickshell
 import qs.Commons as Commons
 import "../../components" as Components
+import "../../model/GameTime.js" as GameTime
 
 ShellRoot {
   id: root
@@ -77,14 +78,35 @@ ShellRoot {
           board.teamLinksEnabled = true
           var pregame = JSON.parse(JSON.stringify(game))
           pregame.status = "scheduled"; pregame.startTime = "2026-10-11T20:00:00Z"
-          pregame.statusDetail = "Scheduled"; pregame.periodLabel = "Old third"; pregame.clock = "08:42"
-          board.game = pregame; wait(40)
+          pregame.statusDetail = "Sun, Oct 11 at 4:00 PM EDT"; pregame.periodLabel = "Old third"; pregame.clock = "08:42"
+          board.game = pregame; board.gameTimeFormat = "h:mm AP"; wait(40)
           same(node("probeStartTime").text, "4:00 PM")
-          check(node("probeStartDate").text.indexOf("Oct 11") !== -1, "Exact local date missing")
+          same(node("probeStartDate").text, GameTime.dayLabel("2026-10-11", true), "Exact local date missing")
           check(board.stateLabel.indexOf("Old third") === -1 && board.stateLabel.indexOf("08:42") === -1, "Pregame leaks retained live state")
           check(!node("probeScore0").visible && !node("probeScore1").visible, "Pregame displays scores")
           fits(node("probeStartTime")); fits(node("probeStartDate"))
           capture("scheduled")
+          board.gameTimeFormat = "HH:mm"
+          same(node("probeStartTime").text, "16:00")
+          check(!board.stateLabel.includes("PM"), "Provider time leaked into the 24-hour status")
+          board.stale = true
+          check(board.stateLabel.includes("16:00") && !board.stateLabel.includes("PM"),
+            "Retained schedule status did not use the localized time")
+          board.stale = false
+          var finnish = Qt.locale("fi_FI")
+          var korean = Qt.locale("ko_KR")
+          var arabic = Qt.locale("ar_EG")
+          same(GameTime.format(pregame.startTime, "", finnish), "16.00")
+          same(GameTime.format(pregame.startTime, "", korean), "오후 4:00")
+          same(GameTime.format(pregame.startTime, "HH:mm", arabic), "١٦:٠٠")
+          same(GameTime.format("2026-12-18T02:30:00Z", "HH:mm"), "21:30")
+          same(GameTime.format("2026-03-08T06:30:00Z", "HH:mm"), "01:30")
+          same(GameTime.format("2026-03-08T07:30:00Z", "HH:mm"), "03:30")
+          same(GameTime.format(null, "HH:mm"), "")
+          same(GameTime.format("bad-time", "HH:mm"), "")
+          check(GameTime.dateLabel(new Date(2026, 11, 17), true, false, Qt.locale("fr_FR")).includes("17 déc."),
+            "Schedule date does not follow the regional date label")
+
           pregame.startTime = null; board.game = JSON.parse(JSON.stringify(pregame)); wait(30)
           same(node("probeStartTime").text, "Start time unavailable")
           fits(node("probeStartTime"))

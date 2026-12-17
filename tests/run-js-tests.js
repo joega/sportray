@@ -14,6 +14,7 @@ const gameDetailState = require(path.join(root, "model/GameDetailState.js"));
 const formatters = require(path.join(root, "model/Formatters.js"));
 const barPresentation = require(path.join(root, "model/BarPresentation.js"));
 const barPlacement = require(path.join(root, "model/BarPlacement.js"));
+const gameTime = require(path.join(root, "model/GameTime.js"));
 const presentation = require(path.join(root, "model/FavoritePresentation.js"));
 const nhl = require(path.join(root, "providers/NhlProvider.js"));
 const espn = require(path.join(root, "providers/EspnProvider.js"));
@@ -1739,10 +1740,26 @@ test("score context has its own wrapping row above reachable actions", () => {
 
 test("score rows prioritize live context and retain scheduled local start times", () => {
   const source = readSource("components/GameRow.qml");
-  assert.match(source, /Qt\.formatDateTime\(date, "h:mm AP"\)/);
+  assert.match(source, /GameTime\.format\(value, root\.gameTimeFormat\)/);
   assert.match(source, /includeStartTime: root\.game\.status === "scheduled"/);
   assert.match(source, /startTimeText: root\.resolvedStartTimeText\(root\.game\.startTime\)/);
   assert.match(source, /property string startTimeTextOverride: ""/);
+});
+
+test("game time follows the active Omarchy clock while keeping locale punctuation", () => {
+  const native = "h:mm Ap";
+  const bar = {center: [{id: "omarchy.clock", format: "dddd HH:mm:ss", verticalFormat: "h\nmm\nAP"}]};
+  assert.equal(gameTime.forBar(bar, false, native), "HH:mm");
+  assert.equal(gameTime.forBar(bar, true, native), native);
+  assert.equal(gameTime.forBar({left: ["omarchy.clock"]}, false, native), "HH:mm");
+  assert.equal(gameTime.forBar({}, false, native), native);
+  assert.equal(gameTime.forBar({right: [{id: "omarchy.clock", format: "d MMMM 'h:mm AP' yyyy"}]}, false, native), native);
+  assert.equal(gameTime.hourCycle("h:mm 'AP'"), 24);
+  assert.equal(gameTime.hourCycle("HH:mm AP"), 24);
+  assert.equal(gameTime.hourCycle("Ap h:mm"), 12);
+  assert.equal(gameTime.timePattern("Ap h:mm", 24), "HH:mm");
+  assert.equal(gameTime.timePattern("H.mm", 12), "h.mm AP");
+  assert.equal(gameTime.timePattern("H.mm", 24), "H.mm");
 });
 
 test("game cards expose normalized provider source links", () => {
@@ -4504,8 +4521,8 @@ test("calendar next-games jump is reachable through the panel text-key routing p
   assert.match(panel,
     /var target = CalendarModel\.nextGamesDateKey\(root\.calendarState,\s*\n\s*root\.selectedDateKey\)/);
   assert.match(panel, /if \(!DateModel\.isDateKey\(target\)\) return\s*\n\s*root\.selectDate\(target\)/);
-  assert.match(panel,
-    /startTimeTextOverride: modelData\s*\n\s*\&& typeof modelData\.timeLabel === "string"/);
+  assert.doesNotMatch(panel, /modelData\.timeLabel/);
+  assert.match(panel, /gameTimeFormat: root\.gameTimeFormat/);
   assert.equal(model.includes("curl"), false);
   assert.equal(model.includes("Process"), false);
   assert.equal(gameRow.includes("startTimeTextOverride"), true);
@@ -4622,7 +4639,7 @@ test("U2.1 result row identity stays canonical and Panel uses one virtualized re
   assert.equal(readSource("services/SportrayService.qml").includes("lookaheadLeagueId"), true);
   const nextCard = readSource("components/NextGameCard.qml");
   assert.equal(nextCard.includes('kickerText: "Next game"'), true);
-  assert.equal(nextCard.includes('dateText: DateModel.shortDateLabel(root.dateKey)'), true);
+  assert.equal(nextCard.includes('dateText: GameTime.dayLabel(root.dateKey, true)'), true);
   assert.equal(nextCard.includes('text: "View day"'), true);
   assert.equal(nextCard.includes('import "SemanticActionButton.qml"'), false);
   assert.equal(nextCard.includes('import "SemanticIcon.qml"'), false);
@@ -6286,7 +6303,7 @@ testCalendarFixture("calendar direct date jump finds the first later cached day 
   assert.equal(calendarModel.nextGamesDateKey(calendar, undefined), "");
 });
 
-testCalendarFixture("calendar rows carry bounded explicit local-time labels", () => {
+testCalendarFixture("calendar rows preserve normalized start times for the locale-aware view", () => {
   const fixture = readCalendarFixture();
   const rows = calendarModel.flatten(calendarModel.compose(fixture.windows, {
     enabledLeagues: fixture.enabledLeagues,
@@ -6296,23 +6313,9 @@ testCalendarFixture("calendar rows carry bounded explicit local-time labels", ()
   }));
   const gameRows = rows.filter((row) => row.kind === "game");
   assert.equal(gameRows.length, 5);
-  assert.equal(gameRows.every((row) => typeof row.timeLabel === "string"
-    && /^\d{1,2}:\d{2} (AM|PM) local$/.test(row.timeLabel)
-    && row.timeLabel.length <= calendarModel.MAX_TIME_LABEL_LENGTH), true);
-
-  // The label matches the viewer's local rendering of the normalized start.
-  const sample = new Date("2026-08-24T23:30:00.000Z");
-  const expectedLabel = (sample.getHours() % 12 === 0 ? 12 : sample.getHours() % 12)
-    + ":" + String(sample.getMinutes()).padStart(2, "0")
-    + " " + (sample.getHours() < 12 ? "AM" : "PM") + " local";
-  const labeled = gameRows.find((row) => row.game.id === "nhl:cal-live-favorite");
-  assert.equal(labeled.timeLabel, expectedLabel);
-
-  // Missing or malformed start times fail closed to an empty label.
-  assert.equal(calendarModel.localTimeLabel(null), "");
-  assert.equal(calendarModel.localTimeLabel(undefined), "");
-  assert.equal(calendarModel.localTimeLabel(42), "");
-  assert.equal(calendarModel.localTimeLabel("not-a-time"), "");
+  assert.equal(gameRows.find((row) => row.game.id === "nhl:cal-live-favorite").game.startTime,
+    "2026-08-24T23:30:00.000Z");
+  assert.equal(gameRows.some((row) => Object.hasOwn(row, "timeLabel")), false);
 });
 
 testCalendarFixture("calendar week-strip summaries project bounded per-day overviews", () => {

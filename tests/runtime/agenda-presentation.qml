@@ -7,6 +7,7 @@ import "../../components" as Components
 import "../../model/CalendarDiskCachePolicy.js" as CalendarCache
 import "../../model/Formatters.js" as Formatters
 import "../../model/UiContrast.js" as UiContrast
+import "../../model/GameTime.js" as GameTime
 
 ShellRoot {
   id: root
@@ -246,7 +247,14 @@ ShellRoot {
           check(findChild(networkRows[0],"scheduleMatchup").broadcastLabel==="NESN, TNT","QML sequence lost supplied schedule networks")
           check(gameRows.length===calendar.agendaEntries.length,"Date headings displaced game indexes")
           check(gameRows[0].sectionLabel==="Tomorrow","First date heading missing")
-          check(gameRows.some(function(row){return row.sectionLabel==="Wed, Dec 2"}),"Later date heading missing")
+          check(gameRows.some(function(row){return row.sectionLabel===GameTime.dayLabel("2026-12-02", true)}),"Later date heading missing")
+          var timed = gameRows.find(function(row) { return row.modelData.timeKnown && row.game.status === "scheduled" })
+          check(timed !== undefined, "Missing timed schedule fixture")
+          calendar.gameTimeFormat = "HH:mm"
+          check(timed.timeText === GameTime.format(timed.game.startTime, "HH:mm") && timed.Accessible.name.includes(timed.timeText),
+            "Schedule start time did not reach the visual and accessible labels")
+          calendar.gameTimeFormat = ""
+
           var firstCard=findChild(gameRows[0],"scheduleMatchup")
           check(firstCard.game.id===root.fixture.team[0].game.id,"Card replaced normalized game identity")
           var unknownTime=JSON.parse(JSON.stringify(root.fixture.team));unknownTime[0].timeKnown=false

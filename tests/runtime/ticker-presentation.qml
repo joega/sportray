@@ -243,6 +243,17 @@ Scope {
         strip.reducedMotion = true
         wait(30)
 
+        root.fixtureGames = [Object.assign({}, unsafe, {status: "scheduled", startTime: "2026-10-11T20:00:00Z"})]
+        strip.gameTimeFormat = "h:mm AP"
+        same(strip.ticker.items[0].displayDetail,
+          new Date("2026-10-11T20:00:00Z")
+            .toLocaleTimeString(Qt.locale(), "h:mm AP"), "Ticker missed the 12-hour setting")
+        strip.gameTimeFormat = "HH:mm"
+        same(strip.ticker.items[0].displayDetail,
+          new Date("2026-10-11T20:00:00Z").toLocaleTimeString(Qt.locale(), "HH:mm"),
+          "Ticker missed a live clock change")
+        wait(30)
+
         strip.enabled = false
         wait(20)
         check(!strip.visible && !strip.motionRunning, "Disabled ticker is still visible or moving")

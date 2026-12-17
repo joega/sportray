@@ -142,6 +142,9 @@ without favoriting either team. **Alerts on** marks an active watch. These contr
 ## Scores and standings
 
 Use **Scores**, **Calendar**, and **Standings** to move between the main pages.
+Game times follow the Omarchy bar clock’s 12- or 24-hour setting and use the
+system’s regional format and time zone. A date-only clock or a bar without a
+clock uses the system’s time format.
 The league dropdown below the dates chooses Following or a league. The five-day date
 carousel, previous/next arrows, and Today reset let you browse completed and
 upcoming slates. On an empty league day, **View day** jumps to its next scheduled

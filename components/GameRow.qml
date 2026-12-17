@@ -5,6 +5,7 @@ import "../model/UiContrast.js" as UiContrast
 import qs.Commons as Commons
 import qs.Ui
 import "../model/Formatters.js" as Formatters
+import "../model/GameTime.js" as GameTime
 import "../model/ScoreChangePresentation.js" as ScoreChangePresentation
 import "../model/GameOutcomePresentation.js" as GameOutcomePresentation
 import "../model/LifecyclePolicy.js" as LifecyclePolicy
@@ -31,6 +32,7 @@ Item {
   // Calendar rows pass an explicit bounded local-time label; the scoreboard
   // route keeps its own computed local start text.
   property string startTimeTextOverride: ""
+  property string gameTimeFormat: ""
   readonly property bool childActionPressed: gameActions.pointerPressed || awayLink.pointerPressed || homeLink.pointerPressed
   readonly property bool popupOpen: gameActions.popupOpen
   readonly property bool inputActive: gameActions.inputActive
@@ -121,16 +123,9 @@ Item {
   implicitHeight: card.height
   height: implicitHeight
 
-  function localStartDateTime(value) {
-    if (typeof value !== "string") return ""
-    var date = new Date(value)
-    if (isNaN(date.getTime())) return ""
-    return Qt.formatDateTime(date, "h:mm AP")
-  }
-
   function resolvedStartTimeText(value) {
     var override = root.startTimeTextOverride.trim()
-    return override !== "" ? override : root.localStartDateTime(value)
+    return override !== "" ? override : GameTime.format(value, root.gameTimeFormat)
   }
 
   readonly property string awayLabel: Formatters.teamLabel(root.game.awayTeam)
@@ -143,7 +138,7 @@ Item {
     ? " · " + root.game.odds.details : ""
   readonly property string detailLabel: Formatters.formatGameStateLabel(root.game, {
     includeStartTime: root.game.status === "scheduled",
-    startTimeText: root.resolvedStartTimeText(root.game.startTime),
+    startTimeText: root.resolvedStartTimeText(root.game.startTime) || "Time unavailable",
     stale: root.stale,
     now: root.currentTime
   }) + root.oddsSuffix
@@ -214,7 +209,7 @@ Item {
     : root.leadAway ? root.awayScoreLabel + " – " + root.homeScoreLabel
     : root.homeScoreLabel + " – " + root.awayScoreLabel
   readonly property string cardStateLabel: (root.statusTextOverride || Formatters.formatGameStateLabel(root.game, {
-    includeStartTime: false, stale: root.stale, now: root.currentTime
+    includeStartTime: false, startTimeText: "Time unavailable", stale: root.stale, now: root.currentTime
   })) + root.oddsSuffix + (gameActions.alertsActive ? " · Alerts on" : "")
   readonly property bool inlineLeague: root.leagueLabel !== ""
     && leagueMetrics.advanceWidth <= names.width * 0.35

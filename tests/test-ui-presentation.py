@@ -38,7 +38,7 @@ EXACT_COMPONENTS = tuple(Path("components") / name for name in (
     "OutcomeBadge.qml", "GameRow.qml", "MatchupScoreboard.qml", "PresentationTokens.qml", "GameActions.qml", "TeamScheduleLink.qml", "TeamTabs.qml", "DateCarousel.qml",
     "FollowingOverview.qml", "TeamScheduleShortcuts.qml", "StatusNotice.qml", "LeagueStatus.qml", "StandingsStatus.qml", "NextGameCard.qml",
     "GameDetailView.qml", "StandingsRow.qml", "StandingsHeader.qml", "TicketStrip.qml", "TicketOverlay.qml")) + tuple(Path(name) for name in (
-        "model/Formatters.js", "model/GameModel.js", "model/CalendarDiskCachePolicy.js", "model/AgendaPresentation.js", "model/ShortcutPresentation.js",
+        "model/Formatters.js", "model/GameTime.js", "model/GameModel.js", "model/CalendarDiskCachePolicy.js", "model/AgendaPresentation.js", "model/ShortcutPresentation.js",
         "providers/EspnProvider.js", "providers/NhlProvider.js", "providers/MlbStatsProvider.js"))
 
 
