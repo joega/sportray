@@ -233,6 +233,13 @@ or inning totals, team stats, and live situation where the provider supplies the
 Upcoming games can show a bookmaker line and over/under with attribution.
 Odds are shown by default. Turn off **Settings → Display → Show betting odds**
 to hide betting lines, totals, and bookmaker names throughout Sportray.
+
+**Settings → Display → Spoiler mode** is off by default. Turn it on to hide
+scores, outcomes, and standings. The bar and ticker use neutral labels, and
+alerts keep the matchup and **Open game** action while hiding the result.
+Open Game details and select **Reveal game** to see that matchup in the popup.
+**Hide result** covers it again. Closing the popup clears reveals.
+
 Missing optional sections stay out of the way; long play descriptions wrap and
 long period tables scroll horizontally.
 Upcoming details emphasize the matchup, start time, venue, and available odds.

@@ -14,6 +14,7 @@ PanelWindow {
   property string gameTimeFormat: ""
   property var favoriteTeamIds: []
   property string tickerState: "empty"
+  property bool spoilerMode: false
   property double nowMs: Date.now()
   property int tickerHeight: Commons.Style.space(32)
   property bool tickerEnabled: true
@@ -23,6 +24,11 @@ PanelWindow {
   property bool tickerPaused: false
   property Item tooltipTarget: null
   property string tooltipText: ""
+
+  onSpoilerModeChanged: {
+    root.tooltipTarget = null
+    root.tooltipText = ""
+  }
 
   function showTickerTooltip(target, text) {
     root.tooltipTarget = target
@@ -53,6 +59,7 @@ PanelWindow {
     gameTimeFormat: root.gameTimeFormat
     favoriteTeamIds: root.favoriteTeamIds
     tickerState: root.tickerState
+    spoilerMode: root.spoilerMode
     nowMs: root.nowMs
     enabled: root.tickerEnabled
     paused: root.tickerPaused

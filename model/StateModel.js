@@ -9,7 +9,7 @@ if (typeof require === "function") {
 
 var SCHEMA_VERSION = 3;
 var SETTINGS_FIELDS = ["schemaVersion", "enabledLeagues", "followedLeagueIds", "favoriteTeamIds",
-  "favoriteTeamReviewIds", "notifications", "ticker", "hideBettingOdds"];
+  "favoriteTeamReviewIds", "notifications", "ticker", "hideBettingOdds", "spoilerMode"];
 var STATE_FIELDS = SETTINGS_FIELDS.concat(["transitionDedupe", "watchedGames"]);
 
 function isRecord(value) {
@@ -34,6 +34,7 @@ function copySettingsFields(value) {
     ticker: source.ticker
   };
   if (source.hideBettingOdds !== undefined) settings.hideBettingOdds = source.hideBettingOdds;
+  if (source.spoilerMode !== undefined) settings.spoilerMode = source.spoilerMode;
   return settings;
 }
 

@@ -68,6 +68,30 @@ test("Session filter normalization and cycling are deterministic", () => {
   assert.deepEqual(["all", "live", "favorites"].map(following.nextFilter), ["live", "favorites", "all"]);
   assert.equal(following.project({games: [], leagueStates: []}, "favorites").view.filteredEmpty, true);
 });
+test("Spoiler mode excludes game phase from Following filters, counts, and accessible summary", () => {
+  const result = following.project(view, "live", "", true);
+  assert.equal(result.filterId, "all");
+  assert.equal(result.summary, "6 listed games");
+  assert.deepEqual(result.counts, {all: 6, live: 0, favorites: 2, upcoming: 0, final: 0, changes: 0});
+  assert.equal(following.normalizeFilter("live", true), "all");
+  assert.equal(following.nextFilter("all", true), "favorites");
+  assert.equal(following.nextFilter("favorites", true), "all");
+  assert.deepEqual(following.project(view, "favorites", "", true).view.games.map(value => value.id), [live.id, next.id]);
+});
+test("Spoiler mode uses neutral groups and status-independent ordering without changing game data", () => {
+  const scheduled = {...next, startTime: "2026-10-11T23:00:00Z"};
+  const scored = {...live, startTime: "2026-10-11T21:00:00Z", awayScore: 7};
+  const completed = {...final, startTime: "2026-10-11T19:00:00Z"};
+  const input = [scheduled, completed, scored, scored];
+  const projection = rows.flatten({...view, games: input}, "following", "Today", true);
+  assert.deepEqual(projection.filter(value => value.kind === "section-header").map(value => value.label), ["Games"]);
+  assert.deepEqual(projection.filter(value => value.kind === "game").map(value => value.rowId),
+    [scored, scheduled, completed].map(value => "game:" + value.id));
+  assert.equal(projection.find(value => value.game?.id === scored.id).game.awayScore, 7);
+  const league = {pinnedGames: [scored], otherGames: [scheduled], errorCode: ""};
+  assert.deepEqual(rows.flatten(league, "nhl", "Today", true)
+    .filter(value => value.kind === "section-header").map(value => value.label), ["Games"]);
+});
 test("The QML require-free module produces the same projection", () => {
   const context = vm.createContext({});
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../model/FollowingPresentation.js"), "utf8"), context);

@@ -35,6 +35,7 @@ Item {
   readonly property bool actionListenerWanted: root.settingsStore?.ready === true
     && root.settingsStore.settings?.notifications?.enabled === true
   readonly property double snoozedUntilMs: SettingsModel.notificationSnoozeUntil(root.settingsStore?.settings)
+  readonly property bool spoilerMode: root.settingsStore?.settings?.spoilerMode === true
   property string actionSession: ""
   property double actionSerial: 0
   property var gameActions: []
@@ -64,6 +65,16 @@ Item {
     var previews = queued.filter(function(item) { return !item.delivery.event })
     root.droppedDeliveries += queued.length - previews.length
     if (previews.length !== queued.length) root.pendingDeliveries = previews
+  }
+
+  function hideQueuedResults() {
+    var games = root.currentGames()
+    root.pendingDeliveries = root.pendingDeliveries.map(function(item) {
+      var delivery = item.delivery
+      if (!delivery.event || delivery.resultsHidden) return item
+      var game = games.find(function(value) { return value && value.id === delivery.gameId })
+      return Object.assign({}, item, {delivery: NotificationModel.hideDeliveryResult(delivery, game)})
+    })
   }
 
   function currentGames() {
@@ -165,6 +176,7 @@ Item {
         root.deferDrain()
         return
       }
+      if (root.spoilerMode) next = NotificationModel.hideDeliveryResult(next, game)
       root.startActionListener()
       action = root.buildGameAction(game)
     }
@@ -279,6 +291,7 @@ Item {
   }
 
   onGamesChanged: root.handleGamesChanged()
+  onSpoilerModeChanged: if (root.spoilerMode) root.hideQueuedResults()
   onSnoozedUntilMsChanged: {
     if (root.snoozedUntilMs > Date.now()) root.discardQueuedGameAlerts()
   }

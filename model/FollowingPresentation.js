@@ -1,8 +1,15 @@
 // A view over the existing Following union. This owns no fetch or preference.
 var FILTERS = ["all", "live", "favorites"];
+var SPOILER_FILTERS = ["all", "favorites"];
 
-function normalizeFilter(value) { return FILTERS.indexOf(value) !== -1 ? value : "all"; }
-function nextFilter(value) { return FILTERS[(FILTERS.indexOf(normalizeFilter(value)) + 1) % FILTERS.length]; }
+function normalizeFilter(value, spoilerMode) {
+  var filters = spoilerMode === true ? SPOILER_FILTERS : FILTERS;
+  return filters.indexOf(value) !== -1 ? value : "all";
+}
+function nextFilter(value, spoilerMode) {
+  var filters = spoilerMode === true ? SPOILER_FILTERS : FILTERS;
+  return filters[(filters.indexOf(normalizeFilter(value, spoilerMode)) + 1) % filters.length];
+}
 function teamTabs(favoriteIds, catalog, enabledLeagues, catalogLogoUrl) {
   var teams = Object.create(null);
   (Array.isArray(catalog) ? catalog : []).forEach(function(team) {
@@ -32,9 +39,9 @@ function teamLogos(games) {
   return logos;
 }
 
-function project(view, filterId, teamId) {
+function project(view, filterId, teamId, spoilerMode) {
   var source = view && typeof view === "object" ? view : {};
-  var filter = normalizeFilter(filterId), seen = Object.create(null);
+  var filter = normalizeFilter(filterId, spoilerMode), seen = Object.create(null);
   var games = (Array.isArray(source.games) ? source.games : []).filter(function(game) {
     if (!game || typeof game.id !== "string" || !game.id || seen[game.id]) return false;
     seen[game.id] = true;
@@ -47,8 +54,9 @@ function project(view, filterId, teamId) {
   });
   var counts = {all: games.length, live: 0, favorites: 0, upcoming: 0, final: 0, changes: 0};
   games.forEach(function(game) {
-    if (game.status === "live" || game.status === "intermission") counts.live++;
     if (game.presentation && game.presentation.isFavorite === true) counts.favorites++;
+    if (spoilerMode === true) return;
+    if (game.status === "live" || game.status === "intermission") counts.live++;
     if (game.status === "scheduled") counts.upcoming++;
     if (game.status === "final") counts.final++;
     if (game.status === "postponed" || game.status === "canceled") counts.changes++;

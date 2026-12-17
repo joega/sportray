@@ -276,10 +276,17 @@ Item {
   }
 
   function setBettingOddsVisible(visible) {
-    if (typeof visible !== "boolean") return false
+    return typeof visible === "boolean" && root.setDisplayOptIn("hideBettingOdds", !visible)
+  }
+
+  function setSpoilerMode(enabled) {
+    return typeof enabled === "boolean" && root.setDisplayOptIn("spoilerMode", enabled)
+  }
+
+  function setDisplayOptIn(key, enabled) {
     var candidate = Object.assign({}, root.settings)
-    if (visible) delete candidate.hideBettingOdds
-    else candidate.hideBettingOdds = true
+    if (enabled) candidate[key] = true
+    else delete candidate[key]
     return root.writeSettings(candidate)
   }
 

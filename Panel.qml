@@ -25,6 +25,7 @@ import "model/ScoreboardModel.js" as ScoreboardModel
 import "model/Iconography.js" as Iconography
 import "model/DateModel.js" as DateModel
 import "model/GameTime.js" as GameTime
+import "model/SpoilerPresentation.js" as SpoilerPresentation
 import "model/AgendaPresentation.js" as AgendaPresentation
 import "model/FavoriteAgenda.js" as FavoriteAgendaPolicy
 import "model/PanelLayout.js" as PanelLayout
@@ -196,6 +197,25 @@ Panel {
   }
 
   readonly property bool showBettingOdds: root.settingsStore?.settings?.hideBettingOdds !== true
+  readonly property bool spoilerMode: root.settingsStore?.ready !== true || root.settingsStore?.settings?.spoilerMode === true
+  property var revealedGameKeys: []
+  readonly property string detailRevealKey: root.spoilerKey(root.detailState.game, root.detailDateKey)
+
+  function spoilerKey(game, fallbackDateKey) {
+    if (!game) return ""
+    var dateKey = game.startTime ? DateModel.dateKeyFromTimestamp(game.startTime) : ""
+    return SpoilerPresentation.gameKey(game, dateKey || fallbackDateKey)
+  }
+
+  function resultsHiddenForGame(game, dateKey) {
+    return SpoilerPresentation.isHidden(root.spoilerMode, root.revealedGameKeys, root.spoilerKey(game, dateKey))
+  }
+
+  onSpoilerModeChanged: {
+    root.revealedGameKeys = []
+    root.closeGameActions()
+    if (root.spoilerMode && root.followingFilterId === "live") root.followingFilterId = "all"
+  }
   readonly property var favoriteTeamIds: root.copyStringList(
     root.settingsStore && root.settingsStore.settings ? root.settingsStore.settings.favoriteTeamIds : [], [])
   readonly property int favoritesNeedingReview: root.copyStringList(root.settingsStore && root.settingsStore.settings
@@ -210,7 +230,7 @@ Panel {
     scoreboard, root.favoriteTeamIds, FavoritePresentation.orderGames,
     FavoritePresentation.isFavoriteGame, root.followedLeagueIds, root.presentationRevision,
     root.settingsStore ? root.settingsStore.watchedGames : [], root.nowMs, WatchPolicy.normalizeWatches)
-  readonly property var followingProjection: FollowingPresentation.project(panelPresentation.following, root.followingFilterId, root.followingTeamId)
+  readonly property var followingProjection: FollowingPresentation.project(panelPresentation.following, root.followingFilterId, root.followingTeamId, root.spoilerMode)
   readonly property bool followingControlsVisible: root.activeDestination === "following"
     && !root.standingsOpen && !root.calendarOpen
   readonly property var followingScheduleTeam: root.followingControlsVisible
@@ -220,7 +240,7 @@ Panel {
   readonly property var sportsPicker: leaguePicker
   readonly property var activeView: viewForDestination(root.activeDestination)
   readonly property var resultRows: ResultRows.flatten(
-    root.activeView, root.activeDestination, root.selectedDateLabel)
+    root.activeView, root.activeDestination, root.selectedDateLabel, root.spoilerMode)
   readonly property var standingsService: root.service ? root.service.standingsService : null
   PresentationTokens { id: visual }
 
@@ -236,7 +256,10 @@ Panel {
     var league = LeagueCatalog.getLeague(root.activeDestination)
     return Boolean(league && league.standingsSupported === true)
   }
-  readonly property var standingsRows: StandingsRows.flatten(
+  readonly property var standingsRows: root.spoilerMode
+    ? [{kind: "empty", rowId: "empty:standings-spoiler", title: "Standings hidden",
+      text: "Turn off Spoiler mode in Settings → Display to view standings."}]
+    : StandingsRows.flatten(
     root.standingsState, root.favoriteTeamIds, root.standingsRevision).map(function(row) {
       return row.kind === "standings-status" ? Object.assign({}, row,
         {action: {type: "notice-actions", label: "Data status", enabled: true}}) : row
@@ -383,8 +406,9 @@ Panel {
       root.requestUpcoming(true)
       upcomingCalendar.restoreContext(context)
     }
-    else if (root.standingsOpen && root.standingsService)
-      root.standingsService.refresh(root.activeDestination)
+    else if (root.standingsOpen) {
+      if (!root.spoilerMode && root.standingsService) root.standingsService.refresh(root.activeDestination)
+    }
     else if (root.fetchService) root.fetchService.requestRefresh("manual")
   }
 
@@ -653,13 +677,13 @@ Panel {
     }
     var destination = NavigationContext.destination(frame, root.enabledLeagues)
     root.settingsOpen = false
-    root.followingFilterId = FollowingPresentation.normalizeFilter(frame.followingFilterId)
+    root.followingFilterId = FollowingPresentation.normalizeFilter(frame.followingFilterId, root.spoilerMode)
     root.followingTeamId = root.followingTeams.some(function(team) { return team.id === frame.followingTeamId })
       ? frame.followingTeamId : ""
     root.setSelectedDate(frame.dateKey)
     root.activeDestination = destination
     root.standingsOpen = (frame.surface === "standings" || frame.baseSurface === "standings") && destination !== "following"
-    if (root.standingsOpen && root.standingsService) root.standingsService.load(destination, false)
+    if (root.standingsOpen && !root.spoilerMode && root.standingsService) root.standingsService.load(destination, false)
     root.detailOpen = (frame.surface === "detail" || frame.baseSurface === "detail") && !!frame.detailGame
       && root.enabledLeagues.indexOf(frame.detailGame.league) !== -1
     root.detailGame = root.detailOpen ? frame.detailGame : null
@@ -796,7 +820,7 @@ Panel {
     root.calendarOpen = false
     root.selectedRowIndex = -1
     root.selectedRowId = ""
-    root.standingsService.load(root.activeDestination, false)
+    if (!root.spoilerMode) root.standingsService.load(root.activeDestination, false)
     root.recalculatePanelHeight()
     root.deferPanelCallback(function() {
       root.recalculatePanelHeight()
@@ -1282,7 +1306,7 @@ Panel {
   }
 
   function setFollowingFilter(filterId) {
-    var next = FollowingPresentation.normalizeFilter(filterId)
+    var next = FollowingPresentation.normalizeFilter(filterId, root.spoilerMode)
     if (next !== root.followingFilterId) {
       root.clearNotificationGame()
       root.resultActionFocus = ""
@@ -1476,6 +1500,7 @@ Panel {
   onOpenedChanged: {
     root.syncSharedContext()
     if (!root.opened) {
+      root.revealedGameKeys = []
       root.clearNotificationGame()
       shortcutPopup.close()
       root.lastContentFocus = null
@@ -1905,7 +1930,7 @@ Panel {
           return
         }
         if (root.followingControlsVisible && (text === "f" || text === "F")) {
-          root.setFollowingFilter(FollowingPresentation.nextFilter(root.followingFilterId))
+          root.setFollowingFilter(FollowingPresentation.nextFilter(root.followingFilterId, root.spoilerMode))
           return
         }
         if (root.followingControlsVisible && root.favoritesNeedingReview > 0 && (text === "v" || text === "V")) {
@@ -2233,6 +2258,7 @@ Panel {
             readonly property bool refreshing: root.scheduleOpen ? root.upcomingScheduleState.loading === true
               : root.standingsOpen ? root.standingsState.loading === true : fetchService.loading
             visible: !root.settingsOpen && !root.detailOpen && !root.favoriteAgendaOpen
+              && !(root.standingsOpen && root.spoilerMode)
             iconName: "refresh"
             fallbackText: refreshButton.refreshing ? "..." : "R"
             tooltipText: root.scheduleOpen ? (refreshButton.refreshing ? "Updating schedule" : "Refresh schedule")
@@ -2339,6 +2365,7 @@ Panel {
             visible: root.scheduleOpen && !root.settingsOpen
           UpcomingCalendar {
             id: upcomingCalendar
+            resultsHiddenFor: root.resultsHiddenForGame
             gameTimeFormat: root.gameTimeFormat
             showBettingOdds: root.showBettingOdds
             anchors.fill: parent
@@ -2391,6 +2418,7 @@ Panel {
           }
           FavoriteAgenda {
             id: favoriteAgenda
+            resultsHiddenFor: root.resultsHiddenForGame
             gameTimeFormat: root.gameTimeFormat
             showBettingOdds: root.showBettingOdds
             anchors.fill: parent
@@ -2655,6 +2683,7 @@ Panel {
                   visible: root.followingControlsVisible
                   height: root.followingControlsVisible ? implicitHeight : 0
                   projection: root.followingProjection
+                  spoilerMode: root.spoilerMode
                   onFilterSelected: function(filterId) { root.setFollowingFilter(filterId) }
                 }
               }
@@ -2753,7 +2782,8 @@ Panel {
                       width: parent.width
                       height: modelData && modelData.kind === "game" ? implicitHeight : 0
                       visible: modelData && modelData.kind === "game"
-                      game: gameValue
+                      resultsHidden: root.resultsHiddenForGame(gameValue, root.selectedDateKey)
+                      game: resultsHidden ? SpoilerPresentation.matchup(gameValue) : gameValue
                       preferredTeamId: root.activeDestination === "following" ? root.followingTeamId : ""
                       settingsStore: root.settingsStore
                       imageStore: root.logoImageStore
@@ -2883,7 +2913,8 @@ Panel {
                       gameTimeFormat: root.gameTimeFormat
                       width: parent.width
                       visible: modelData && modelData.kind === "next-game"
-                      game: gameValue
+                      resultsHidden: root.resultsHiddenForGame(gameValue, modelData.dateKey)
+                      game: resultsHidden ? SpoilerPresentation.matchup(gameValue) : gameValue
                       imageStore: root.logoImageStore
                       currentTime: root.ambientNowMs
                       dateKey: modelData.dateKey || ""
@@ -3026,7 +3057,11 @@ Panel {
             imageStore: root.logoImageStore
             anchors.fill: parent
             visible: root.detailOpen && !root.scheduleOpen
-            game: root.detailState.game
+            revealAvailable: root.spoilerMode && root.detailRevealKey !== ""
+            resultsHidden: root.resultsHiddenForGame(root.detailState.game, root.detailDateKey)
+            game: resultsHidden ? SpoilerPresentation.matchup(root.detailState.game) : root.detailState.game
+            onRevealRequested: if (root.detailOpen && revealAvailable)
+              root.revealedGameKeys = SpoilerPresentation.toggleReveal(root.revealedGameKeys, root.detailRevealKey)
             updateMessage: root.detailState.message
             stale: root.detailState.stale
             loading: root.detailState.loading

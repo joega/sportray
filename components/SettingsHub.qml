@@ -17,6 +17,7 @@ Item {
   property int settingsRevision: 0
   property string destination: "sports"
   property int sectionCursor: 0
+  property int displayCursor: 0
   property bool contentFocused: false
   property bool compact: false
   property var callbackOwner: null
@@ -106,6 +107,7 @@ Item {
     else if (root.destination === "teams") favoriteTeams.moveCursor(dy)
     else if (root.destination === "notifications") notificationSettings.moveCursor(dy)
     else if (root.destination === "ticker") tickerSettings.moveCursor(dy)
+    else root.displayCursor = Math.max(0, Math.min(1, root.displayCursor + dy))
     root.deferCallback(root.ensureCursorVisible)
   }
 
@@ -118,7 +120,10 @@ Item {
     else if (root.destination === "teams") favoriteTeams.activateCursor()
     else if (root.destination === "notifications") notificationSettings.activateCursor()
     else if (root.destination === "ticker") tickerSettings.activateCursor()
-    else if (oddsToggle.enabled) oddsToggle.clicked()
+    else {
+      var toggle = root.displayCursor === 0 ? spoilerToggle : oddsToggle
+      if (toggle.enabled) toggle.clicked()
+    }
   }
 
   function reorderFavorite(delta) {
@@ -134,13 +139,15 @@ Item {
     var content = root.destination === "teams" ? favoriteTeams
       : root.destination === "sports" ? sportsSettings
       : root.destination === "notifications" ? notificationSettings
-      : root.destination === "ticker" ? tickerSettings : oddsToggle
-    var bounds = content === oddsToggle ? {top: 0, bottom: oddsToggle.height} : content.cursorBounds()
+      : root.destination === "ticker" ? tickerSettings
+      : root.displayCursor === 0 ? spoilerToggle : oddsToggle
+    var bounds = root.destination === "display" ? {top: 0, bottom: content.height} : content.cursorBounds()
     var origin = content.mapToItem(root, 0, 0)
     root.contentBoundsRequested(origin.y + bounds.top, origin.y + bounds.bottom)
   }
 
   function reset(destination) {
+    root.displayCursor = 0
     favoriteTeams.beginSession()
     root.destination = destination || "sports"
     root.sectionCursor = root.destinationIndex(root.destination)
@@ -258,6 +265,22 @@ Item {
     }
 
     SettingsToggle {
+      id: spoilerToggle
+      objectName: "spoilerModeToggle"
+      width: hubColumn.width
+      visible: root.destination === "display"
+      enabled: root.settingsStore?.ready === true
+      label: "Spoiler mode"
+      description: "Hide scores and results. Reveal individual matchups in Game details."
+      checked: root.settingsStore?.settings?.spoilerMode === true
+      hasCursor: visible && root.contentFocused && root.displayCursor === 0
+      onClicked: {
+        root.displayCursor = 0
+        root.settingsStore.setSpoilerMode(!checked)
+      }
+    }
+
+    SettingsToggle {
       id: oddsToggle
       objectName: "bettingOddsToggle"
       width: hubColumn.width
@@ -266,8 +289,11 @@ Item {
       label: "Show betting odds"
       description: "Display betting lines, totals, and bookmaker names where available."
       checked: root.settingsStore?.settings?.hideBettingOdds !== true
-      hasCursor: visible && root.contentFocused
-      onClicked: root.settingsStore.setBettingOddsVisible(!checked)
+      hasCursor: visible && root.contentFocused && root.displayCursor === 1
+      onClicked: {
+        root.displayCursor = 1
+        root.settingsStore.setBettingOddsVisible(!checked)
+      }
     }
   }
 }

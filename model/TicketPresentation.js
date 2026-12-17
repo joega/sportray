@@ -69,10 +69,15 @@ function gameTime(game) {
 function compare(left, right) {
   if (left.rank !== right.rank) return left.rank - right.rank;
   if (left.leagueOrder !== right.leagueOrder)
-    return left.leagueOrder - right.leagueOrder;
+    return left.leagueOrder < right.leagueOrder ? -1 : 1;
   if (left.favorite !== right.favorite) return left.favorite ? -1 : 1;
   if (left.rank === 2 && left.time !== right.time) return right.time - left.time;
   if (left.time !== right.time) return left.time - right.time;
+  if (left.game.status === "hidden") {
+    var leftId = text(left.game.id, "");
+    var rightId = text(right.game.id, "");
+    if (leftId !== rightId) return leftId < rightId ? -1 : 1;
+  }
   return left.index - right.index;
 }
 
@@ -130,17 +135,30 @@ function leagueContext(game, describeLeague) {
   };
 }
 
+function spoilerTeam(team) {
+  return {id: teamId(team), abbreviation: teamLabel(team), name: teamName(team),
+    logoUrl: text(team && team.logoUrl, "")};
+}
+
+function spoilerGame(game) {
+  return {id: game.id || game.providerGameId, league: game.league, startTime: game.startTime,
+    status: "hidden", awayTeam: spoilerTeam(game.awayTeam), homeTeam: spoilerTeam(game.homeTeam)};
+}
+
 function segment(entry, formatStartTime, sport) {
   var game = entry.game;
   var away = teamLabel(game.awayTeam);
   var home = teamLabel(game.homeTeam);
   var status = text(game.status, "unknown").toLowerCase();
+  var masked = status === "hidden";
+  var matchupOnly = status === "scheduled" || masked;
   var matchup;
   var detail;
-  if (status === "scheduled") {
+  if (matchupOnly) {
     matchup = away + " @ " + home;
+    var startLabel = masked ? "Results hidden" : "UPCOMING";
     detail = typeof formatStartTime === "function"
-      ? text(formatStartTime(game.startTime), "UPCOMING") : "UPCOMING";
+      ? text(formatStartTime(game.startTime), startLabel) : startLabel;
   } else {
     var awayScore = typeof game.awayScore === "number" ? String(game.awayScore) : "-";
     var homeScore = typeof game.homeScore === "number" ? String(game.homeScore) : "-";
@@ -157,11 +175,11 @@ function segment(entry, formatStartTime, sport) {
     home: home,
     awayLogoUrl: text(game.awayTeam && game.awayTeam.logoUrl, ""),
     homeLogoUrl: text(game.homeTeam && game.homeTeam.logoUrl, ""),
-    awayScore: status === "scheduled" ? "" : awayScore,
-    homeScore: status === "scheduled" ? "" : homeScore,
-    divider: status === "scheduled" ? "@" : "-",
+    awayScore: matchupOnly ? "" : awayScore,
+    homeScore: matchupOnly ? "" : homeScore,
+    divider: matchupOnly ? "@" : "-",
     detail: detail,
-    displayDetail: status === "final" ? "Final" : status === "scheduled" ? detail : livePrimaryStatus(game, sport),
+    displayDetail: matchupOnly ? detail : status === "final" ? "Final" : livePrimaryStatus(game, sport),
     sourceUrl: safeGameUrl(game.link),
     text: cap(matchup + "   " + detail)
   };
@@ -178,19 +196,24 @@ function build(input) {
     return {state: state, entries: [], items: [], text: "SCORES UNAVAILABLE"};
 
   var games = Array.isArray(source.games) ? source.games : [];
+  var spoilerMode = source.spoilerMode === true;
   var entries = [];
   var leagueOrders = {};
   var nextLeagueOrder = 0;
   for (var i = 0; i < games.length; i++) {
-    if (!record(games[i])) continue;
-    var rank = statusRank(games[i], nowMs);
-    if (rank < 0) continue;
-    var leagueId = text(games[i].league, "sport").toLowerCase();
+    var original = games[i];
+    if (!record(original)) continue;
+    var start = spoilerMode ? timestamp(original.startTime) : null;
+    // The result cannot change either a game's slot or its retention window.
+    var rank = spoilerMode ? 0 : statusRank(original, nowMs);
+    if (rank < 0 || (start !== null && start < nowMs - FINAL_WINDOW_MS)) continue;
+    var game = spoilerMode ? spoilerGame(original) : original;
+    var leagueId = text(game.league, "sport").toLowerCase();
     if (leagueOrders[leagueId] === undefined)
       leagueOrders[leagueId] = nextLeagueOrder++;
-    entries.push({game: games[i], rank: rank,
-      favorite: isFavorite(games[i], source.favoriteTeamIds),
-      leagueOrder: leagueOrders[leagueId], time: gameTime(games[i]), index: i});
+    entries.push({game: game, rank: rank,
+      favorite: isFavorite(game, source.favoriteTeamIds),
+      leagueOrder: spoilerMode ? leagueId : leagueOrders[leagueId], time: gameTime(game), index: i});
   }
   entries.sort(compare);
   entries = entries.slice(0, MAX_GAMES);
@@ -206,7 +229,8 @@ function build(input) {
     var game = segment(entry, source.formatStartTime, league.sport);
     game.providerName = providerName(game.sourceUrl);
     game.tooltip = game.fullMatchup + " · " + league.label + " · " + game.detail
-      + (game.providerName ? ". Open " + game.providerName + " game page."
+      + (spoilerMode ? (game.detail === "Results hidden" ? "" : " · Results hidden") + ". Open Sportray to reveal."
+        : game.providerName ? ". Open " + game.providerName + " game page."
         : ". Open scores; external game page unavailable.");
     segments.push(prefix + game.text);
     game.groupStart = groupStart;
@@ -220,7 +244,7 @@ function build(input) {
   return {state: segments.length > 0 ? "ready" : "empty", entries: entries,
     items: items,
     text: segments.length > 0
-      ? segments.join("") : "NO LIVE OR UPCOMING GAMES"};
+      ? segments.join("") : spoilerMode ? "NO MATCHUPS" : "NO LIVE OR UPCOMING GAMES"};
 }
 
 if (typeof module !== "undefined" && module.exports) module.exports = {

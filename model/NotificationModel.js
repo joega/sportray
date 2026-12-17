@@ -176,30 +176,56 @@ function headlineFor(type) {
   return "Sportray";
 }
 
-function buildDelivery(event, game) {
-  var fingerprint = eventKey(event);
-  if (!fingerprint || !isRecord(game) || game.isValid !== true || !game.id) return null;
-
-  var summary = hasScores(game) ? scoreLine(game) : matchup(game);
-  var description = summary + " · " + statusDetail(game);
+function deliveryMessage(event, game, hideResults) {
+  if (!game) {
+    return {headline: "Sportray · Game update", description: "Scores and results hidden."};
+  }
+  var summary = hideResults || !hasScores(game) ? matchup(game) : scoreLine(game);
+  var description;
   if (event.type === EVENT_TYPES.PREGAME_REMINDER) {
     var remainingMs = typeof event.remainingMs === "number" && isFinite(event.remainingMs)
       && event.remainingMs > 0 ? event.remainingMs : 60000;
     var minutes = Math.max(1, Math.ceil(remainingMs / 60000));
     description = summary + " · Starts in " + minutes + " min";
+  } else {
+    description = summary + " · " + (hideResults ? "Scores and results hidden" : statusDetail(game));
   }
   // Keep the complete field plain as a final invariant before building argv,
   // including punctuation introduced while composing provider-derived fields.
-  description = text(description).slice(0, MAX_DESCRIPTION_LENGTH);
-  var headline = headlineFor(event.type);
+  var genericHeadline = hideResults && event.type !== EVENT_TYPES.GAME_START
+    && event.type !== EVENT_TYPES.PREGAME_REMINDER;
   return {
+    headline: genericHeadline ? "Sportray · Game update" : headlineFor(event.type),
+    description: text(description).slice(0, MAX_DESCRIPTION_LENGTH)
+  };
+}
+
+function buildDelivery(event, game, hideResults) {
+  var fingerprint = eventKey(event);
+  if (!fingerprint || !isRecord(game) || game.isValid !== true || !game.id) return null;
+  var hidden = hideResults === true;
+  var message = deliveryMessage(event, game, hidden);
+  var delivery = {
     event: event,
     fingerprint: fingerprint,
     gameId: game.id,
-    headline: headline,
-    description: description,
-    argv: notificationArgv(headline, description)
+    headline: message.headline,
+    description: message.description,
+    argv: notificationArgv(message.headline, message.description)
   };
+  if (hidden) delivery.resultsHidden = true;
+  return delivery;
+}
+
+// An already queued alert may have been formatted before spoiler mode was
+// turned on. Keep its admission and coalescing identity and redact its payload.
+function hideDeliveryResult(delivery, game) {
+  if (!delivery.event || delivery.resultsHidden) return delivery;
+  var message = deliveryMessage(delivery.event, game, true);
+  return Object.assign({}, delivery, message, {
+    resultsHidden: true,
+    argv: notificationArgv(message.headline, message.description)
+  });
 }
 
 function buildDeliveries(events, games, settings, watches, currentTime) {
@@ -210,7 +236,7 @@ function buildDeliveries(events, games, settings, watches, currentTime) {
     var game = gameForId(games, event && event.gameId);
     if (!eventEnabled(event, settings)
         || !isAdmittedGame(game, settings, watches, currentTime)) continue;
-    var delivery = buildDelivery(event, game);
+    var delivery = buildDelivery(event, game, settings && settings.spoilerMode === true);
     if (delivery) result.push(delivery);
   }
   return result;
@@ -254,6 +280,7 @@ if (typeof module !== "undefined" && module.exports) {
     isAdmittedGame: isAdmittedGame,
     buildDelivery: buildDelivery,
     buildDeliveries: buildDeliveries,
+    hideDeliveryResult: hideDeliveryResult,
     buildTestDelivery: buildTestDelivery,
     helperOutcome: helperOutcome
   };

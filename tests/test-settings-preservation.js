@@ -6,6 +6,7 @@ const model = require("../model/SettingsModel.js");
 const stateModel = require("../model/StateModel.js");
 const dedupe = require("../model/TransitionDedupe.js");
 const feedback = require("../model/ActionFeedbackPolicy.js");
+const spoilers = require("../model/SpoilerPresentation.js");
 let count = 0;
 function test(name, body) { body(); count++; console.log("ok - " + name); }
 function fixture() {
@@ -118,6 +119,46 @@ test("betting odds opt-out round-trips and leaves older files on the visible def
   assert.deepEqual(feedback.mergeSettings(hidden, {...editedElsewhere, hideBettingOdds: true}, before, model),
     editedElsewhere);
   assert.equal(feedback.mergeSettings(before, hidden, editedElsewhere, model).hideBettingOdds, true);
+});
+
+test("spoiler mode is opt-in and retains the betting preference across reload and merges", () => {
+  const before = fixture();
+  assert.equal(before.spoilerMode, undefined);
+  const now = Date.parse("2026-12-17T20:00:00Z");
+  const saved = stateModel.createState({...before, spoilerMode: true, hideBettingOdds: true},
+    dedupe.createDefaults(), null, null, now, []);
+  const loaded = stateModel.parseStateText(JSON.stringify(saved), now);
+  assert.equal(loaded.needsWrite, false);
+  assert.deepEqual(loaded.settings, {...before, hideBettingOdds: true, spoilerMode: true});
+  assert.deepEqual(model.normalizeSettings({...before, spoilerMode: "true"}).invalidFields, ["spoilerMode"]);
+  const rebased = feedback.mergeSettings(before, {...before, hideBettingOdds: true}, {...before, spoilerMode: true}, model);
+  assert.deepEqual(rebased, loaded.settings);
+  const reset = feedback.mergeSettings(rebased, rebased, {...before, hideBettingOdds: true}, model);
+  assert.equal(reset.spoilerMode, undefined);
+  assert.equal(reset.hideBettingOdds, true);
+});
+
+test("a reveal is bounded to a canonical matchup and date and masking retains only safe metadata", () => {
+  const game = {id: "nhl:7", isValid: true, league: "nhl", startTime: "2026-12-17T21:00:00Z",
+    awayScore: 2, homeScore: 3, status: "final", statusDetail: "SO winner", endTime: "2026-12-18T05:00:00Z",
+    lines: [2,3], stats: {}, situation: {}, odds: {}, link: "https://example.test/", links: [],
+    presentation: {leagueLabel: "NHL", awayIsFavorite: true, outcome: "loss"}};
+  const key = spoilers.gameKey(game, "2026-12-17");
+  assert.equal(spoilers.gameKey({id: "../bad", isValid: true}, "2026-12-17"), "");
+  const revealed = spoilers.toggleReveal([], key);
+  assert.equal(spoilers.isHidden(true, revealed, key), false);
+  assert.equal(spoilers.isHidden(true, revealed, spoilers.gameKey(game, "2026-12-18")), true);
+  assert.equal(spoilers.isHidden(false, [], key), false);
+  assert.deepEqual(spoilers.toggleReveal(revealed, key), []);
+  assert.equal(spoilers.toggleReveal(Array(40).fill("old"), key).length, spoilers.MAX_REVEALED_GAMES);
+  const projected = spoilers.matchup(game);
+  for (const field of ["awayScore", "homeScore", "statusDetail", "endTime", "lines", "stats", "situation", "odds", "link", "links"])
+    assert.equal(Object.hasOwn(projected, field), false, field);
+  assert.equal(projected.presentation.outcome, undefined);
+  assert.equal(projected.presentation.awayIsFavorite, true);
+  assert.equal(projected.id, game.id);
+  assert.equal(projected.startTime, game.startTime);
+  assert.equal(game.homeScore, 3);
 });
 
 test("favorite capacity and input immutability remain enforced", () => {

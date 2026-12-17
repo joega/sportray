@@ -383,12 +383,12 @@ test("ticker strip opens per-game provider pages through the guarded source rout
   assert.match(strip, /ProviderUrlPolicy/);
   assert.match(strip, /omarchy-launch-browser/);
   assert.match(strip, /id: gameMouse/);
-  assert.match(strip, /enabled: gameItem\.hasGameSource/);
+  assert.match(strip, /enabled: gameItem\.canOpenGame/);
   assert.match(strip, /onPressed: root\.gameActionPressed = true/);
-  assert.match(strip, /onClicked: \{\s+root\.gameActionPressed = false\s+if \(gameItem\.hasGameSource\) root\.openTickerSource\(gameItem\.gameSourceUrl\)/);
+  assert.match(strip, /onClicked: \{\s+root\.gameActionPressed = false\s+gameItem\.openGame\(\)/);
   assert.match(strip, /allowsRowActivation\(root\.gameActionPressed\)/);
-  assert.match(strip, /Accessible\.onPressAction: \{\s+if \(gameItem\.hasGameSource\) root\.openTickerSource\(gameItem\.gameSourceUrl\)/);
-  assert.match(strip, /gameItem\.hasGameSource \? Accessible\.Button : Accessible\.StaticText/);
+  assert.match(strip, /Accessible\.onPressAction: gameItem\.openGame\(\)/);
+  assert.match(strip, /gameItem\.canOpenGame \? Accessible\.Button : Accessible\.StaticText/);
   assert.match(strip, /Item \{\s+id: gameHit/);
   assert.match(strip, /id: gameHitRow/);
   assert.match(strip, /width: gameHitRow\.implicitWidth/);
@@ -2533,7 +2533,7 @@ test("optional betting odds project bounded attributed lines without provider fi
   assert.match(view, /function oddsLabel\(\)/);
 
   const row = readSource("components/GameRow.qml");
-  assert.match(row, /readonly property string oddsSuffix: root\.showBettingOdds && root\.game/);
+  assert.match(row, /readonly property string oddsSuffix: !root\.resultsHidden && root\.showBettingOdds && root\.game/);
   assert.match(row, /root\.game\.status === "scheduled" && root\.game\.odds/);
   assert.match(row, /\) \+ root\.oddsSuffix/);
 });
@@ -2682,7 +2682,7 @@ test("game detail keeps missing scores neutral and hides unavailable optional se
   assert.match(matchup, /Formatters\.formatScoreboardTeamScore\(/);
   assert.match(matchup, /text: root\.scoreText\(0\)/);
   assert.match(matchup, /text: root\.scoreText\(1\)/);
-  assert.match(matchup, /readonly property bool showScores: !root\.scheduled/);
+  assert.match(matchup, /readonly property bool showScores: !root\.resultsHidden && !root\.scheduled/);
   assert.match(detail, /root\.detail\.status/);
   assert.match(detail, /root\.detail\.timing\.startTime/);
   assert.match(detail, /root\.detail\.venue/);
@@ -3791,7 +3791,7 @@ test("W3 wires one bounded watch action through rows, detail, and SettingsStore"
   assert.equal(action.includes("onClicked: root.activate()"), true);
   assert.equal(row.includes("GameActions {"), true);
   assert.equal(readSource("components/GameActions.qml").includes("WatchAction {"), true);
-  assert.equal(row.includes("settingsStore: root.settingsStore"), true);
+  assert.match(row, /settingsStore: root\.showHiddenResult \? null : root\.settingsStore/);
   assert.equal(detail.includes("WatchAction {"), true);
   assert.equal(detail.includes('action.id === "watch") watchAction.activate()'), true);
   assert.match(store, /function toggleWatch\(game(?:,\s*label)?\)/);
@@ -4365,7 +4365,7 @@ test("U3.1 gives actionable rows typed primary actions and safe fallbacks", () =
   assert.equal(panel.includes("root.activateRow(index)"), true);
   assert.equal(panel.includes("root.toggleStandings()"), true);
   assert.equal(panel.includes('text === "s" || text === "S"'), true);
-  assert.equal(panel.includes("readonly property var standingsRows: StandingsRows.flatten"), true);
+  assert.match(panel, /readonly property var standingsRows: root\.spoilerMode[\s\S]*?: StandingsRows\.flatten/);
   assert.equal(panel.includes("StandingsRow {"), true);
   assert.equal(gameRow.includes(
     "Accessible.role: root.game && root.game.isValid === true ? Accessible.Button : Accessible.StaticText"), true);

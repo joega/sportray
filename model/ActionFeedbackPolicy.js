@@ -105,10 +105,11 @@ function mergeSettings(base, incoming, desired, settingsApi, identityApi) {
     reviewIds = reviewIds.concat(stillPending);
   }
   current.favoriteTeamReviewIds = patchIds(before.favoriteTeamReviewIds, current.favoriteTeamReviewIds, reviewIds, false);
-  if (before.hideBettingOdds !== pending.hideBettingOdds) {
-    if (pending.hideBettingOdds === true) current.hideBettingOdds = true;
-    else delete current.hideBettingOdds;
-  }
+  ["hideBettingOdds", "spoilerMode"].forEach(function(key) {
+    if (before[key] === pending[key]) return;
+    if (pending[key] === true) current[key] = true;
+    else delete current[key];
+  });
   ["notifications", "ticker"].forEach(function(group) {
     var keys = Object.keys(Object.assign({}, before[group], pending[group]));
     keys.forEach(function(key) {

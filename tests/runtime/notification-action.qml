@@ -29,7 +29,7 @@ ShellRoot {
   QtObject {
     id: settings
     readonly property bool ready: true
-    readonly property var settings: ({ favoriteTeamIds: ["nhl:away"], notifications: {
+    readonly property var settings: ({ favoriteTeamIds: ["nhl:away"], spoilerMode: true, notifications: {
       enabled: true, scoreChange: true } })
     readonly property var watchedGames: []
     property var dedupeState: TransitionDedupe.createDefaults()
@@ -80,7 +80,8 @@ ShellRoot {
           root.require(actions.length === 0, "preview has a game action")
           Qt.callLater(function() { service.games = [root.game(1)] })
         } else if (root.deliveries === 2) {
-          root.require(notification.summary === "Sportray · Score change", "missing score alert")
+          root.require(notification.summary === "Sportray · Game update"
+            && notification.body === "AWY vs HOM · Scores and results hidden", "spoiler alert leaked a result")
           root.require(actions.length === 1 && actions[0].text === "Open game",
             "missing Open game action")
           notification.tracked = true

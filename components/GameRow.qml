@@ -13,6 +13,7 @@ import "../model/LifecyclePolicy.js" as LifecyclePolicy
 Item {
   id: root
   property bool showBettingOdds: true
+  property bool resultsHidden: false
 
   required property var game
   property var settingsStore: null
@@ -43,7 +44,7 @@ Item {
   property bool scoresInitialized: false
   property bool scoreReviewQueued: false
   readonly property var scoreCallbackOwner: LifecyclePolicy.createOwnerState()
-  readonly property bool scorePulseAllowed: root.visible && root.Window.window !== null
+  readonly property bool scorePulseAllowed: !root.resultsHidden && root.visible && root.Window.window !== null
     && root.Window.window.visible && !root.stale && !Commons.Style.reduceMotion
 
   function scoreOptions() {
@@ -131,13 +132,16 @@ Item {
 
   readonly property string awayLabel: Formatters.teamLabel(root.game.awayTeam)
   readonly property string homeLabel: Formatters.teamLabel(root.game.homeTeam)
-  readonly property string awayScoreLabel: Formatters.formatScoreboardTeamScore(root.game, "away")
-  readonly property string homeScoreLabel: Formatters.formatScoreboardTeamScore(root.game, "home")
-  readonly property string oddsSuffix: root.showBettingOdds && root.game
+  readonly property string awayScoreLabel: root.resultsHidden ? "" : Formatters.formatScoreboardTeamScore(root.game, "away")
+  readonly property string homeScoreLabel: root.resultsHidden ? "" : Formatters.formatScoreboardTeamScore(root.game, "home")
+  readonly property string oddsSuffix: !root.resultsHidden && root.showBettingOdds && root.game
     && root.game.status === "scheduled" && root.game.odds
     && typeof root.game.odds.details === "string" && root.game.odds.details !== ""
     ? " · " + root.game.odds.details : ""
-  readonly property string detailLabel: Formatters.formatGameStateLabel(root.game, {
+  readonly property bool showHiddenResult: root.resultsHidden && root.game.status !== "scheduled"
+  readonly property string hiddenResultLabel: root.stale ? "Retained · Results hidden" : "Results hidden"
+  readonly property string detailLabel: root.showHiddenResult ? root.hiddenResultLabel
+    : Formatters.formatGameStateLabel(root.game, {
     includeStartTime: root.game.status === "scheduled",
     startTimeText: root.resolvedStartTimeText(root.game.startTime) || "Time unavailable",
     stale: root.stale,
@@ -148,7 +152,7 @@ Item {
   readonly property bool homeIsFavorite: Boolean(root.game.presentation
     && root.game.presentation.homeIsFavorite)
   readonly property bool favorite: root.awayIsFavorite || root.homeIsFavorite
-  readonly property bool live: root.game.status === "live" || root.game.status === "intermission"
+  readonly property bool live: !root.resultsHidden && (root.game.status === "live" || root.game.status === "intermission")
   readonly property bool unavailable: root.game.status === "malformed" || root.game.status === "unknown"
   readonly property bool showLeagueContext: Boolean(root.game.presentation
     && root.game.presentation.showLeagueContext)
@@ -158,8 +162,8 @@ Item {
   readonly property string venueName: root.game.venue || ""
   readonly property string broadcastLabel: Formatters.formatBroadcasts(root.game)
   readonly property string venueLabel: root.venueName ? "At " + root.venueName : ""
-  readonly property string accessibleLabel: root.awayLabel + " " + root.awayScoreLabel
-    + " at " + root.homeLabel + " " + root.homeScoreLabel + ". "
+  readonly property string accessibleLabel: root.awayLabel + (root.resultsHidden ? "" : " " + root.awayScoreLabel)
+    + " at " + root.homeLabel + (root.resultsHidden ? "" : " " + root.homeScoreLabel) + ". "
     + (root.awayIsFavorite ? "Favorite away team. " : "")
     + (root.homeIsFavorite ? "Favorite home team. " : "")
     + (root.outcome ? root.outcome.label + " for " + Formatters.teamLabel(root.leadTeam) + ". " : "")
@@ -168,7 +172,7 @@ Item {
     + (root.showLeagueContext ? root.leagueLabel + ". " : "")
     + (gameActions.alertsActive ? "Game alerts on. " : "")
     + (root.game && root.game.isValid === true ? (root.scheduleCard ? "View day. " : "View game details. ") : "")
-    + (root.scheduleCard ? "" : root.game.link ? "Open external game page." : "External game page unavailable.")
+    + (root.scheduleCard || root.resultsHidden ? "" : root.game.link ? "Open external game page." : "External game page unavailable.")
 
   function activatePrimaryAction() {
     if (root.game && root.game.isValid === true) root.primaryActionRequested()
@@ -202,14 +206,16 @@ Item {
     : root.preferredTeamId && root.game.homeTeam && root.game.homeTeam.id === root.preferredTeamId ? false
     : root.awayIsFavorite && !root.homeIsFavorite
   readonly property var leadTeam: root.leadAway ? root.game.awayTeam : root.game.homeTeam
-  readonly property var outcome: GameOutcomePresentation.forTeam(root.game, root.leadTeam ? root.leadTeam.id : "")
+  readonly property var outcome: root.resultsHidden ? null
+    : GameOutcomePresentation.forTeam(root.game, root.leadTeam ? root.leadTeam.id : "")
   readonly property string leadLogoSource: root.leadAway ? root.awayLogoSource : root.homeLogoSource
   readonly property bool stacked: root.width < Commons.Style.space(280)
   readonly property string startLabel: root.resolvedStartTimeText(root.game.startTime) || "Time TBD"
-  readonly property string resultLabel: root.game.status === "scheduled" ? root.startLabel
+  readonly property string resultLabel: root.resultsHidden || root.game.status === "scheduled" ? root.startLabel
     : root.leadAway ? root.awayScoreLabel + " – " + root.homeScoreLabel
     : root.homeScoreLabel + " – " + root.awayScoreLabel
-  readonly property string cardStateLabel: (root.statusTextOverride || Formatters.formatGameStateLabel(root.game, {
+  readonly property string cardStateLabel: (root.showHiddenResult ? root.hiddenResultLabel
+    : root.statusTextOverride || Formatters.formatGameStateLabel(root.game, {
     includeStartTime: false, startTimeText: "Time unavailable", stale: root.stale, now: root.currentTime
   })) + root.oddsSuffix + (gameActions.alertsActive ? " · Alerts on" : "")
   readonly property bool inlineLeague: root.leagueLabel !== ""
@@ -219,7 +225,7 @@ Item {
     + (root.outcome ? outcomeBadge.implicitWidth + Commons.Style.spacing.xs : 0) + 1 <= resultArea.width
   readonly property color metadataColor: UiContrast.foreground(visual.muted, visual.ink, visual.surface)
   readonly property color stateColor: UiContrast.foreground(
-    root.unavailable || root.stale || root.game.status === "postponed" || root.game.status === "canceled"
+    root.stale || (!root.resultsHidden && (root.unavailable || root.game.status === "postponed" || root.game.status === "canceled"))
       ? Commons.Color.urgent : root.live ? visual.accent : visual.muted, visual.ink, visual.surface)
   readonly property real logoSize: Commons.Style.space(34)
   PresentationTokens { id: visual }
@@ -371,7 +377,7 @@ Item {
             textFormat: Text.PlainText
             color: visual.ink
             font.family: Typography.family
-            font.pixelSize: root.game.status === "scheduled" ? visual.body : Commons.Style.font.heading
+            font.pixelSize: root.resultsHidden || root.game.status === "scheduled" ? visual.body : Commons.Style.font.heading
             font.features: ({"tnum": 1})
             font.bold: true
             horizontalAlignment: Text.AlignRight
@@ -502,7 +508,7 @@ Item {
           anchors.right: parent.right
           anchors.bottom: parent.bottom
           game: root.game
-          settingsStore: root.settingsStore
+          settingsStore: root.showHiddenResult ? null : root.settingsStore
           currentTime: root.currentTime
           onTeamScheduleRequested: function(teamId) { root.teamScheduleRequested(teamId) }
           onFocusReturnRequested: root.focusReturnRequested()

@@ -17,6 +17,7 @@ BarWidget {
 
   readonly property var barPresentation: BarPresentation.build({
     mode: BarPresentation.modeForBar(root.bar),
+    spoilerMode: root.hideAmbientScores,
     state: panelLoader.item ? panelLoader.item.barState : null,
     countdown: root.barCountdownProjection,
     games: panelLoader.item ? panelLoader.item.normalizedGames : [],
@@ -31,7 +32,7 @@ BarWidget {
     errorCode: panelLoader.item && panelLoader.item.fetchService
       ? panelLoader.item.fetchService.errorCode : ""
   })
-  readonly property var barCountdownProjection: panelLoader.item
+  readonly property var barCountdownProjection: !root.hideAmbientScores && panelLoader.item
     ? CountdownProjectionPolicy.project({
         todayDateKey: panelLoader.item.ambientTodayDateKey,
         selectedDateKey: panelLoader.item.selectedDateKey,
@@ -44,7 +45,7 @@ BarWidget {
           && panelLoader.item.barState.kind === "favorite-upcoming"
           ? panelLoader.item.barState.game : null
       }) : null
-  readonly property string barIconName: panelLoader.item && panelLoader.item.barIconName
+  readonly property string barIconName: !root.hideAmbientScores && panelLoader.item && panelLoader.item.barIconName
     ? panelLoader.item.barIconName : "soccerField"
   readonly property string barTooltipText: root.barPresentation.tooltipText || "Sportray"
   readonly property string barLabelText: root.barPresentation.label || ""
@@ -63,6 +64,9 @@ BarWidget {
   property string serviceToken: ""
   readonly property var sharedService: Services.SportrayService
   readonly property var settingsStore: root.sharedService.settingsStore
+  // Hold ambient results until the existing preference has been loaded.
+  readonly property bool hideAmbientScores: root.settingsStore?.ready !== true
+    || root.settingsStore?.settings?.spoilerMode === true
   readonly property var tickerSettings: root.settingsStore && root.settingsStore.settings
     ? root.settingsStore.settings.ticker : ({enabled: true, position: "bottom", speed: "normal"})
   // Horizontal panels follow the configured bar region while anchoring to the
@@ -84,6 +88,7 @@ BarWidget {
     games: root.tickerGames
     favoriteTeamIds: panelLoader.item ? panelLoader.item.favoriteTeamIds : []
     tickerState: root.tickerState
+    spoilerMode: root.hideAmbientScores
     nowMs: root.sharedService ? root.sharedService.nowMs : Date.now()
     tickerEnabled: root.tickerSettings.enabled !== false
     tickerPosition: root.tickerSettings.position || "bottom"
@@ -202,6 +207,8 @@ BarWidget {
     bar: root.bar
     text: Iconography.displayText(root.barIconName, compactButton.fontFamily)
     tooltipText: root.barTooltipText
+    onTooltipTextChanged: if (root.hideAmbientScores && tooltipHovered && root.bar)
+      root.bar.showTooltip(compactButton, tooltipText)
     Accessible.name: root.barTooltipText
     Accessible.role: Accessible.Button
     visible: !root.fullMode
@@ -231,6 +238,8 @@ BarWidget {
     bar: root.bar
     text: Iconography.displayText(root.barIconName, fullButton.fontFamily)
     tooltipText: root.barTooltipText
+    onTooltipTextChanged: if (root.hideAmbientScores && tooltipHovered && root.bar)
+      root.bar.showTooltip(fullButton, tooltipText)
     Accessible.name: root.barTooltipText
     Accessible.role: Accessible.Button
     visible: root.fullMode

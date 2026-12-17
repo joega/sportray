@@ -30,11 +30,12 @@ Rectangle {
   property bool timeKnown: true
   property bool showContext: true
   property bool showStatus: true
+  property bool resultsHidden: false
   readonly property var normalized: root.detail || GameDetailModel.normalizeDetail(root.game)
   readonly property string state: root.normalized.status.state
   readonly property bool scheduled: root.state === "scheduled"
-  readonly property bool live: root.state === "live" || root.state === "intermission"
-  readonly property bool showScores: !root.scheduled
+  readonly property bool live: !root.resultsHidden && (root.state === "live" || root.state === "intermission")
+  readonly property bool showScores: !root.resultsHidden && !root.scheduled
   readonly property bool awayIsFavorite: Boolean(root.game && root.game.presentation && root.game.presentation.awayIsFavorite)
   readonly property bool homeIsFavorite: Boolean(root.game && root.game.presentation && root.game.presentation.homeIsFavorite)
   readonly property var participants: root.normalized.participants
@@ -47,7 +48,8 @@ Rectangle {
     ? root.normalized.league.toUpperCase() + (root.normalized.venue ? " · " + root.normalized.venue : "") : "")
   readonly property string formattedStartTime: root.timeText || (root.timeKnown
     ? GameTime.format(root.normalized.timing.startTime, root.gameTimeFormat) : "")
-  readonly property string stateLabel: root.statusText || (root.stale
+  readonly property string stateLabel: root.resultsHidden && !root.scheduled
+    ? (root.stale ? "Retained · Results hidden" : "Results hidden") : root.statusText || (root.stale
     ? Formatters.formatGameStateLabel(root.game, {stale: true, now: root.currentTime,
       startTimeText: root.formattedStartTime || "Time unavailable"})
     : Formatters.formatDetailStatus(root.presentationStatus))
@@ -259,7 +261,7 @@ Rectangle {
           objectName: root.semanticPrefix + "StartTime"
           width: parent.width
           height: root.startTimeAvailable ? Commons.Style.space(32) : implicitHeight
-          visible: root.scheduled
+          visible: root.scheduled || root.resultsHidden
           text: root.startLabel
           textFormat: Text.PlainText
           color: visual.ink
@@ -274,7 +276,7 @@ Rectangle {
         Text {
           objectName: root.semanticPrefix + "StartDate"
           width: parent.width
-          visible: root.scheduled && text !== ""
+          visible: (root.scheduled || root.resultsHidden) && text !== ""
           text: root.startDateLabel
           textFormat: Text.PlainText
           color: visual.muted
@@ -312,7 +314,7 @@ Rectangle {
       visible: root.showStatus
       text: root.stateLabel
       textFormat: Text.PlainText
-      color: root.stale || root.state === "postponed" || root.state === "canceled" || root.state === "unknown"
+      color: root.stale || (!root.resultsHidden && (root.state === "postponed" || root.state === "canceled" || root.state === "unknown"))
         ? Commons.Color.urgent : root.live ? visual.accent : visual.muted
       font.family: Typography.family
       font.pixelSize: Commons.Style.font.bodySmall

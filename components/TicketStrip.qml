@@ -18,6 +18,7 @@ Item {
   property string gameTimeFormat: ""
   property var favoriteTeamIds: []
   property string tickerState: "empty"
+  property bool spoilerMode: false
   property double nowMs: Date.now()
   property bool reducedMotion: false
   property bool enabled: true
@@ -47,6 +48,7 @@ Item {
     root.tooltipRequested(pauseButton, root.pauseTooltipText)
 
   function openTickerSource(url) {
+    if (root.spoilerMode) return
     var safeUrl = ProviderUrlPolicy.safeGameUrl(url)
     if (!safeUrl) return
     Quickshell.execDetached(["omarchy-launch-browser", safeUrl])
@@ -56,8 +58,8 @@ Item {
     var timeFormat = root.gameTimeFormat
     return TicketPresentation.build({
       games: root.games, favoriteTeamIds: root.favoriteTeamIds,
-      state: root.tickerState, nowMs: root.nowMs,
-      formatStartTime: function(value) { return GameTime.format(value, timeFormat) || "UPCOMING" },
+      state: root.tickerState, nowMs: root.nowMs, spoilerMode: root.spoilerMode,
+      formatStartTime: function(value) { return GameTime.format(value, timeFormat) },
       leagueInfo: function(value) {
         var league = LeagueCatalog.getLeague(value)
         return league ? {label: league.displayName,
@@ -188,6 +190,11 @@ Item {
             readonly property string gameSourceUrl: typeof gameItem.modelData.sourceUrl === "string"
               ? gameItem.modelData.sourceUrl : ""
             readonly property bool hasGameSource: gameItem.gameSourceUrl !== ""
+            readonly property bool canOpenGame: root.spoilerMode || gameItem.hasGameSource
+            function openGame() {
+              if (root.spoilerMode) root.primaryActionRequested()
+              else if (gameItem.hasGameSource) root.openTickerSource(gameItem.gameSourceUrl)
+            }
             Rectangle {
               width: 1
               height: Commons.Style.space(14)
@@ -344,15 +351,15 @@ Item {
               MouseArea {
                 id: gameMouse
                 anchors.fill: parent
-                enabled: gameItem.hasGameSource
+                enabled: gameItem.canOpenGame
                 hoverEnabled: true
-                cursorShape: gameItem.hasGameSource ? Qt.PointingHandCursor : Qt.ArrowCursor
+                cursorShape: gameItem.canOpenGame ? Qt.PointingHandCursor : Qt.ArrowCursor
                 onPressed: root.gameActionPressed = true
                 onReleased: root.gameActionPressed = false
                 onCanceled: root.gameActionPressed = false
                 onClicked: {
                   root.gameActionPressed = false
-                  if (gameItem.hasGameSource) root.openTickerSource(gameItem.gameSourceUrl)
+                  gameItem.openGame()
                 }
               }
               PanelToolTip {
@@ -363,11 +370,9 @@ Item {
                   Math.max(1, root.width - Commons.Style.spacing.md * 2))
               }
               HoverHandler { id: gameHover; blocking: false }
-              Accessible.role: gameItem.hasGameSource ? Accessible.Button : Accessible.StaticText
+              Accessible.role: gameItem.canOpenGame ? Accessible.Button : Accessible.StaticText
               Accessible.name: (gameItem.modelData.favorite ? "Favorite game. " : "") + gameItem.modelData.tooltip
-              Accessible.onPressAction: {
-                if (gameItem.hasGameSource) root.openTickerSource(gameItem.gameSourceUrl)
-              }
+              Accessible.onPressAction: gameItem.openGame()
             }
           }
         }
@@ -376,8 +381,9 @@ Item {
   }
   FontMetrics { id: scoreMetrics; font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.bodySmall }
   Accessible.name: root.ticker.text
-  Accessible.description: root.paused ? "Ticker paused. Select a matchup to open its provider, or other space for scores."
-    : "Hover to pause. Select a matchup to open its provider, or other space for scores."
+  Accessible.description: (root.paused ? "Ticker paused. " : "Hover to pause. ")
+    + (root.spoilerMode ? "Select a matchup to open Sportray."
+      : "Select a matchup to open its provider, or other space for scores.")
   Accessible.role: Accessible.Button
   Accessible.onPressAction: root.primaryActionRequested()
 }

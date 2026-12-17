@@ -126,7 +126,35 @@ function appendGames(rows, games, stale) {
   });
 }
 
-function appendSlateGroups(rows, games, destination, stale) {
+function compareNeutralGames(left, right) {
+  // Favorite membership and scheduled start are safe to use for ordering.
+  var leftFavorite = Boolean(left.presentation && left.presentation.isFavorite === true);
+  var rightFavorite = Boolean(right.presentation && right.presentation.isFavorite === true);
+  if (leftFavorite !== rightFavorite) return leftFavorite ? -1 : 1;
+  var leftStart = Date.parse(left.startTime);
+  var rightStart = Date.parse(right.startTime);
+  if (isFinite(leftStart) !== isFinite(rightStart)) return isFinite(leftStart) ? -1 : 1;
+  if (isFinite(leftStart) && leftStart !== rightStart) return leftStart - rightStart;
+  var leftId = gameIdentity(left);
+  var rightId = gameIdentity(right);
+  return leftId < rightId ? -1 : leftId > rightId ? 1 : 0;
+}
+
+function appendSlateGroups(rows, games, destination, stale, spoilerMode) {
+  var seen = Object.create(null);
+  var slate = (Array.isArray(games) ? games : []).filter(function(game) {
+    var identity = gameIdentity(game);
+    if (!identity || seen[identity]) return false;
+    seen[identity] = true;
+    return true;
+  });
+  if (spoilerMode === true) {
+    if (slate.length > 0) {
+      rows.push(sectionRow(destination + ":games", "Games", false));
+      appendGames(rows, slate.sort(compareNeutralGames), stale);
+    }
+    return;
+  }
   var groups = {
     live: [],
     upcoming: [],
@@ -134,13 +162,7 @@ function appendSlateGroups(rows, games, destination, stale) {
     final: [],
     unavailable: []
   };
-  var seen = {};
-  (Array.isArray(games) ? games : []).forEach(function(game) {
-    var identity = gameIdentity(game);
-    if (!identity || seen[identity]) return;
-    seen[identity] = true;
-    groups[slateBucket(game)].push(game);
-  });
+  slate.forEach(function(game) { groups[slateBucket(game)].push(game); });
 
   ["live", "upcoming", "changes", "final", "unavailable"].forEach(function(bucket) {
     if (groups[bucket].length === 0) return;
@@ -152,7 +174,7 @@ function appendSlateGroups(rows, games, destination, stale) {
   });
 }
 
-function flatten(view, destination, selectedDateLabel) {
+function flatten(view, destination, selectedDateLabel, spoilerMode) {
   var rows = [];
   if (!isRecord(view)) return rows;
 
@@ -207,7 +229,7 @@ function flatten(view, destination, selectedDateLabel) {
       }));
       return rows;
     }
-    appendSlateGroups(rows, view.games, id, staleLeagues);
+    appendSlateGroups(rows, view.games, id, staleLeagues, spoilerMode);
     return rows;
   }
 
@@ -223,7 +245,7 @@ function flatten(view, destination, selectedDateLabel) {
   var games = [];
   if (Array.isArray(view.pinnedGames)) games = games.concat(view.pinnedGames);
   if (Array.isArray(view.otherGames)) games = games.concat(view.otherGames);
-  appendSlateGroups(rows, games, id, view.stale);
+  appendSlateGroups(rows, games, id, view.stale, spoilerMode);
   if (rows.length === 0 && view.availability === "empty") {
     rows.push(emptyRow(id + ":empty", "Nothing scheduled on this day"));
     if (view.nextGameStatus === "loading")

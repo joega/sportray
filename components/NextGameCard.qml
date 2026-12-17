@@ -11,6 +11,7 @@ Item {
   required property var game
   required property string dateKey
   property string gameTimeFormat: ""
+  property bool resultsHidden: false
   property var imageStore: null
   property double currentTime: Date.now()
   signal jumpRequested()
@@ -43,6 +44,7 @@ Item {
       spacing: Commons.Style.spacing.sm
       MatchupScoreboard {
         gameTimeFormat: root.gameTimeFormat
+        resultsHidden: root.resultsHidden
         width: parent.width
         game: root.game
         imageStore: root.imageStore

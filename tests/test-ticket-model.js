@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const ticker = require('../model/TicketPresentation.js');
+const bar = require('../model/BarPresentation.js');
 const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, '../fixtures/bar-presentation/ticket-strip.json')));
 let checks = 0;
 function test(name, run) { run(); checks++; console.log(`ok ${checks} - ${name}`); }
@@ -49,5 +50,46 @@ test('require-free QML scope produces the same enriched items',()=>{
  const context=vm.createContext({Date,JSON,Math});vm.runInContext(source,context);
  const actual=context.build({games:fixture.games,favoriteTeamIds:['usa.1:3'],nowMs:Date.parse(fixture.now),formatStartTime:()=> '8:00 PM',leagueInfo:describe});
  assert.deepEqual(JSON.parse(JSON.stringify(actual)),build());
+});
+test('spoiler ticker orders matchups by start time and ignores subsequent score and result changes', () => {
+ const live = {...fixture.games.find(game => game.id === 'live'), link: 'https://www.nhl.com/gamecenter/1',
+   statusDetail: 'Overtime goal', clock: '37:42', awayScore: 91, homeScore: 65};
+ const scheduled = {...live, id: 'scheduled', status: 'scheduled', startTime: '2026-09-05T18:00:00Z'};
+ const original = JSON.stringify(live);
+ const share = games => ticker.build({games, spoilerMode: true, nowMs: Date.parse(fixture.now),
+   formatStartTime: () => '4:00 PM', leagueInfo: describe});
+ const otherLeague = {...scheduled, id: 'soccer-game', league: 'eng.1'};
+ const result = share([scheduled, live, otherLeague]);
+ // The scoreboard may republish games in a different order when a final arrives.
+ const sameResult = share([{...live, status: 'final', endTime: fixture.now,
+   awayScore: 92, statusDetail: 'Shootout winner'}, otherLeague, scheduled]);
+ assert.deepEqual(result.items, sameResult.items);
+ assert.equal(result.text, sameResult.text);
+ assert.equal(JSON.stringify(live), original);
+ for (const item of result.items) {
+   assert.equal(item.status, 'hidden');
+   assert.equal(item.isLive, false);
+   assert.equal(item.awayScore, '');
+   assert.equal(item.homeScore, '');
+   assert.equal(item.divider, '@');
+   assert.equal(item.sourceUrl, '');
+   assert.ok(item.tooltip.includes('Results hidden. Open Sportray to reveal.'));
+ }
+ assert.doesNotMatch(JSON.stringify(result), /Overtime goal|37:42|Shootout winner|https:\/\/www.nhl.com/);
+ assert.equal(share([]).text, 'NO MATCHUPS');
+});
+test('spoiler bar keeps labels and favorite indicators neutral in both orientations', () => {
+ const game = fixture.games.find(game => game.id === 'live');
+ for (const mode of ['full', 'compact']) {
+   const result = bar.build({mode, spoilerMode: true, state: {kind: 'live-favorite', game},
+     countdown: {kind: 'future', game}, fullText: 'BOS 8–3 NYR', tooltipText: 'Boston leads by 5',
+     liveFavorite: true});
+   assert.equal(result.tooltipText, 'Sportray · Results hidden');
+   assert.equal(result.label, mode === 'full' ? 'Sportray · Results hidden' : '');
+   assert.equal(result.hasLiveFavorite, false);
+   assert.equal(result.hasUpcomingFavorite, false);
+   assert.equal(result.state.game, null);
+   assert.equal(result.countdown, null);
+ }
 });
 console.log(`Ticker model: ${checks} checks passed`);

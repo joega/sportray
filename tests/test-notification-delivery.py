@@ -143,6 +143,13 @@ class NotificationDeliveryRuntimeTests(unittest.TestCase):
                     self.assertEqual(len(reminders), 1)
                     self.assertEqual(reminders[0]["argv"][12], "Sportray · Upcoming game")
                     self.assertIn("Starts in 60 min", reminders[0]["argv"][13])
+                    self.mode("success", "success", "success")
+                    self.command("spoiler", "spoiler-verified")
+                    spoiler_sends = self.entries()[10:]
+                    self.assertEqual([entry["argv"][12] for entry in spoiler_sends],
+                        ["Sportray · Test notification", "Sportray · Game update", "Sportray · Game update"])
+                    self.assertEqual([entry["argv"][13] for entry in spoiler_sends[1:]],
+                        ["AWY vs HOM · Scores and results hidden"] * 2)
                     self.command("finish", "PASS")
                     self.process.wait(timeout=3)
                     self.assertEqual(self.process.returncode, 0)

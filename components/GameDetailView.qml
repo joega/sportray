@@ -18,6 +18,9 @@ import "../model/NoticePresentation.js" as NoticePresentation
 Item {
   id: root
   property bool showBettingOdds: true
+  property bool resultsHidden: false
+  property bool revealAvailable: false
+  signal revealRequested()
 
   property var game: null
   property var imageStore: null
@@ -107,15 +110,17 @@ Item {
     canRetry: !root.scheduleDateKey && root.stale && !root.loading
   }, root.currentTime)
   readonly property var cursorActions: root.buildCursorActions()
-  readonly property int linkCursorOffset: 4 + (root.sourceAvailable ? 1 : 0)
+  readonly property int linkCursorOffset: 4 + (root.revealAvailable ? 1 : 0) + (root.sourceAvailable ? 1 : 0)
   readonly property int maxCursorIndex: root.cursorActions.length - 1
 
   function buildCursorActions() {
     var participants = root.detail.participants
-    var actions = [{id: "back", enabled: true},
+    var actions = [{id: "back", enabled: true}]
+    if (root.revealAvailable) actions.push({id: "reveal", enabled: true})
+    actions.push(
       {id: "away-schedule", enabled: Boolean(participants[0] && participants[0].team && participants[0].team.id)},
       {id: "home-schedule", enabled: Boolean(participants[1] && participants[1].team && participants[1].team.id)},
-      {id: "watch", enabled: Boolean(watchAction && watchAction.available)}]
+      {id: "watch", enabled: Boolean(watchAction && watchAction.visible && watchAction.available)})
     if (root.sourceAvailable) actions.push({id: "source", enabled: true})
     root.extraLinks.forEach(function(link, index) {
       actions.push({id: "link:" + link.url, extraIndex: index,
@@ -240,6 +245,7 @@ Item {
   function targetForAction(action) {
     if (!action) return null
     if (action.id === "back") return backButton
+    if (action.id === "reveal") return revealButton
     if (action.id === "away-schedule" || action.id === "home-schedule") {
       return matchupScoreboard.teamLink(action.id === "away-schedule" ? "away" : "home")
     }
@@ -333,6 +339,7 @@ Item {
     var action = root.cursorActions[root.cursorIndex]
     if (!action || !action.enabled) return
     if (action.id === "back") root.backRequested()
+    else if (action.id === "reveal") root.revealRequested()
     else if (action.id === "away-schedule") root.requestTeam(0)
     else if (action.id === "home-schedule") root.requestTeam(1)
     else if (action.id === "watch") watchAction.activate()
@@ -348,7 +355,8 @@ Item {
 
   Accessible.name: "Game details for " + root.teamLabel(root.detail.participants[0])
     + " at " + root.teamLabel(root.detail.participants[1]) + ". "
-    + (watchAction.active ? "Game is watched." : "Game is not watched.")
+    + (root.resultsHidden && !root.scheduledPresentation ? "Results hidden."
+      : watchAction.active ? "Game is watched." : "Game is not watched.")
   Accessible.role: Accessible.StaticText
 
 
@@ -403,7 +411,7 @@ Item {
           width: Math.max(0, parent.width - backButton.width - parent.spacing)
           anchors.verticalCenter: parent.verticalCenter
           text: root.valueOrDash(root.detail.league).toUpperCase()
-            + " · " + root.valueOrDash(root.detail.source.label)
+            + (root.resultsHidden ? "" : " · " + root.valueOrDash(root.detail.source.label))
           textFormat: Text.PlainText
           color: Qt.alpha(Commons.Color.popups.text, 0.85)
           font.family: Typography.family
@@ -436,6 +444,7 @@ Item {
         MatchupScoreboard {
           id: matchupScoreboard
           gameTimeFormat: root.gameTimeFormat
+          resultsHidden: root.resultsHidden
           width: parent.width
           game: root.game
           detail: root.detail
@@ -500,8 +509,23 @@ Item {
         objectName: "detailActions"
         width: parent.width
         spacing: Commons.Style.spacing.sm
+        SemanticActionButton {
+          id: revealButton
+          objectName: "revealGame"
+          visible: root.revealAvailable
+          enabled: visible
+          width: implicitWidth
+          height: implicitHeight
+          bordered: true
+          focusable: true
+          hasCursor: root.focusId === "reveal"
+          text: root.resultsHidden ? "Reveal game" : "Hide result"
+          Accessible.name: text
+          onClicked: root.revealRequested()
+        }
         WatchAction {
           id: watchAction
+          visible: !root.resultsHidden || root.scheduledPresentation
           game: root.game
           settingsStore: root.settingsStore
           currentTime: root.currentTime
@@ -534,7 +558,8 @@ Item {
       Rectangle {
         width: parent.width
         height: 1
-        visible: !root.scheduledPresentation || root.linesData !== null || root.statsData !== null || root.situationData !== null
+        visible: !root.resultsHidden
+          && (!root.scheduledPresentation || root.linesData !== null || root.statsData !== null || root.situationData !== null)
         color: Commons.Color.popups.text
         opacity: 0.12
       }

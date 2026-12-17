@@ -11,6 +11,7 @@ import "../providers/LeagueCatalog.js" as LeagueCatalog
 FocusScope {
   id: root
   property bool showBettingOdds: true
+  property var resultsHiddenFor: null
   objectName: "favoriteAgenda"
 
   property var projection: ({entries: [], coverage: [], summary: ""})
@@ -386,6 +387,7 @@ FocusScope {
       delegate: AgendaGameRow {
         id: row
         showBettingOdds: root.showBettingOdds
+        resultsHidden: root.resultsHiddenFor ? root.resultsHiddenFor(modelData.game, modelData.dateKey) : false
         required property int index
         width: games.width
         teamId: root.filterId

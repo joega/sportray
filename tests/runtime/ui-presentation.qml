@@ -42,6 +42,12 @@ ShellRoot {
     property var favoriteReviewCalls: []
     property var tickerCalls: []
     property int oddsWrites: 0
+    function setSpoilerMode(enabled) {
+      var next = Object.assign({}, settings)
+      if (enabled) next.spoilerMode = true
+      else delete next.spoilerMode
+      settings = next
+    }
     function setBettingOddsVisible(visible) {
       var next = Object.assign({}, settings)
       if (visible) delete next.hideBettingOdds
@@ -269,7 +275,8 @@ ShellRoot {
     property string errorCode: ""
     property string errorSummary: ""
     property string lastSuccessAt: root.sample ? root.sample.now : ""
-    function load(league, force) { leagueId = league; return true }
+    property int loadCalls: 0
+    function load(league, force) { loadCalls++; leagueId = league; return true }
     property int refreshCalls: 0
     function refresh(league) { refreshCalls++; return load(league, true) }
     function snapshot() { return {leagueId: leagueId, groups: groups, rows: rows, hasData: hasData,
@@ -1634,7 +1641,7 @@ ShellRoot {
         wait(65)
       }
 
-      function checkFavoriteAgenda(panel) {
+      function checkFavoriteAgenda(panel, testSpoilers) {
         panel.selectDestination("following"); panel.setFollowingTeam(""); panel.setFollowingFilter("all"); settle(panel)
         var shortcut = findChild(panel.testTeamScheduleShortcuts, "followingResults")
         var counts = [fetch.favoriteAgendaRequests.length, fetch.upcomingRequests.length, fetch.globalRequests.length]
@@ -1690,8 +1697,24 @@ ShellRoot {
         check(agenda.entries.every(function(entry) { return entry.game.status === "final" }) && agenda.entries.length === 12,
           "Recent results did not render confirmed finals")
         same(panel.favoriteAgendaRemaining, 4, "Switching to results reset the popup allowance")
+        var resultGameId = agenda.entries[5].game.id
+        if (testSpoilers) {
+          var providerWork = agendaRequestCounts()
+          store.setSpoilerMode(true)
+          wait(90)
+          check(agenda.focusGame(5, ListView.Beginning), "Could not locate a hidden recent game")
+          wait(60)
+          var hiddenAgenda = findChild(games, "agenda:" + resultGameId)
+          var hiddenScheduleCard = hiddenAgenda ? findChild(hiddenAgenda, "scheduleMatchup") : null
+          check(hiddenScheduleCard && hiddenScheduleCard.resultsHidden && hiddenScheduleCard.outcome === null
+            && hiddenAgenda.Accessible.name.includes("Results hidden") && !hiddenAgenda.Accessible.name.includes("3 – 2"),
+            "Favorite agenda leaked a result or its outcome in the accessible label")
+          store.setSpoilerMode(false)
+          wait(80)
+          same(agendaRequestCounts(), providerWork, "Spoiler mode requested new data for a loaded agenda")
+        }
         check(agenda.focusGame(5, ListView.Beginning), "Could not locate a virtualized recent result")
-        checkAgendaDetails(panel, agenda, findChild(games, "agenda:" + agenda.entries[5].game.id), true, false)
+        checkAgendaDetails(panel, agenda, findChild(games, "agenda:" + resultGameId), true, false)
         capture("favorite-agenda")
         naturalKey(panel, Qt.Key_Escape)
         check(!panel.scheduleOpen && shortcut.activeFocus, "Back lost the Following shortcut")
@@ -2019,6 +2042,7 @@ ShellRoot {
         var toggle = findChild(panel.testHub, "bettingOddsToggle")
         check(toggle && toggle.visible && toggle.checked && toggle.Accessible.checked,
           "The legacy default should show odds")
+        naturalKey(panel, Qt.Key_Down)
         var keyboardRequests = agendaRequestCounts()
         naturalKey(panel, Qt.Key_Space)
         same(agendaRequestCounts(), keyboardRequests, "Keyboard toggle started or canceled provider work")
@@ -2048,6 +2072,66 @@ ShellRoot {
         check(score.cardStateLabel.includes(odds) && score.Accessible.name.includes(odds),
           "Restoring odds did not update the score card")
         same(agendaRequestCounts(false), requests, "Odds preference changed provider or score-date intent")
+      }
+
+      function checkSpoilerMode(panel, game) {
+        var detail = panel.testDetail
+        var requests = agendaRequestCounts(false)
+        var originalSettings = store.settings
+        panel.openSettings("display"); settle(panel)
+        var setting = findChild(panel.testHub, "spoilerModeToggle")
+        check(setting && setting.visible && !setting.checked && !setting.Accessible.checked,
+          "Spoiler mode must be off by default")
+        naturalKey(panel, Qt.Key_Return)
+        naturalKey(panel, Qt.Key_Space)
+        check(setting.checked && setting.Accessible.checked && store.settings.spoilerMode === true,
+          "Native keyboard did not enable spoiler mode")
+        naturalKey(panel, Qt.Key_Escape)
+        var toggle = findChild(detail, "revealGame")
+        check(detail.visible && toggle.visible && detail.resultsHidden && !detail.sourceAvailable
+          && textItem(detail, "Results hidden") && detail.outcomeLabel() === null
+          && detail.linesData === null && detail.statsData === null && detail.situationData === null
+          && detail.oddsData === null && detail.extraLinks.length === 0
+          && !findChild(detail, "detailScore0").visible,
+          "Details exposed a score, result, related data, or direct spoiler link")
+        same(panel.detailState.game.homeScore, game.homeScore, "Spoiler mode changed the canonical detail result")
+        capture("spoiler-hidden")
+        naturalKey(panel, Qt.Key_Down)
+        same(detail.focusId, "reveal", "Reveal game is not reachable from Back")
+        naturalKey(panel, Qt.Key_Return)
+        check(!detail.resultsHidden && toggle.text === "Hide result" && detail.outcomeLabel()
+          && findChild(detail, "detailScore1").text === String(game.homeScore),
+          "Reveal did not restore the original matchup result")
+        capture("spoiler-revealed")
+        mouseClick(toggle, toggle.width / 2, toggle.height / 2, Qt.LeftButton, Qt.NoModifier, 20)
+        settle(panel)
+        check(detail.resultsHidden && toggle.text === "Reveal game", "Hide result did not cover the matchup again")
+        toggle.Accessible.pressAction()
+        settle(panel)
+        check(!detail.resultsHidden, "Reveal game was unreachable to assistive technology")
+        key(panel, Qt.Key_Escape)
+        var revealed = visibleGame(panel, game.league).row
+        check(!revealed.resultsHidden && revealed.outcome !== null, "Reveal was lost on Back to the same score card")
+        check(panel.resultsHiddenForGame({id: "mlb:different-matchup", isValid: true, startTime: game.startTime},
+          panel.selectedDateKey), "Revealing a game also revealed another matchup")
+        panel.close(); panel.open(); settle(panel)
+        panel.selectDestination(game.league); settle(panel)
+        var masked = visibleGame(panel, game.league).row
+        check(masked.resultsHidden && masked.outcome === null && masked.awayScoreLabel === ""
+          && masked.homeScoreLabel === "" && masked.Accessible.name.includes("Results hidden"),
+          "Reopening retained a reveal or exposed the score to assistive technology")
+        var loads = table.loadCalls
+        var refreshes = table.refreshCalls
+        panel.openStandings(); settle(panel)
+        panel.refresh(); settle(panel)
+        same(table.loadCalls, loads, "Hidden standings requested results")
+        same(table.refreshCalls, refreshes, "Hidden standings could be refreshed")
+        check(panel.displayRows.length === 1 && panel.displayRows[0].title === "Standings hidden",
+          "Standings exposed result-derived rankings")
+        panel.toggleStandings()
+        same(agendaRequestCounts(false), requests, "Spoiler mode or a reveal requested provider work")
+        store.settings = originalSettings
+        panel.openGameDetail(game); settle(panel)
       }
 
       function verifyClockFormat(panel, row) {
@@ -2101,6 +2185,22 @@ ShellRoot {
           panel.observedTodayDateKey = root.sample.dateKey
           settle(panel)
           same(panel.activeDestination, "following")
+          if (Quickshell.env("SPORTRAY_UI_FLOW") === "spoilers") {
+            checkFavoriteAgenda(panel, true)
+            var sample = root.sample.games.find(function(game) { return game.id === root.sample.detailGameId })
+            var completed = Object.assign({}, sample, {status: "final", statusDetail: "Final score 5–3",
+              awayScore: 3, homeScore: 5, odds: root.fixtureOdds})
+            fetch.leagueStates = [{leagueId: completed.league, games: [completed], hasData: true}]
+            panel.selectDestination(completed.league)
+            settle(panel)
+            panel.openGameDetail(completed)
+            settle(panel)
+            checkSpoilerMode(panel, completed)
+            console.log("SPOILER_UI_PASS " + root.uiCase.name)
+            panel.destroy()
+            Qt.quit()
+            return
+          }
           check(panel.displayRows.filter(function(row) { return row.kind === "game" }).length > 10)
           check(panel.testList.contentHeight > panel.testList.height, "Busy fixture must overflow the viewport")
           check(panel.displayRows.some(function(row) { return row.kind === "status" }),

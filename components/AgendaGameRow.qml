@@ -4,10 +4,12 @@ import qs.Commons as Commons
 import "../model/AgendaPresentation.js" as AgendaPresentation
 import "../model/DateModel.js" as DateModel
 import "../model/GameTime.js" as GameTime
+import "../model/SpoilerPresentation.js" as SpoilerPresentation
 
 Item {
   id: root
   property bool showBettingOdds: true
+  property bool resultsHidden: false
   required property var modelData
   property string teamId: ""
   property string sectionLabel: ""
@@ -75,10 +77,11 @@ Item {
     id: scheduleCard
     objectName: "scheduleMatchup"
     showBettingOdds: root.showBettingOdds
+    resultsHidden: root.resultsHidden
     y: root.sectionLabel ? groupLabel.implicitHeight + Commons.Style.spacing.sm : 0
     width: parent.width
-    game: AgendaPresentation.cardGame(root.game, root.leagueLabel,
-      root.globalMode ? root.favoriteTeamIds : undefined)
+    game: AgendaPresentation.cardGame(root.resultsHidden ? SpoilerPresentation.matchup(root.game) : root.game,
+      root.leagueLabel, root.globalMode ? root.favoriteTeamIds : undefined)
     scheduleCard: true
     scheduleFooterHeight: root.detailsAvailable ? detailsButton.implicitHeight : 0
     preferredTeamId: root.teamId
@@ -86,8 +89,9 @@ Item {
     currentTime: root.currentTime
     stale: root.stale
     selected: root.activeFocus || root.detailsFocused
-    startTimeTextOverride: root.timeText
-    statusTextOverride: root.game.status === "final" && root.game.statusDetail
+    startTimeTextOverride: root.resultsHidden && root.game.status !== "scheduled"
+      ? (root.modelData.timeKnown === false ? "Time TBD" : "") : root.timeText
+    statusTextOverride: !root.resultsHidden && root.game.status === "final" && root.game.statusDetail
       && root.game.statusDetail !== "Final" && root.game.statusDetail !== "FINAL"
       ? (root.stale ? "Retained · " : "") + "Final · " + root.game.statusDetail : ""
     Accessible.ignored: true

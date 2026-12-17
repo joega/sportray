@@ -126,6 +126,26 @@ ShellRoot {
       "clock tick replayed a reminder on resume")
     root.phase = "reminder-lead-delivered"
   }
+  function exerciseSpoilers(service) {
+    require(root.idle(), "spoiler precondition")
+    root.processExits = 0
+    var startTime = new Date().toISOString()
+    service.games = [root.fixtureGame("spoiler-score", "live", 0, startTime)]
+    service.sendTestNotification()
+    service.games = [root.fixtureGame("spoiler-score", "live", 7, startTime)]
+    require(service.pendingDeliveries.length === 1, "expected one queued score")
+    var pending = service.pendingDeliveries[0]
+    require(pending.delivery.description.includes("AWY 7–0 HOM"), "default mode did not show score")
+    store.settings = Object.assign({}, store.settings, {spoilerMode: true})
+    var hidden = service.pendingDeliveries[0]
+    require(hidden.delivery.resultsHidden && hidden.queuedAtMs === pending.queuedAtMs
+      && hidden.delivery.fingerprint === pending.delivery.fingerprint, "masking a queued alert changed its admission")
+    // Turning the setting off again while the sender is occupied cannot expose
+    // scores from the alert that was already masked.
+    store.settings = Object.assign({}, store.settings, {spoilerMode: false})
+    require(service.pendingDeliveries[0].delivery.resultsHidden, "queued score was unmasked")
+    root.phase = "spoiler-queued"
+  }
   function execute(command) {
     try {
       var service = serviceLoader.item
@@ -180,6 +200,8 @@ ShellRoot {
         root.exerciseSnooze(service)
       } else if (command.action === "reminder-lead") {
         root.exerciseReminderLead(service)
+      } else if (command.action === "spoiler") {
+        root.exerciseSpoilers(service)
       } else if (command.action === "finish") {
         require(root.idle(), "final delivery queue not idle")
         root.reply("PASS")
@@ -285,6 +307,16 @@ ShellRoot {
             "the clock-driven reminder failed or delivered more than once")
           root.phase = ""
           root.reply("reminder-lead-verified")
+        } else if (root.phase === "spoiler-queued" && root.idle()) {
+          root.require(root.processExits === 2, "masked queue did not send preview and score")
+          store.settings = Object.assign({}, store.settings, {spoilerMode: true})
+          var live = serviceLoader.item.games[0]
+          serviceLoader.item.games = [Object.assign({}, live, {status: "final", statusDetail: "AWY won in OT"})]
+          root.phase = "spoiler-final"
+        } else if (root.phase === "spoiler-final" && root.idle()) {
+          root.require(root.processExits === 3, "masked final was lost or replayed")
+          root.phase = ""
+          root.reply("spoiler-verified")
         }
       } catch (error) { root.fail(String(error)) }
     }

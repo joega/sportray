@@ -254,6 +254,28 @@ Scope {
           "Ticker missed a live clock change")
         wait(30)
 
+        root.fixtureGames = [Object.assign({}, games[0], {status: "final", statusDetail: "Won in overtime",
+          startTime: "2026-10-11T20:00:00Z", awayScore: 91, homeScore: 65})]
+        strip.spoilerMode = true
+        wait(70)
+        first = findChild(strip, "tickerGame-0")
+        var hiddenItem = strip.ticker.items[0]
+        check(first && hiddenItem && hiddenItem.awayScore === "" && hiddenItem.homeScore === "",
+          "Spoiler ticker did not render a neutral matchup")
+        check(!hiddenItem.isLive && !/Final|overtime|91|65/.test(first.Accessible.name)
+          && !/Final|overtime|91|65/.test(strip.Accessible.name), "Accessible text exposed the result")
+        mouseMove(first, Math.min(first.width - 2, 12), first.height / 2)
+        wait(45)
+        check(root.tooltipText.includes("Results hidden") && root.tooltipText.includes("Open Sportray")
+          && !/Final|overtime|91|65/.test(root.tooltipText), "Native hover exposed the result")
+        var priorCalls = root.panelCalls
+        mouseClick(first, Math.min(first.width - 2, 12), first.height / 2)
+        first.Accessible.pressAction()
+        same(root.panelCalls, priorCalls + 2, "Masked ticker click and accessible press must each open Sportray once")
+        same(browserLines().length, 1, "Masked game linked to a result outside Sportray")
+        outside()
+        capture("ticker-spoiler")
+
         strip.enabled = false
         wait(20)
         check(!strip.visible && !strip.motionRunning, "Disabled ticker is still visible or moving")

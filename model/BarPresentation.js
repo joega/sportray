@@ -89,8 +89,14 @@ function fallbackText(input) {
 
 function build(input) {
   var source = isRecord(input) ? input : {};
-  var state = selectState(source);
   var mode = source.mode !== undefined ? selectMode(source.mode) : selectMode(source.vertical);
+  if (source.spoilerMode === true) {
+    var hidden = "Sportray · Results hidden";
+    return {mode: mode, state: {kind: "neutral", game: null, count: 0}, countdown: null,
+      fullText: hidden, label: mode === "full" ? hidden : "", tooltipText: hidden,
+      hasLiveFavorite: false, hasUpcomingFavorite: false};
+  }
+  var state = selectState(source);
   var countdown = isRecord(source.countdown) ? source.countdown : null;
   // Keep the countdown projection available to callers, but do not promote it
   // into the tray label. The tray is a glanceable icon; score/start details

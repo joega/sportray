@@ -18,6 +18,7 @@ import "../model/NoticePresentation.js" as NoticePresentation
 FocusScope {
   id: root
   property bool showBettingOdds: true
+  property var resultsHiddenFor: null
 
   property var teamOptions: []
   property var scheduleTeams: []
@@ -905,6 +906,7 @@ FocusScope {
           AgendaGameRow {
             required property int index
             showBettingOdds: root.showBettingOdds
+            resultsHidden: root.resultsHiddenFor ? root.resultsHiddenFor(modelData.game, modelData.dateKey) : false
             width: parent.width
             teamId: root.teamId
             favoriteTeamIds: root.favoriteTeamIds

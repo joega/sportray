@@ -38,7 +38,7 @@ EXACT_COMPONENTS = tuple(Path("components") / name for name in (
     "OutcomeBadge.qml", "GameRow.qml", "MatchupScoreboard.qml", "PresentationTokens.qml", "GameActions.qml", "TeamScheduleLink.qml", "TeamTabs.qml", "DateCarousel.qml",
     "FollowingOverview.qml", "TeamScheduleShortcuts.qml", "StatusNotice.qml", "LeagueStatus.qml", "StandingsStatus.qml", "NextGameCard.qml",
     "GameDetailView.qml", "StandingsRow.qml", "StandingsHeader.qml", "TicketStrip.qml", "TicketOverlay.qml")) + tuple(Path(name) for name in (
-        "model/Formatters.js", "model/GameTime.js", "model/GameModel.js", "model/CalendarDiskCachePolicy.js", "model/AgendaPresentation.js", "model/ShortcutPresentation.js",
+        "model/Formatters.js", "model/GameTime.js", "model/SpoilerPresentation.js", "model/GameModel.js", "model/CalendarDiskCachePolicy.js", "model/AgendaPresentation.js", "model/ShortcutPresentation.js",
         "providers/EspnProvider.js", "providers/NhlProvider.js", "providers/MlbStatsProvider.js"))
 
 
@@ -186,16 +186,18 @@ class UiPresentationTests(unittest.TestCase):
         cases = [case for case in CASES if not os.environ.get("SPORTRAY_UI_CASE")
                  or case["name"] == os.environ["SPORTRAY_UI_CASE"]]
         self.assertTrue(cases, "Unknown SPORTRAY_UI_CASE")
+        spoiler_flow = os.environ.get("SPORTRAY_UI_FLOW") == "spoilers"
         for case in cases:
             with self.subTest(case=case["name"]), tempfile.TemporaryDirectory(prefix="sportray-ui-test-") as temporary:
                 base = Path(temporary)
                 config, env, captures = stage(base, case)
-                artifacts = NativeArtifacts(captures, subdirectory="ui-" + case["name"],
+                prefix = "spoiler-ui-" if spoiler_flow else "ui-"
+                artifacts = NativeArtifacts(captures, subdirectory=prefix + case["name"],
                                             log_name="ui-presentation.log")
                 captures = artifacts.directory
                 try:
                     result = artifacts.run(["/usr/bin/quickshell", "-n", "--no-color", "-p", str(config)],
-                                           env=env, timeout=150)
+                                           env=env, timeout=75 if spoiler_flow else 150)
                 except subprocess.TimeoutExpired:
                     self.fail("UI test timed out:\n" + artifacts.transcript)
                 finally:
@@ -219,10 +221,16 @@ class UiPresentationTests(unittest.TestCase):
                 for forbidden in ("UI_PRESENTATION_FAIL", "TypeError:", "ReferenceError:",
                                   "Binding loop detected", "Error loading configuration", "Unable to assign [undefined]"):
                     self.assertNotIn(forbidden, transcript, transcript)
-                self.assertIn("UI_PRESENTATION_PASS " + case["name"], transcript, transcript)
-                self.assertEqual((base / "browser.log").read_text().splitlines(),
-                                 ["https://www.nhl.com/gamecenter/2026020001"])
-                for name in ("following", "detail", "standings", "settings", "upcoming", "calendar-global"):
+                if spoiler_flow:
+                    self.assertIn("SPOILER_UI_PASS " + case["name"], transcript, transcript)
+                    self.assertFalse((base / "browser.log").exists(), "A spoiler control launched a game source")
+                    names = ("spoiler-hidden", "spoiler-revealed")
+                else:
+                    self.assertIn("UI_PRESENTATION_PASS " + case["name"], transcript, transcript)
+                    self.assertEqual((base / "browser.log").read_text().splitlines(),
+                                     ["https://www.nhl.com/gamecenter/2026020001"])
+                    names = ("following", "detail", "standings", "settings", "upcoming", "calendar-global")
+                for name in names:
                     data = (captures / (name + ".png")).read_bytes()
                     self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
                     self.assertEqual(int.from_bytes(data[16:20], "big"), case["width"])

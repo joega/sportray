@@ -61,7 +61,7 @@ class TickerPresentationTests(unittest.TestCase):
                               'Binding loop detected', 'Error loading configuration', 'Unable to assign [undefined]'):
                     self.assertNotIn(token, transcript, transcript)
                 self.assertEqual(browser_log.read_text().splitlines(), ['https://www.nhl.com/gamecenter/2026020001'])
-                for name in ('ticker-ready', 'ticker-paused', 'ticker-static', 'ticker-offline'):
+                for name in ('ticker-ready', 'ticker-paused', 'ticker-static', 'ticker-spoiler', 'ticker-offline'):
                     image = (captures / (name + '.png')).read_bytes()
                     self.assertEqual(image[:8], b'\x89PNG\r\n\x1a\n')
                     self.assertEqual(int.from_bytes(image[16:20], 'big'), case['width'])
