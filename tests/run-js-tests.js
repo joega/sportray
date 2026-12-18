@@ -2293,6 +2293,79 @@ test("NBA pregame records require both canonical teams and a matching standings 
   assert.equal(espn.parseStandingsResponse(differentTable, "nba").season, undefined);
 });
 
+function fixtureRecentForm(league) {
+  const provider = require("../providers/UpcomingScheduleProvider.js");
+  const freshness = Date.parse("2026-11-24T17:36:00Z");
+  const end = dateModel.localDateKey(freshness);
+  const team = league === "nhl" ? nhlTeams.listTeams().find(team => team.id === "nhl:54")
+    : espnTeams.listTeams("nba").find(team => team.id === "nba:2");
+  const body = readSource(`fixtures/upcoming/${league === "nhl" ? "nhl-vgk-2026-11" : "nba-bos-2027-regular"}.json`);
+  const start = dateModel.addDays(end, -22);
+  const plan = provider.buildPlan(team.id, start, end, [team]);
+  const request = plan.requests[0];
+  const parsed = provider.parseResponse(request, body, {
+    parseNhl: nhl.parseScheduleResponse, parseEspn: espn.parseScoreboardResponse
+  });
+  assert.equal(parsed.accepted, true);
+  const scoreFeed = JSON.parse(readSource(`fixtures/globalcalendar/daily-${league}.json`));
+  const game = league === "nhl" ? nhl.parseScoreResponse(scoreFeed).games[0]
+    : espn.parseScoreboardResponse(scoreFeed, "nba").games.find(game => game.providerGameId === "401909315");
+  const record = {updatedAtMs: freshness - 2000, ttlMs: 900000, state: {scope: "team", teamId: team.id,
+    hasData: true, coverageStart: start, coverageEnd: end, entries: parsed.entries,
+    coverageComplete: parsed.complete, partial: !parsed.complete,
+    regularSeasonForm: parsed.regularSeasonForm ? [parsed.regularSeasonForm] : []}};
+  return {game, record, freshness};
+}
+
+test("NHL recent form requires a fresh contiguous cache and the actual last five resolved outcomes", () => {
+  const {game, record, freshness} = fixtureRecentForm("nhl");
+  const policy = require("../model/RecentForm.js");
+  const outcome = require("../model/GameOutcomePresentation.js");
+  const form = (cache, current = game) => policy.project(current, cache, freshness, dateModel, outcome.forTeam);
+  const labels = {away: ["W", "L", "L", "L", "L"], home: null};
+  const letters = output => output && {away: output.away.map(game => game.shortLabel), home: output.home};
+  assert.deepEqual(letters(form({record})), labels);
+  assert.equal(form({record: {...record, updatedAtMs: freshness - record.ttlMs}}), null);
+  assert.equal(form({record: {...record, state: {...record.state, coverageComplete: false}}}), null);
+  assert.equal(form({record: {...record, state: {...record.state, failed: true}}}), null);
+  assert.equal(form({record}, {...game, startTime: new Date(freshness).toISOString()}), null);
+
+  const end = record.state.coverageEnd;
+  const split = dateModel.addDays(end, -4);
+  const window = (first, last) => ({...record, state: {...record.state, coverageStart: first, coverageEnd: last,
+    entries: record.state.entries.filter(entry => entry.dateKey >= first && entry.dateKey <= last)}});
+  const older = window(record.state.coverageStart, split);
+  const newer = window(dateModel.addDays(split, 1), end);
+  assert.deepEqual(letters(form({older, newer})), labels);
+  assert.deepEqual(letters(form({older, overlap: window(dateModel.addDays(split, -3), end)})), labels);
+  assert.equal(form({older, gap: window(dateModel.addDays(split, 2), end)}), null);
+  assert.equal(form({older}), null);
+
+  const entries = structuredClone(record.state.entries);
+  const latest = entries.filter(entry => entry.game.status === "final").at(-1);
+  latest.game.homeScore = latest.game.awayScore;
+  assert.equal(form({record: {...record, state: {...record.state, entries}}}), null);
+  latest.game.status = "scheduled";
+  assert.equal(form({record: {...record, state: {...record.state, entries}}}), null);
+});
+
+test("NBA recent form uses only the published, validated regular phase for the exact matchup", () => {
+  const {game, record, freshness} = fixtureRecentForm("nba");
+  const policy = require("../model/RecentForm.js");
+  const outcome = require("../model/GameOutcomePresentation.js");
+  const form = (updated = record, target = game) => policy.project(target, {window: updated}, freshness, dateModel, outcome.forTeam);
+  const results = form();
+  assert.deepEqual(results.away.map(result => result.shortLabel), ["L", "L", "L", "L", "W"]);
+  assert.equal(results.home, null);
+  assert.equal(record.state.coverageComplete, false);
+  assert.equal(form({...record, state: {...record.state, regularSeasonForm: []}}), null);
+  assert.equal(form({...record, state: {...record.state, failed: true}}), null);
+  assert.equal(form(record, {...game, id: "nba:unpublished"}), null);
+  const phase = record.state.regularSeasonForm[0];
+  const unbracketed = {...phase, endDate: dateModel.addDays(record.state.coverageEnd, -1)};
+  assert.equal(form({...record, state: {...record.state, regularSeasonForm: [unbracketed]}}), null);
+});
+
 test("generic game details normalize ESPN games into ordered provider-neutral fields", () => {
   const result = espn.parseGameDetailResponse(readGameDetailFixture(), "nfl");
   assert.deepEqual(result.details.map((detail) => detail.id), [

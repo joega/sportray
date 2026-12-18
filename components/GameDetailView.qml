@@ -24,6 +24,7 @@ Item {
 
   property var game: null
   property var seasonRecords: null
+  property var recentForm: null
   property var imageStore: null
   property string updateMessage: ""
   property bool stale: false
@@ -536,6 +537,69 @@ Item {
           color: visual.muted
           font.family: Typography.family
           font.pixelSize: Commons.Style.font.caption
+        }
+      }
+
+      DetailGroup {
+        objectName: "detailRecentForm"
+        width: parent.width
+        visible: root.scheduledPresentation && !root.resultsHidden && root.recentForm !== null
+
+        Text {
+          text: "Last five results"
+          textFormat: Text.PlainText
+          color: visual.ink
+          font.family: Typography.family
+          font.pixelSize: Commons.Style.font.bodySmall
+          font.weight: Font.DemiBold
+        }
+
+        Text {
+          text: "Most recent first"
+          textFormat: Text.PlainText
+          color: visual.muted
+          font.family: Typography.family
+          font.pixelSize: Commons.Style.font.caption
+        }
+
+        Repeater {
+          model: 2
+          Row {
+            id: formRow
+            required property int index
+            readonly property var outcomes: (index === 0 ? root.recentForm?.away : root.recentForm?.home) || []
+            readonly property string team: root.teamLabel(root.detail.participants[index])
+            objectName: index === 0 ? "recentFormAway" : "recentFormHome"
+            visible: outcomes.length > 0
+            width: parent.width
+            spacing: Commons.Style.spacing.sm
+            Accessible.role: Accessible.StaticText
+            Accessible.name: formRow.team + " last five results, most recent first: "
+              + formRow.outcomes.map(function(result) { return result.label }).join(", ")
+
+            Text {
+              width: Commons.Style.space(40)
+              anchors.verticalCenter: parent.verticalCenter
+              text: formRow.team
+              textFormat: Text.PlainText
+              elide: Text.ElideRight
+              color: visual.ink
+              font.family: Typography.family
+              font.pixelSize: Commons.Style.font.bodySmall
+              Accessible.ignored: true
+            }
+
+            Row {
+              spacing: Commons.Style.spacing.xs
+              Repeater {
+                model: formRow.outcomes
+                OutcomeBadge {
+                  required property var modelData
+                  outcome: modelData
+                }
+              }
+            }
+          }
         }
       }
 

@@ -75,6 +75,7 @@ Item {
   property var upcomingPlan: null
   property var queuedUpcoming: null
   property var upcomingEntries: []
+  property var upcomingRegularSeasons: []
   property var upcomingRetainedEntries: []
   property bool upcomingPartial: false
   property int upcomingResponses: 0
@@ -275,6 +276,7 @@ Item {
         || intent.owner !== root.upcomingOwner) return false
     root.upcomingPlan = intent.plan
     root.upcomingEntries = []
+    root.upcomingRegularSeasons = []
     root.upcomingRetainedEntries = intent.retained || []
     root.upcomingResponses = 0
     root.upcomingFailures = 0
@@ -323,7 +325,8 @@ Item {
       partial: partial, stale: retaining, failed: root.upcomingFailures > 0,
       errorSummary: (root.upcomingFailureCode ? TransportOutcome.message(root.upcomingFailureCode) + ". " : "") + message, entries: entries, daySummaries: root.globalDaySummaries(plan),
       coverageStart: plan.startDate, coverageEnd: plan.endDate,
-      coverageComplete: !loading && !partial, lastSuccessAt: root.upcomingLastSuccessAt}
+      coverageComplete: !loading && !partial, lastSuccessAt: root.upcomingLastSuccessAt,
+      regularSeasonForm: !loading && root.upcomingFailures === 0 ? root.upcomingRegularSeasons : []}
   }
 
   function rememberUpcoming() {
@@ -400,6 +403,8 @@ Item {
       if (merged === null) root.upcomingFailures++
       else {
         root.upcomingEntries = merged
+        if (result.regularSeasonForm)
+          root.upcomingRegularSeasons = root.upcomingRegularSeasons.concat([result.regularSeasonForm])
         root.upcomingResponses++
         root.upcomingLastSuccessAt = new Date().toISOString()
       }

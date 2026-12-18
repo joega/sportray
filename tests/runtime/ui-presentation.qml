@@ -14,6 +14,7 @@ import "../../providers/NhlTeamCatalog.js" as NhlTeamCatalog
 import "../../providers/EspnTeamCatalog.js" as EspnTeamCatalog
 import "../../providers/NhlProvider.js" as NhlProvider
 import "../../providers/EspnProvider.js" as EspnProvider
+import "../../providers/UpcomingScheduleProvider.js" as UpcomingScheduleProvider
 
 // Most cases use illustrative state. First run uses the real shared worker
 // and persisted settings in an isolated HOME with local helper responses.
@@ -2527,6 +2528,121 @@ ShellRoot {
         same(agendaRequestCounts(), requests, "Opening Details, changing spoiler mode or Back requested provider data")
       }
 
+      function formSchedule(league, teamId, abbreviation, file) {
+        var start = "2026-11-02", end = "2026-11-24"
+        var plan = UpcomingScheduleProvider.buildPlan(teamId, start, end, [{
+          id: teamId, league: league, providerTeamId: teamId.split(":")[1], abbreviation: abbreviation
+        }], {})
+        var request = plan.requests.find(function(item) {
+          return league === "nhl" ? item.monthKey === "2026-11" : item.seasonType === 2
+        })
+        check(request, "Missing reviewed schedule route for " + league)
+        var response = UpcomingScheduleProvider.parseResponse(request, root.readText(file), {
+          parseNhl: NhlProvider.parseScheduleResponse, parseEspn: EspnProvider.parseScoreboardResponse
+        })
+        check(response.accepted, "The schedule provider rejected the local " + league + " fixture: " + response.reason)
+        return {
+          updatedAtMs: root.demoNow, ttlMs: 60 * 1000,
+          state: {scope: "team", teamId: teamId, hasData: true, loading: false, stale: false, failed: false,
+            coverageStart: start, coverageEnd: end, coverageComplete: response.complete, partial: !response.complete,
+            regularSeasonForm: response.regularSeasonForm ? [response.regularSeasonForm] : [], entries: response.entries}
+        }
+      }
+
+      function checkRecentForm(panel) {
+        var scenarios = [
+          {league: "nhl", teamId: "nhl:54", abbreviation: "VGK", file: "form-nhl.json",
+            matchup: "nhl:2026020385", latest: "WLLLL", spoken: "Win, Loss, Loss, Loss, Loss"},
+          {league: "nba", teamId: "nba:2", abbreviation: "BOS", file: "form-nba.json",
+            matchup: "nba:401909315", latest: "LLLLW", spoken: "Loss, Loss, Loss, Loss, Win"}
+        ]
+        var cache = {}
+        fetch.leagueStates = scenarios.map(function(scenario) {
+          var record = formSchedule(scenario.league, scenario.teamId, scenario.abbreviation, scenario.file)
+          var matchup = record.state.entries.find(function(entry) { return entry.game.id === scenario.matchup })
+          check(matchup && matchup.game.status === "scheduled", "Target matchup missing from " + scenario.file)
+          cache[scenario.teamId] = record
+          // Give the real scheduled matchup a scrolled row in each score slate.
+          var slate = []
+          for (var i = 12; i > 0; i--) {
+            var id = "form-fixture-" + i
+            var start = new Date(Date.parse(matchup.game.startTime) - i * 60000).toISOString()
+            slate.push(Object.assign({}, matchup.game, {id: scenario.league + ":" + id, providerGameId: id, startTime: start}))
+          }
+          slate.push(matchup.game)
+          return {leagueId: scenario.league, games: slate, hasData: true, lastSuccessAt: root.sample.now}
+        })
+        fetch.favoriteAgendaCache = cache
+        settle(panel)
+        var requests = agendaRequestCounts()
+        var tableRequests = table.loadCalls + table.refreshCalls
+        var detail = panel.testDetail
+        var section = findChild(detail, "detailRecentForm")
+        var away = findChild(detail, "recentFormAway")
+        var home = findChild(detail, "recentFormHome")
+        check(section && away && home, "Details has no team form presentation")
+        scenarios.forEach(function(scenario) {
+          panel.selectDestination(scenario.league)
+          settle(panel)
+          var index = panel.displayRows.findIndex(function(row) { return row.game && row.game.id === scenario.matchup })
+          panel.setSelectedRow(index)
+          panel.testList.positionViewAtIndex(index, ListView.Center)
+          settle(panel)
+          var rowId = panel.selectedRowId
+          var y = rowViewportY(panel, rowId)
+          var date = panel.selectedDateKey
+          check(panel.testList.contentY > panel.testList.originY, "Details Back fixture did not scroll")
+          key(panel, Qt.Key_Return)
+          check(detail.visible && section.visible && away.visible && !home.visible,
+            "Pregame form did not render only for the covered team in " + scenario.league)
+          same(away.outcomes.map(function(result) { return result.shortLabel }).join(""), scenario.latest,
+            "Displayed results lost newest-first order")
+          check(findChild(away, "outcomeBadgeText").visible && away.Accessible.name.includes(scenario.spoken),
+            "Form badges or accessible results are missing")
+          capture(scenario.league + "-recent-form")
+
+          fetch.favoriteAgendaCache = {}
+          settle(panel)
+          check(!section.visible && detail.recentForm === null, "Details showed recent form with an empty cache")
+          var record = cache[scenario.teamId]
+          var partial = Object.assign({}, record.state, {
+            coverageComplete: false, partial: true, regularSeasonForm: []
+          })
+          fetch.favoriteAgendaCache = {[scenario.teamId]: Object.assign({}, record, {state: partial})}
+          settle(panel)
+          check(!section.visible && detail.recentForm === null, "Details showed recent form from incomplete coverage")
+          fetch.favoriteAgendaCache = cache
+          settle(panel)
+          check(section.visible && away.visible && !home.visible, "Restoring the schedule cache did not restore team form")
+
+          store.setSpoilerMode(true)
+          settle(panel)
+          check(detail.resultsHidden && !section.visible && detail.recentForm === null,
+            "Spoiler mode exposed recent results for " + scenario.league)
+          naturalKey(panel, Qt.Key_Down)
+          same(detail.focusId, "reveal", "Adding form changed the spoiler reveal action's position")
+          naturalKey(panel, Qt.Key_Return)
+          check(!detail.resultsHidden && !section.visible && detail.recentForm === null,
+            "Revealing a matchup exposed its teams' recent results")
+          if (scenario.league === "nba") capture("recent-form-hidden")
+          store.setSpoilerMode(false)
+          settle(panel)
+          check(section.visible, "Turning spoiler mode off did not restore form")
+          if (scenario.league === "nhl") naturalKey(panel, Qt.Key_Escape)
+          else {
+            clickCenter(textItem(detail, "Back"), "Details Back action")
+            settle(panel)
+          }
+          same(panel.activeDestination, scenario.league, "Back changed the selected league")
+          same(panel.selectedDateKey, date, "Back changed the date")
+          same(panel.selectedRowId, rowId, "Back changed the selected game")
+          check(Math.abs(rowViewportY(panel, rowId) - y) < 1 && panel.testCatcher.activeFocus,
+            "Back changed scroll position or focus")
+        })
+        same(table.loadCalls + table.refreshCalls, tableRequests, "Details loaded or refreshed standings")
+        same(agendaRequestCounts(), requests, "Opening Details, changing spoiler mode or Back requested provider data")
+      }
+
       function run() {
         var panel = null
         try {
@@ -2551,7 +2667,7 @@ ShellRoot {
           var component = Qt.createComponent(Qt.resolvedUrl("../../Panel.qml"))
           same(component.status, Component.Ready, component.errorString())
           var flow = Quickshell.env("SPORTRAY_UI_FLOW")
-          if (flow === "season-records")
+          if (flow === "season-records" || flow === "recent-form")
             root.sample = Object.assign({}, root.sample, {dateKey: "2026-11-24", now: "2026-11-24T22:00:00Z"})
           if (flow === "first-run") {
             checkFirstRun(component)
@@ -2565,6 +2681,13 @@ ShellRoot {
           panel.observedTodayDateKey = root.sample.dateKey
           settle(panel)
           same(panel.activeDestination, "following")
+          if (flow === "recent-form") {
+            checkRecentForm(panel)
+            console.log("RECENT_FORM_UI_PASS " + root.uiCase.name)
+            panel.destroy()
+            Qt.quit()
+            return
+          }
           if (flow === "season-records") {
             checkSeasonRecords(panel)
             console.log("SEASON_RECORDS_UI_PASS " + root.uiCase.name)

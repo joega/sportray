@@ -13,6 +13,7 @@ TestCase {
 
   readonly property string vegasId: "nhl:54"
   readonly property string billsId: "nfl:2"
+  readonly property string celticsId: "nba:2"
   readonly property string startDate: "2026-11-24"
   readonly property string endDate: "2026-11-28"
 
@@ -27,6 +28,7 @@ TestCase {
       return ["nhl:54", "nhl:6", "nhl:10"].indexOf(team.id) !== -1
     }).concat(EspnTeams.listTeams("nfl").filter(function(team) { return team.id === billsId }))
       .concat(EspnTeams.listTeams("eng.1").filter(function(team) { return team.id === "eng.1:360" }))
+      .concat(EspnTeams.listTeams("nba").filter(function(team) { return team.id === celticsId }))
   }
   function currentUrl() { return processRef.command[processRef.command.length - 1] }
   function responseForUrl(url) {
@@ -39,6 +41,9 @@ TestCase {
     if (url.indexOf("/football/nfl/teams/2/schedule") !== -1)
       return JSON.stringify(jsonFile(url.indexOf("seasontype=2") !== -1
         ? "nfl-buf-2026-regular" : "nfl-buf-2026-post-unpublished"))
+    if (url.indexOf("/basketball/nba/teams/2/schedule") !== -1)
+      return JSON.stringify(url.indexOf("seasontype=2") !== -1
+        ? jsonFile("nba-bos-2027-regular") : {team: {id: "2"}, events: []})
     if (url.indexOf("/soccer/eng.1/teams/360/schedule") !== -1)
       return JSON.stringify(jsonFile(url.indexOf("fixture=true") !== -1 ? "epl-man-2026-fixture" : "epl-results-2026"))
     if (url.indexOf("/soccer/eng.1/teams/360") !== -1) {
@@ -340,6 +345,34 @@ TestCase {
     verify(fetchOwner.upcomingState.stale && fetchOwner.upcomingState.partial)
     compare(fetchOwner.upcomingState.entries.map(function(entry) { return entry.game.id }), ids)
     verify(fetchOwner.upcomingState.errorSummary.indexOf("failed") !== -1)
+  }
+
+  function test_nbaRecentFormPublishesOnlyFromFinishedRegularSeasonData() {
+    fetchOwner.upcomingEnabled = true
+    var first = "2026-11-03"
+    verify(request("recent-results", celticsId, first, startDate))
+    processRef.finish(0, responseForUrl(currentUrl()))
+    verify(fetchOwner.upcomingState.loading)
+    compare(fetchOwner.upcomingState.regularSeasonForm.length, 0)
+    compare(finishPlan(), 2)
+    var window = fetchOwner.upcomingState
+    compare(window.regularSeasonForm.length, 1)
+    var regular = window.regularSeasonForm[0]
+    verify(regular.scheduledIds.indexOf("nba:401909315") >= 0)
+    compare(regular.startDate, first)
+    compare(regular.endDate, startDate)
+    verify(regular.entries.length >= 5)
+    verify(window.partial)
+    verify(!window.coverageComplete)
+    compare(processRef.starts, 3)
+
+    verify(request("recent-results", celticsId, first, startDate, true))
+    processRef.finish(0, responseForUrl(currentUrl()))
+    processRef.finish(4, "")
+    finishPlan()
+    compare(fetchOwner.upcomingState.regularSeasonForm.length, 0)
+    verify(fetchOwner.upcomingState.failed)
+    compare(processRef.starts, 6)
   }
 
   function test_incompleteAcceptedEmptyRefreshRetainsCachedPositiveGamesAsStale() {

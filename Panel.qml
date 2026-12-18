@@ -15,6 +15,8 @@ import "model/CalendarModel.js" as CalendarModel
 import "model/Formatters.js" as Formatters
 import "model/GameDetailState.js" as GameDetailState
 import "model/GameDetailModel.js" as GameDetailModel
+import "model/GameOutcomePresentation.js" as GameOutcomePresentation
+import "model/RecentForm.js" as RecentForm
 import "model/LiveFavoriteRotationPolicy.js" as LiveFavoriteRotationPolicy
 import "model/PanelPresentation.js" as PanelPresentation
 import "model/FollowingPresentation.js" as FollowingPresentation
@@ -3099,6 +3101,10 @@ Panel {
             seasonRecords: root.detailOpen && !root.spoilerMode
               ? GameDetailModel.pregameSeasonRecords(root.detailState.game, root.standingsState) : null
             onSeasonRecordsChanged: if (root.detailOpen) root.deferPanelCallback(root.recalculatePanelHeight)
+            recentForm: root.detailOpen && !root.spoilerMode && root.detailScheduleSource?.timeKnown !== false
+              ? RecentForm.project(root.detailState.game, root.fetchService?.favoriteAgendaCache,
+                root.ambientNowMs, DateModel, GameOutcomePresentation.forTeam) : null
+            onRecentFormChanged: if (root.detailOpen) root.deferPanelCallback(root.recalculatePanelHeight)
             onRevealRequested: if (root.detailOpen && revealAvailable)
               root.revealedGameKeys = SpoilerPresentation.toggleReveal(root.revealedGameKeys, root.detailRevealKey)
             updateMessage: root.detailState.message

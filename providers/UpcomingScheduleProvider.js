@@ -267,6 +267,12 @@ function parseResponse(request, body, parsers) {
   if (!isRecord(parsed) || !Array.isArray(parsed.games) || !Array.isArray(parsed.errors)
       || parsed.errors.length || parsed.games.length !== raw.length) return failed("invalid-events");
   var entries = [], seen = {};
+  // ESPN's phase response is partial as a whole. A validated regular-season
+  // response can still bound recent results between its published games.
+  var nbaRegular = request.kind === "espn-season" && request.leagueId === "nba"
+    && request.seasonType === 2 && isRecord(payload.season)
+    && Number(payload.season.year) === request.seasonYear && Number(payload.season.type) === 2;
+  var firstPublished = "", lastPublished = "", scheduledIds = [];
   for (var i = 0; i < parsed.games.length; i++) {
     var game = parsed.games[i];
     if (!isRecord(game) || game.isValid !== true || !game.awayTeam || !game.homeTeam
@@ -278,11 +284,24 @@ function parseResponse(request, body, parsers) {
     var known = source.timeKnown && !!game.startTime;
     var key = known ? localDate(game.startTime) : dateKey(source.provisionalDate);
     if (!key) return failed("invalid-event-date");
+    if (nbaRegular && known && game.status !== "canceled") {
+      if (!firstPublished || key < firstPublished) firstPublished = key;
+      if (!lastPublished || key > lastPublished) lastPublished = key;
+      if (game.status === "scheduled") scheduledIds.push(game.id);
+    }
     if (key < request.startDate || key > request.endDate || game.status === "canceled") continue;
     if (request.kind === "espn-hint" && game.status !== "scheduled" && game.status !== "live") continue;
     entries.push({game: game, dateKey: key, timeKnown: !!known});
   }
-  return {entries: entries, complete: complete, accepted: true, reason: reason};
+  var result = {entries: entries, complete: complete, accepted: true, reason: reason};
+  if (nbaRegular && scheduledIds.length && firstPublished <= request.endDate && lastPublished >= request.startDate) {
+    result.regularSeasonForm = {
+      startDate: firstPublished > request.startDate ? firstPublished : request.startDate,
+      endDate: lastPublished < request.endDate ? lastPublished : request.endDate,
+      scheduledIds: scheduledIds, entries: entries
+    };
+  }
+  return result;
 }
 
 if (typeof module !== "undefined" && module.exports) module.exports = {

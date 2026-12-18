@@ -176,6 +176,10 @@ def stage(base, case):
                              ("globalcalendar/daily-nba.json", "records-nba.json"),
                              ("espn/standings/nba.json", "records-standings.json")):
             shutil.copy2(ROOT / "fixtures" / source, config / name)
+    if env.get("SPORTRAY_UI_FLOW") == "recent-form":
+        for source, name in (("nhl-vgk-2026-11.json", "form-nhl.json"),
+                             ("nba-bos-2027-regular.json", "form-nba.json")):
+            shutil.copy2(ROOT / "fixtures/upcoming" / source, config / name)
     theme = config / "theme"
     theme.mkdir()
     shutil.copy2(SHELL.parent / "themes" / case["theme"] / "colors.toml", theme / "colors.toml")
@@ -203,10 +207,11 @@ class UiPresentationTests(unittest.TestCase):
                  or case["name"] == os.environ["SPORTRAY_UI_CASE"]]
         self.assertTrue(cases, "Unknown SPORTRAY_UI_CASE")
         flow = os.environ.get("SPORTRAY_UI_FLOW", "")
-        self.assertIn(flow, ("", "spoilers", "team-notifications", "quiet-hours", "first-run", "season-records"))
+        self.assertIn(flow, ("", "spoilers", "team-notifications", "quiet-hours", "first-run",
+                             "season-records", "recent-form"))
         prefix = {"": "ui-", "spoilers": "spoiler-ui-", "team-notifications": "team-notifications-ui-",
                   "quiet-hours": "quiet-hours-ui-", "first-run": "first-run-ui-",
-                  "season-records": "season-records-ui-"}[flow]
+                  "season-records": "season-records-ui-", "recent-form": "recent-form-ui-"}[flow]
         for case in cases:
             with self.subTest(case=case["name"]), tempfile.TemporaryDirectory(prefix="sportray-ui-test-") as temporary:
                 base = Path(temporary)
@@ -245,7 +250,11 @@ class UiPresentationTests(unittest.TestCase):
                 for forbidden in ("UI_PRESENTATION_FAIL", "TypeError:", "ReferenceError:",
                                   "Binding loop detected", "Error loading configuration", "Unable to assign [undefined]"):
                     self.assertNotIn(forbidden, transcript, transcript)
-                if flow == "season-records":
+                if flow == "recent-form":
+                    self.assertIn("RECENT_FORM_UI_PASS " + case["name"], transcript, transcript)
+                    self.assertFalse((base / "browser.log").exists(), "Recent form launched a browser")
+                    names = ("nhl-recent-form", "nba-recent-form", "recent-form-hidden")
+                elif flow == "season-records":
                     self.assertIn("SEASON_RECORDS_UI_PASS " + case["name"], transcript, transcript)
                     self.assertFalse((base / "browser.log").exists(), "Season records launched a browser")
                     names = ("nhl-season-records", "nba-season-records", "season-records-hidden")
