@@ -20,7 +20,8 @@ def main():
     if Path(sys.argv[0]).name == "soak-notification.py":
         headline = sys.argv[-8]
         notification = {"Sportray · Score change": "score", "Sportray · Final": "final"}.get(headline, "unexpected")
-        append_event("notification", event=notification, phase=phase["name"], cycle=phase["cycle"])
+        details = {"description": sys.argv[-7]} if os.environ.get("SOAK_PROFILE") == "mixed" else {}
+        append_event("notification", event=notification, phase=phase["name"], cycle=phase["cycle"], **details)
         return 0
 
     match = re.fullmatch(r"https://api-web\.nhle\.com/v1/score/(\d{4}-\d{2}-\d{2})", sys.argv[1])

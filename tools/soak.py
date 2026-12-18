@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure the real Sportray service owners with an isolated NHL replay in Quickshell."""
+"""Measure the real Sportray service owners with isolated NHL and mixed-league replays in Quickshell."""
 
 import argparse
 from datetime import datetime, timezone
@@ -14,6 +14,7 @@ import tempfile
 import time
 
 from check import ROOT, atomic_json, source_snapshot, terminate_group
+import mixed_soak
 
 
 SHELL = Path("/usr/bin/quickshell")
@@ -22,7 +23,7 @@ BAD_LOG = ("SOAK_FAIL", "TypeError:", "ReferenceError:", "Binding loop detected"
            "Error loading configuration", "Unable to assign")
 
 
-def stage(base, artifacts):
+def stage(base, artifacts, profile):
     home, config, runtime = (base / name for name in ("home", "config", "runtime"))
     for path in (home, config, runtime):
         path.mkdir(mode=0o700)
@@ -31,7 +32,10 @@ def stage(base, artifacts):
     harness = (ROOT / "tests/runtime/service-soak.qml").read_text()
     (config / "shell.qml").write_text(harness.replace('"../../services"', '"services"'))
     helper = ROOT / "tests/runtime/soak-helper.py"
-    shutil.copy2(helper, config / "scripts/provider-transport-helper.py")
+    if profile == "mixed":
+        mixed_soak.stage(home, config)
+    else:
+        shutil.copy2(helper, config / "scripts/provider-transport-helper.py")
     shutil.copy2(helper, config / "scripts/soak-notification.py")
     (config / "scripts/logo-image-helper.py").write_text("raise SystemExit(4)\n")
     notification = config / "model/NotificationModel.js"
@@ -46,14 +50,16 @@ def stage(base, artifacts):
     state = home / ".local/state/omarchy/settings"
     state.mkdir(mode=0o700, parents=True)
     settings = state / "sportray.json"
-    atomic_json(settings, {"schemaVersion": 2, "enabledLeagues": ["nhl"],
-        "followedLeagueIds": ["nhl"], "favoriteTeamIds": ["nhl:54"],
+    leagues = ["nhl", "nba", "nfl"] if profile == "mixed" else ["nhl"]
+    favorites = ["nhl:54", "nba:25", "nfl:33"] if profile == "mixed" else ["nhl:54"]
+    atomic_json(settings, {"schemaVersion": 2, "enabledLeagues": leagues,
+        "followedLeagueIds": leagues, "favoriteTeamIds": favorites,
         "notifications": {"enabled": True, "gameStart": False, "scoreChange": True,
                           "gameFinal": True, "pregameReminder": False, "closeGame": False},
         "ticker": {"enabled": False, "position": "bottom", "speed": "normal"}})
     settings.chmod(0o600)
     atomic_json(home / "control.json", {"action": "sample", "sequence": 0})
-    atomic_json(home / "phase.json", {"name": "idle", "cycle": 0})
+    atomic_json(home / "phase.json", {"name": "steady" if profile == "mixed" else "idle", "cycle": 0})
     # Rotate the fixture's local clock to the morning so a normal run measures
     # one score date. Civil time changes require their own scenario.
     offset = (datetime.now(timezone.utc).hour - 6) % 24
@@ -62,7 +68,7 @@ def stage(base, artifacts):
         "XDG_STATE_HOME": str(home / ".local/state"), "XDG_CACHE_HOME": str(home / ".cache"),
         "XDG_DATA_HOME": str(home / ".local/share"), "QT_QPA_PLATFORM": "offscreen",
         "QT_QUICK_BACKEND": "software", "QS_DISABLE_FILE_WATCHER": "1",
-        "SOAK_EVENTS": str(artifacts / "events.jsonl")}
+        "SOAK_EVENTS": str(artifacts / "events.jsonl"), "SOAK_PROFILE": profile}
     return home, config, environment
 
 
@@ -164,6 +170,45 @@ def verify_phase(name, result):
         require(result["requestStarts"] == 0 and result["notificationStarts"] == 0, "disabled service continued requesting or notifying")
 
 
+def run_nhl(args, report, soak, home):
+    artifacts = args.artifacts
+    for cycle in range(args.cycles):
+        for name, fraction in PHASES:
+            def begin_phase():
+                atomic_json(home / "phase.json", {"name": name, "cycle": cycle})
+                if name == "idle" and cycle == 0:
+                    soak.command("acquire")
+                    return
+                if name == "live":
+                    soak.command("attach")
+                if name == "offline":
+                    soak.command("detach")
+                soak.command("phase", open=name == "live")
+
+            result = soak.measure(name, cycle, args.seconds * fraction / args.cycles,
+                                  args.sample_seconds, begin_phase)
+            report["phases"].append(result)
+            atomic_json(artifacts / "summary.json", report)
+            verify_phase(name, result)
+    result = soak.measure("disabled", args.cycles - 1, 35, args.sample_seconds,
+                          lambda: soak.command("disable"))
+    report["phases"].append(result)
+    verify_phase("disabled", result)
+    events = soak.events()
+    for cycle in range(args.cycles):
+        alerts = [event["event"] for event in events if event["kind"] == "notification" and event["cycle"] == cycle]
+        require(alerts == ["score", "final"], f"cycle {cycle + 1} delivered {alerts}, expected score and final")
+    active = None
+    for event in events:
+        if event["kind"] == "request-start":
+            require(active is None, "overlapping NHL provider helpers")
+            active = event["pid"]
+        elif event["kind"] == "request-finish":
+            require(active == event["pid"], "provider finish did not match its request")
+            active = None
+    require(active is None, "a provider helper did not settle")
+
+
 def run(args, report):
     artifacts = args.artifacts
     source = source_snapshot(ROOT)
@@ -171,7 +216,7 @@ def run(args, report):
     report["quickshell"] = subprocess.check_output([str(SHELL), "--version"], text=True, timeout=5).strip()
     report["sourceSha256"] = source["sha256"]
     with tempfile.TemporaryDirectory(prefix="sportray-soak-") as temporary:
-        home, config, environment = stage(Path(temporary), artifacts)
+        home, config, environment = stage(Path(temporary), artifacts, args.profile)
         report["timezone"] = environment["TZ"]
         atomic_json(artifacts / "summary.json", report)
         with (artifacts / "quickshell.log").open("wb") as output:
@@ -181,41 +226,10 @@ def run(args, report):
             try:
                 report["phases"].append(soak.measure("baseline", 0, 3, args.sample_seconds))
                 require(not soak.events(), "inert service started work")
-                for cycle in range(args.cycles):
-                    for name, fraction in PHASES:
-                        def begin_phase():
-                            atomic_json(home / "phase.json", {"name": name, "cycle": cycle})
-                            if name == "idle" and cycle == 0:
-                                soak.command("acquire")
-                                return
-                            if name == "live":
-                                soak.command("attach")
-                            if name == "offline":
-                                soak.command("detach")
-                            soak.command("phase", open=name == "live")
-
-                        result = soak.measure(name, cycle, args.seconds * fraction / args.cycles,
-                                              args.sample_seconds, begin_phase)
-                        report["phases"].append(result)
-                        atomic_json(artifacts / "summary.json", report)
-                        verify_phase(name, result)
-                result = soak.measure("disabled", args.cycles - 1, 35, args.sample_seconds,
-                                      lambda: soak.command("disable"))
-                report["phases"].append(result)
-                verify_phase("disabled", result)
-                events = soak.events()
-                for cycle in range(args.cycles):
-                    alerts = [event["event"] for event in events if event["kind"] == "notification" and event["cycle"] == cycle]
-                    require(alerts == ["score", "final"], f"cycle {cycle + 1} delivered {alerts}, expected score and final")
-                active = None
-                for event in events:
-                    if event["kind"] == "request-start":
-                        require(active is None, "overlapping NHL provider helpers")
-                        active = event["pid"]
-                    elif event["kind"] == "request-finish":
-                        require(active == event["pid"], "provider finish did not match its request")
-                        active = None
-                require(active is None, "a provider helper did not settle")
+                if args.profile == "mixed":
+                    mixed_soak.run(args, report, soak, require)
+                else:
+                    run_nhl(args, report, soak, home)
                 require(source_snapshot(ROOT)["files"] == source["files"], "public source changed during the soak")
             finally:
                 soak.log.close()
@@ -226,6 +240,8 @@ def run(args, report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifacts", type=Path, required=True, help="new directory outside the checkout")
+    parser.add_argument("--profile", choices=("nhl", "mixed"), default="nhl",
+                        help="fixture workload (default: nhl)")
     parser.add_argument("--seconds", type=int, default=28800, help="active workload duration (default: eight hours)")
     parser.add_argument("--cycles", type=int, choices=range(1, 9), default=2)
     parser.add_argument("--sample-seconds", type=int, choices=range(1, 61), default=15)
@@ -237,7 +253,7 @@ def main():
         parser.error("choose a new artifact directory outside the checkout")
     args.artifacts.mkdir(parents=True, mode=0o700)
     report = {"status": "running", "startedAt": datetime.now(timezone.utc).isoformat(),
-              "seconds": args.seconds, "cycles": args.cycles, "phases": []}
+              "profile": args.profile, "seconds": args.seconds, "cycles": args.cycles, "phases": []}
 
     def interrupted(_number, _frame):
         raise KeyboardInterrupt

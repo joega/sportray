@@ -489,6 +489,16 @@ work. For a shorter check, add `--seconds 150 --cycles 1 --sample-seconds 5`.
 The replay exercises the real scheduler, settings, and notification queue in a
 separate Quickshell instance using local fixtures and a test notification sender.
 
+Use the mixed replay to exercise NHL, NBA, and NFL scores together:
+
+```bash
+python3 tools/soak.py --profile mixed --seconds 900 --cycles 3 --sample-seconds 5 --artifacts /tmp/sportray-mixed-soak
+```
+
+The mixed profile serves local fixtures through the real transport pacing
+helper. It checks that ESPN's shared cooldown leaves NHL updating and that
+quiet hours and recovery avoid duplicate alerts.
+
 The report includes Quickshell CPU and RSS, main-thread context switches as a
 proxy for scheduling activity, fixture requests and alerts, and the age of
 the last accepted score snapshot. Compare runs with the same sampling interval.
