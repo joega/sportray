@@ -103,6 +103,8 @@ Item {
   readonly property var linesData: root.detail.lines
   readonly property var goalSummary: !root.resultsHidden && root.detail.league === "nhl"
     && (root.livePresentation || root.finalPresentation) ? root.game?.goalSummary || null : null
+  readonly property var pointsLeaders: !root.resultsHidden && root.detail.league === "nba"
+    && (root.livePresentation || root.finalPresentation) ? root.game?.pointsLeaders || null : null
   readonly property var statsData: root.detail.stats
   readonly property var situationData: root.detail.situation
   readonly property var oddsData: root.showBettingOdds ? root.detail.odds : null
@@ -522,6 +524,38 @@ Item {
           font.family: Typography.family
           font.pixelSize: Commons.Style.font.bodySmall
           font.weight: Font.DemiBold
+        }
+      }
+
+      DetailGroup {
+        objectName: "detailPointsLeaders"
+        width: parent.width
+        visible: root.pointsLeaders !== null
+
+        Text {
+          text: "Points leaders"
+          textFormat: Text.PlainText
+          color: visual.ink
+          font.family: Typography.family
+          font.pixelSize: Commons.Style.font.bodySmall
+          font.weight: Font.DemiBold
+        }
+
+        Repeater {
+          model: root.pointsLeaders ?? []
+          Text {
+            required property var modelData
+            width: parent.width
+            text: root.teamLabel(root.detail.participants[modelData.side === "away" ? 0 : 1])
+              + " · " + modelData.name + " · " + modelData.points + " PTS"
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            color: visual.ink
+            font.family: Typography.family
+            font.pixelSize: Commons.Style.font.bodySmall
+            Accessible.name: root.teamLabel(root.detail.participants[modelData.side === "away" ? 0 : 1])
+              + " " + modelData.name + ", " + modelData.points + " points"
+          }
         }
       }
 

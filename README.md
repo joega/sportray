@@ -259,6 +259,10 @@ Live and final NHL details list goals with the scorer, team, period, and elapsed
 time when the loaded scoreboard covers every goal. A shootout winner is listed
 separately. Spoiler mode hides the summary until you reveal that game. The
 summary updates with the regular scoreboard and adds no provider requests.
+Live and final NBA details show each team's points leaders when the loaded
+ESPN scoreboard supplies them, including any co-leaders ESPN lists. Spoiler
+mode hides the section until you reveal that game. It uses the same score
+updates without additional requests.
 
 Open details follow the existing score feed, preserving scroll and action focus
 as data updates. An update message identifies retained scores if a request fails

@@ -2729,6 +2729,107 @@ ShellRoot {
         same(table.loadCalls + table.refreshCalls, standings, "Goal presentation requested standings")
       }
 
+      function checkNbaLeaders(panel) {
+        var finalFeed = root.readJson("nba-points-leaders.json")
+        var liveFeed = JSON.parse(JSON.stringify(finalFeed))
+        var live = liveFeed.events[0].competitions[0]
+        live.status = {period: 4, displayClock: "05:40",
+          type: {name: "STATUS_IN_PROGRESS", state: "in", detail: "4th"}}
+        var portland = live.competitors.find(team => team.homeAway === "away")
+        var category = portland.leaders[0]
+        var sharpe = {displayValue: "22", value: 22, team: {id: "22"},
+          athlete: {id: "4432158", displayName: "Shaedon Sharpe", team: {id: "22"}}}
+        category.leaders.push(sharpe)
+        var filler = []
+        function publish(feed) {
+          var result = EspnProvider.parseScoreboardResponse(feed, "nba")
+          check(result.errors.length === 0 && result.games.length === 1, "NBA fixture failed to parse")
+          fetch.leagueStates = [{leagueId: "nba", games: filler.concat(result.games),
+            hasData: true, lastSuccessAt: root.sample.now}]
+          return result.games[0]
+        }
+        var game = publish(liveFeed)
+        for (var i = 14; i > 0; i--) {
+          var start = new Date(Date.parse(game.startTime) - i * 60000).toISOString()
+          filler.push(Object.assign({}, game, {id: "nba:leader-fixture-" + i,
+            providerGameId: "leader-fixture-" + i, startTime: start, pointsLeaders: null}))
+        }
+        publish(liveFeed)
+        panel.selectDestination("nba")
+        settle(panel)
+        var index = panel.displayRows.findIndex(row => row.game && row.game.id === game.id)
+        check(index >= 0, "The NBA Scores slate is missing the game")
+        panel.setSelectedRow(index)
+        panel.testList.positionViewAtIndex(index, ListView.Center)
+        settle(panel)
+        var rowId = panel.selectedRowId
+        var y = rowViewportY(panel, rowId)
+        var date = panel.selectedDateKey
+        check(panel.testList.contentY > panel.testList.originY, "The NBA Scores slate did not scroll")
+        var requests = agendaRequestCounts()
+        var standings = table.loadCalls + table.refreshCalls
+        key(panel, Qt.Key_Return)
+        var detail = panel.testDetail
+        var section = findChild(detail, "detailPointsLeaders")
+        var deniText = "POR · Deni Avdija · 22 PTS"
+        var aaronText = "IND · Aaron Nesmith · 22 PTS"
+        var sharpeText = "POR · Shaedon Sharpe · 22 PTS"
+        check(detail.visible && detail.livePresentation && section && section.visible
+          && textItem(section, deniText) && textItem(section, aaronText) && textItem(section, sharpeText),
+          "Live Details lost a reported tie")
+        same(textItem(section, sharpeText).Accessible.name, "POR Shaedon Sharpe, 22 points",
+          "Points leader accessible label differs from the visible value")
+        capture("nba-leaders-tied")
+
+        category.leaders = [Object.assign({}, sharpe, {value: 23, displayValue: "23"})]
+        publish(liveFeed)
+        settle(panel)
+        check(textItem(section, "POR · Shaedon Sharpe · 23 PTS") && textItem(section, aaronText)
+          && !textItem(section, deniText) && !textItem(section, sharpeText),
+          "A corrected points leader did not replace the previous snapshot")
+        same(detail.focusId, "back", "A points update moved Details focus")
+        portland.leaders = []
+        publish(liveFeed)
+        settle(panel)
+        check(section.visible && detail.pointsLeaders.length === 1 && textItem(section, aaronText),
+          "Missing data on one team erased the other team's verified leader")
+        live.competitors.find(team => team.homeAway === "home").leaders = []
+        publish(liveFeed)
+        settle(panel)
+        check(!section.visible && detail.pointsLeaders === null, "Missing data left old points leaders visible")
+
+        publish(finalFeed)
+        settle(panel)
+        check(detail.finalPresentation && section.visible && textItem(section, deniText) && textItem(section, aaronText),
+          "Final Details did not show each team's leader")
+        capture("nba-leaders-final")
+        store.setSpoilerMode(true)
+        settle(panel)
+        check(detail.resultsHidden && !section.visible && detail.pointsLeaders === null && !detail.game.pointsLeaders,
+          "Spoiler mode exposed points leader data")
+        capture("nba-leaders-hidden")
+        naturalKey(panel, Qt.Key_Down)
+        same(detail.focusId, "reveal", "Points leaders displaced the Reveal action")
+        naturalKey(panel, Qt.Key_Return)
+        check(section.visible && textItem(section, deniText), "Reveal did not restore points leaders")
+        naturalKey(panel, Qt.Key_Return)
+        check(!section.visible, "Hide result did not clear points leaders")
+        // Restore the originating live group before checking its precise row geometry.
+        liveFeed = JSON.parse(JSON.stringify(finalFeed))
+        liveFeed.events[0].competitions[0].status = live.status
+        publish(liveFeed)
+        store.setSpoilerMode(false)
+        settle(panel)
+        naturalKey(panel, Qt.Key_Escape)
+        same(panel.activeDestination, "nba", "Back changed the selected league")
+        same(panel.selectedDateKey, date, "Back changed the date")
+        same(panel.selectedRowId, rowId, "Back changed the selected game")
+        check(Math.abs(rowViewportY(panel, rowId) - y) < 1 && panel.testCatcher.activeFocus,
+          "Back did not restore scroll and focus")
+        same(agendaRequestCounts(), requests, "Points leaders requested provider data")
+        same(table.loadCalls + table.refreshCalls, standings, "Points leaders requested standings")
+      }
+
       function run() {
         var panel = null
         try {
@@ -2757,6 +2858,8 @@ ShellRoot {
             root.sample = Object.assign({}, root.sample, {dateKey: "2026-11-24", now: "2026-11-24T22:00:00Z"})
           if (flow === "nhl-goals")
             root.sample = Object.assign({}, root.sample, {dateKey: "2026-12-12", now: "2026-12-12T22:15:00Z"})
+          if (flow === "nba-leaders")
+            root.sample = Object.assign({}, root.sample, {dateKey: "2026-12-17", now: "2026-12-18T02:00:00Z"})
           if (flow === "first-run") {
             checkFirstRun(component)
             Qt.quit()
@@ -2769,6 +2872,13 @@ ShellRoot {
           panel.observedTodayDateKey = root.sample.dateKey
           settle(panel)
           same(panel.activeDestination, "following")
+          if (flow === "nba-leaders") {
+            checkNbaLeaders(panel)
+            console.log("NBA_LEADERS_UI_PASS " + root.uiCase.name)
+            panel.destroy()
+            Qt.quit()
+            return
+          }
           if (flow === "nhl-goals") {
             checkNhlGoals(panel)
             console.log("NHL_GOALS_UI_PASS " + root.uiCase.name)

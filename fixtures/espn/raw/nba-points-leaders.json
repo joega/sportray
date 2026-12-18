@@ -1,0 +1,51 @@
+{
+  "events": [{
+    "id": "401910130",
+    "date": "2026-12-18T00:00Z",
+    "competitions": [{
+      "id": "401910130",
+      "status": {
+        "period": 4,
+        "displayClock": "0.0",
+        "type": {"name": "STATUS_FINAL", "state": "post", "completed": true, "detail": "Final"}
+      },
+      "competitors": [{
+        "id": "11",
+        "homeAway": "home",
+        "score": "100",
+        "team": {"id": "11", "displayName": "Indiana Pacers", "shortDisplayName": "Pacers", "abbreviation": "IND"},
+        "leaders": [{
+          "name": "points",
+          "leaders": [{
+            "displayValue": "22",
+            "value": 22,
+            "athlete": {"id": "4396909", "displayName": "Aaron Nesmith", "team": {"id": "11"}},
+            "team": {"id": "11"}
+          }]
+        }, {
+          "name": "rebounds",
+          "leaders": [{
+            "displayValue": "10",
+            "value": 10,
+            "athlete": {"id": "4017837", "displayName": "Ivica Zubac", "team": {"id": "11"}},
+            "team": {"id": "11"}
+          }]
+        }]
+      }, {
+        "id": "22",
+        "homeAway": "away",
+        "score": "108",
+        "team": {"id": "22", "displayName": "Portland Trail Blazers", "shortDisplayName": "Trail Blazers", "abbreviation": "POR"},
+        "leaders": [{
+          "name": "points",
+          "leaders": [{
+            "displayValue": "22",
+            "value": 22,
+            "athlete": {"id": "4683021", "displayName": "Deni Avdija", "team": {"id": "22"}},
+            "team": {"id": "22"}
+          }]
+        }]
+      }]
+    }]
+  }]
+}

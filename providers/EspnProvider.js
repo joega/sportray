@@ -17,6 +17,8 @@ var ESPN_PROVIDER = "espn";
 var MAX_STANDINGS_GROUPS = 32;
 var MAX_STANDINGS_STATS = 128;
 var MAX_EVENTS = ResponsePolicy ? ResponsePolicy.MAX_EVENTS : 256;
+var MAX_LEADER_CATEGORIES = 16;
+var MAX_POINTS_LEADERS = 16;
 
 var LEAGUE_METADATA = {
   nfl: {id: "nfl", displayName: "NFL", sport: "football", slug: "nfl"},
@@ -298,7 +300,39 @@ function broadcastLabels(competition) {
   return labels;
 }
 
-function boundaryGame(event, leagueId) {
+function pointsLeadersFor(competitor, teamId, teamScore, side) {
+  if (!Array.isArray(competitor.leaders) || competitor.leaders.length > MAX_LEADER_CATEGORIES
+      || teamScore === null || teamScore <= 0 || teamScore > 999) return [];
+  var categories = competitor.leaders.filter(function(category) {
+    return isRecord(category) && category.name === "points";
+  });
+  if (categories.length !== 1) return [];
+  var rows = categories[0].leaders;
+  if (!Array.isArray(rows) || !rows.length || rows.length > MAX_POINTS_LEADERS) return [];
+
+  var leaders = [], seen = Object.create(null), points = null;
+  for (var i = 0; i < rows.length; i++) {
+    var row = rows[i];
+    if (!isRecord(row) || !isRecord(row.athlete) || !isRecord(row.team)
+        || providerId(row.team.id) !== teamId) return [];
+    var athlete = row.athlete;
+    var id = providerId(athlete.id);
+    var name = athlete.displayName;
+    if (!id || !/^\d{1,16}$/.test(id) || seen[id] || typeof name !== "string" || name.length > 80
+        || /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(name)
+        || (athlete.team != null && (!isRecord(athlete.team) || providerId(athlete.team.id) !== teamId))) return [];
+    name = cleanString(name);
+    if (!name || !Number.isInteger(row.value) || row.value <= 0 || row.value > teamScore
+        || (row.displayValue != null && row.displayValue !== String(row.value))
+        || (points !== null && row.value !== points)) return [];
+    points = row.value;
+    seen[id] = true;
+    leaders.push({side: side, name: name, points: points});
+  }
+  return points * leaders.length <= teamScore ? leaders : [];
+}
+
+function parseGame(event, leagueId) {
   if (!isRecord(event)) return null;
   var competition = findCompetition(event);
   if (!competition || !Array.isArray(competition.competitors)) return null;
@@ -323,7 +357,7 @@ function boundaryGame(event, leagueId) {
   var period = statusPeriod(status);
   var periodLabel = normalizedStatus === "live" || normalizedStatus === "intermission" ? detail : null;
 
-  return {
+  var game = {
     id: leagueId + ":" + providerGameId,
     league: leagueId,
     providerGameId: providerGameId,
@@ -344,12 +378,14 @@ function boundaryGame(event, leagueId) {
     lastUpdated: null,
     isValid: true
   };
-}
-
-function parseGame(event, leagueId) {
-  var candidate = boundaryGame(event, leagueId);
-  if (!candidate) return null;
-  return GameModel ? GameModel.normalizeGame(candidate) : candidate;
+  if (GameModel) game = GameModel.normalizeGame(game);
+  if (leagueId === "nba" && (game.status === "live" || game.status === "intermission" || game.status === "final")) {
+    // Each score response replaces the game snapshot, including its leaders.
+    var leaders = pointsLeadersFor(away, awayTeam.providerTeamId, game.awayScore, "away")
+      .concat(pointsLeadersFor(home, homeTeam.providerTeamId, game.homeScore, "home"));
+    if (leaders.length) game.pointsLeaders = leaders;
+  }
+  return game;
 }
 
 function parseScoreboardResponse(payload, leagueId) {

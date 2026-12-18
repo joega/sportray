@@ -2293,6 +2293,60 @@ test("NBA pregame records require both canonical teams and a matching standings 
   assert.equal(espn.parseStandingsResponse(differentTable, "nba").season, undefined);
 });
 
+test("ESPN NBA points leaders preserve team ties, listed co-leaders, and poll corrections", () => {
+  const payload = readEspnFixture("nba-points-leaders");
+  const [competition] = payload.events[0].competitions;
+  const [home, away] = competition.competitors;
+  const parse = (league = "nba") => espn.parseScoreboardResponse(payload, league).games[0];
+  const deni = {side: "away", name: "Deni Avdija", points: 22};
+  const aaron = {side: "home", name: "Aaron Nesmith", points: 22};
+  assert.deepEqual(parse().pointsLeaders, [deni, aaron]);
+  assert.equal(parse("mens-college-basketball").pointsLeaders, undefined);
+
+  competition.status.type = {name: "STATUS_IN_PROGRESS", state: "in"};
+  const portlandPoints = away.leaders[0].leaders;
+  const another = {...portlandPoints[0], athlete: {id: "4432158", displayName: "Shaedon Sharpe", team: {id: "22"}}};
+  portlandPoints.push(another);
+  assert.deepEqual(parse().pointsLeaders, [deni, {side: "away", name: "Shaedon Sharpe", points: 22}, aaron]);
+  away.leaders[0].leaders = [{...another, value: 23, displayValue: "23"}];
+  assert.deepEqual(parse().pointsLeaders, [{side: "away", name: "Shaedon Sharpe", points: 23}, aaron]);
+
+  delete home.leaders;
+  assert.equal(parse().pointsLeaders.length, 1);
+  delete away.leaders;
+  assert.equal(parse().pointsLeaders, undefined);
+  away.leaders = [{name: "points", leaders: [another]}];
+  competition.status.type = {name: "STATUS_SCHEDULED", state: "pre"};
+  assert.equal(parse().pointsLeaders, undefined);
+});
+
+test("Invalid ESPN NBA points rows leave the team scores and other leader intact", () => {
+  const payload = readEspnFixture("nba-points-leaders");
+  const [home, away] = payload.events[0].competitions[0].competitors;
+  const [category] = home.leaders;
+  const [row] = category.leaders;
+  const invalid = [
+    [], [row, row], [{...row, team: {id: "22"}}],
+    [{...row, athlete: {...row.athlete, team: {id: "22"}}}],
+    [{...row, athlete: {...row.athlete, displayName: "a".repeat(81)}}],
+    [{...row, value: 7.5}], [{...row, value: 101, displayValue: "101"}],
+    [{...row, value: 21}],
+    [row, {...row, athlete: {...row.athlete, id: "3"}, value: 20, displayValue: "20"}],
+    Array(17).fill(row)
+  ];
+  for (const leaders of invalid) {
+    category.leaders = leaders;
+    const result = espn.parseScoreboardResponse(payload, "nba");
+    assert.deepEqual(result.errors, []);
+    assert.equal(result.games[0].homeScore, 100);
+    assert.deepEqual(result.games[0].pointsLeaders, [{side: "away", name: "Deni Avdija", points: 22}]);
+  }
+  category.leaders = [row];
+  home.leaders = [category, category];
+  delete away.leaders;
+  assert.equal(espn.parseScoreboardResponse(payload, "nba").games[0].pointsLeaders, undefined);
+});
+
 function fixtureRecentForm(league) {
   const provider = require("../providers/UpcomingScheduleProvider.js");
   const freshness = Date.parse("2026-11-24T17:36:00Z");
