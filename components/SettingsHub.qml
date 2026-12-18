@@ -60,7 +60,8 @@ Item {
     return false
   }
 
-  function reviewLeagues() {
+  function reviewLeagues(leagueId) {
+    if (leagueId) sportsSettings.focusEnable(leagueId)
     root.selectDestination("sports")
     root.contentFocusRequested()
     root.deferCallback(root.ensureCursorVisible)

@@ -47,6 +47,11 @@ Item {
     root.cursorIndex = Math.max(0, Math.min(count - 1, root.cursorIndex + delta))
   }
 
+  function focusEnable(leagueId) {
+    var index = root.leagues.findIndex(function(league) { return league.id === leagueId })
+    if (index !== -1) root.cursorIndex = index * root.actionsPerLeague
+  }
+
   function cursorBounds() {
     var item = leagueRepeater.itemAt(Math.floor(root.cursorIndex / root.actionsPerLeague))
     if (!item) return {top: 0, bottom: 0}

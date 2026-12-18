@@ -71,7 +71,9 @@ saved order. While browsing teams, **Ctrl+Up** and **Ctrl+Down** move the select
 favorite. Following and schedule tabs use that same order after a restart.
 When no teams are selected, a short guide helps you get started. **Review leagues**
 explains Enable and Follow; selected teams whose scores are disabled are labeled.
-Picking a team never silently enables or follows its league.
+Picking a team never silently enables or follows its league. If a favorite's
+league is disabled, open the team tab in Following and use its settings action,
+such as **Review NBA settings**, to jump to the league's **Enable** control.
 
 After an update that corrects team IDs, **Following → Review saved favorites**
 shows any saved picks that could refer to two different teams. Choose the team

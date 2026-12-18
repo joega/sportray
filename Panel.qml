@@ -1237,7 +1237,17 @@ Panel {
 
 
   function viewForDestination(destination) {
-    if (destination === "following") return root.followingProjection.view
+    if (destination === "following") {
+      var view = root.followingProjection.view
+      // In All teams, keep the normal status and recovery for enabled follows.
+      // A selected disabled team can always explain how to load its games.
+      if (view.hasGames || (!root.followingTeamId && view.leagueStates.length > 0)) return view
+      var disabled = root.followingTeams.find(function(team) {
+        return !team.enabled && (!root.followingTeamId || team.id === root.followingTeamId)
+      })
+      var league = disabled && LeagueCatalog.getLeague(disabled.id.split(":")[0])
+      return league ? Object.assign({}, view, {disabledFavoriteLeague: league}) : view
+    }
     for (var i = 0; i < panelPresentation.leagues.length; i++) {
       if (panelPresentation.leagues[i].leagueId === destination)
         return Object.assign({}, panelPresentation.leagues[i], {interactiveNotice: true})
@@ -1390,6 +1400,9 @@ Panel {
     var delegate = resultList.itemAtIndex(index)
     if (row.action.type === "choose-teams") {
       root.openUtility("teams")
+    } else if (row.action.type === "review-league") {
+      root.setSelectedRow(index)
+      root.openUtility("sports", row.action.leagueId)
     } else if (row.action.type === "browse-leagues") {
       root.selectDestination(root.firstLeagueDestination())
     } else if (row.action.type === "show-all") {
@@ -1677,7 +1690,7 @@ Panel {
     })
   }
 
-  function openUtility(destination) {
+  function openUtility(destination, leagueId) {
     root.utilityReturnContext = root.captureNavigationContext()
     root.detailOpen = false
     root.closeGameActions()
@@ -1692,7 +1705,12 @@ Panel {
     utilityScroll.contentY = 0
     root.recalculatePanelHeight()
     root.deferPanelCallback(function() {
-      if (root.settingsOpen && !keyCatcher.blocked) keyCatcher.forceActiveFocus()
+      if (!root.settingsOpen) return
+      if (!keyCatcher.blocked) keyCatcher.forceActiveFocus()
+      if (root.settingsDestination === "sports" && leagueId) {
+        utilityColumn.forceLayout()
+        settingsHub.reviewLeagues(leagueId)
+      }
     })
   }
 
@@ -1852,7 +1870,7 @@ Panel {
       if (contentTop < utilityScroll.contentY)
         utilityScroll.contentY = Math.max(0, contentTop)
       else if (contentBottom > utilityScroll.contentY + utilityScroll.height)
-        utilityScroll.contentY = Math.min(utilityScroll.contentHeight - utilityScroll.height,
+        utilityScroll.contentY = Math.min(Math.max(0, utilityScroll.contentHeight - utilityScroll.height),
           Math.max(0, contentBottom - utilityScroll.height))
     }
   }
@@ -2462,6 +2480,8 @@ Panel {
           Flickable {
             id: utilityScroll
             anchors.fill: parent
+            anchors.bottomMargin: settingsHub.destination === "sports" && actionFeedbackView.visible
+              ? actionFeedbackView.height + Style.spacing.sm : 0
             visible: root.settingsOpen
             contentWidth: width
             contentHeight: utilityColumn.implicitHeight
@@ -2472,6 +2492,13 @@ Panel {
             // destinations use this outer surface as their single owner.
             interactive: settingsHub.destination !== "teams" && contentHeight > height
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+            function keepSportsCursorVisible() {
+              if (root.settingsOpen && settingsHub.destination === "sports" && settingsHub.contentHasFocus)
+                root.deferPanelCallback(settingsHub.ensureCursorVisible)
+            }
+            onHeightChanged: keepSportsCursorVisible()
+            onContentHeightChanged: keepSportsCursorVisible()
 
             Column {
               id: utilityColumn
@@ -2725,7 +2752,11 @@ Panel {
                 // transition and virtual delegate measurement. Keep the saved
                 // canonical row anchored until the user starts navigating.
                 onHeightChanged: root.deferResultListCallback(root.restoreResultAnchor)
-                onContentHeightChanged: root.deferResultListCallback(root.restoreResultAnchor)
+                onContentHeightChanged: {
+                  root.deferResultListCallback(root.restoreResultAnchor)
+                  if (root.opened && root.displayRows.length === 1 && root.displayRows[0].kind === "empty")
+                    root.deferPanelCallback(root.recalculatePanelHeight)
+                }
                 onMovementStarted: root.resultViewportAnchor = null
 
                 onCurrentIndexChanged: if (currentIndex >= 0)
@@ -2896,6 +2927,7 @@ Panel {
                           color: UiContrast.foreground(Commons.Color.accent, Commons.Color.popups.text, Commons.Color.popups.background)
                           font.family: Typography.family
                           font.pixelSize: Style.font.caption
+                          wrapMode: Text.WordWrap
                         }
 
                         SemanticActionButton {
@@ -2966,10 +2998,8 @@ Panel {
                     else if (modelData.kind === "standings") standingsRow.activatePrimaryAction()
                     else if (modelData.action && modelData.action.type === "retry-standings")
                       root.refresh()
-                    else if (modelData.action && modelData.action.type === "choose-teams")
-                      root.openUtility("teams")
-                    else if (modelData.action && modelData.action.type === "browse-leagues")
-                      root.selectDestination(root.firstLeagueDestination())
+                    else if (modelData.action && ["choose-teams", "review-league", "browse-leagues"].indexOf(modelData.action.type) !== -1)
+                      root.activateRow(index)
                     else if (modelData.action && modelData.action.type === "retry")
                       root.refresh()
                   }

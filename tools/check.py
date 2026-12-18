@@ -442,6 +442,9 @@ def build_steps(root: Path, profile: str, node: str | None = None) -> list[Step]
         steps.append(Step("ui-" + case, (python, "tests/test-ui-presentation.py"), "omarchy", "unittest", 180,
             native_markers=("UI_PRESENTATION_PASS " + case,), env={"SPORTRAY_UI_CASE": case}))
     for case in ("light", "narrow-large"):
+        steps.append(Step("first-run-ui-" + case, (python, "tests/test-ui-presentation.py"),
+            "omarchy", "unittest", 90, native_markers=("FIRST_RUN_UI_PASS " + case,),
+            env={"SPORTRAY_UI_CASE": case, "SPORTRAY_UI_FLOW": "first-run"}))
         steps.append(Step("spoiler-ui-" + case, (python, "tests/test-ui-presentation.py"), "omarchy", "unittest", 90,
             native_markers=("SPOILER_UI_PASS " + case,),
             env={"SPORTRAY_UI_CASE": case, "SPORTRAY_UI_FLOW": "spoilers"}))

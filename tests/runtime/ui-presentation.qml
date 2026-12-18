@@ -5,6 +5,7 @@ import Quickshell
 import qs.Commons as Commons
 import "../.." as Plugin
 import "../../components" as Components
+import "../../services" as Services
 import "../../model/SettingsModel.js" as SettingsModel
 import "../../model/FavoriteIdentity.js" as FavoriteIdentity
 import "../../model/DateModel.js" as DateModel
@@ -12,8 +13,8 @@ import "../../model/UiContrast.js" as UiContrast
 import "../../providers/NhlTeamCatalog.js" as NhlTeamCatalog
 import "../../providers/EspnTeamCatalog.js" as EspnTeamCatalog
 
-// Capture current native views with illustrative state. No shared worker is
-// acquired, no provider request/notification is started, and no settings persist.
+// Most cases use illustrative state. First run uses the real shared worker
+// and persisted settings in an isolated HOME with local helper responses.
 ShellRoot {
   id: root
   property var sample: null
@@ -377,6 +378,7 @@ ShellRoot {
       function settle(panel) {
         panel.testClock.stop()
         panel.nowMs = root.demoNow
+        if (Quickshell.env("SPORTRAY_UI_FLOW") === "first-run") { wait(340); return }
         panel.panelHeightRecalculationPending = false
         wait(300)
         // Keep the fixture viewport fixed while exercising production content.
@@ -2289,6 +2291,156 @@ ShellRoot {
         same(JSON.stringify([fetch.refreshCalls, fetch.globalRequests.length, fetch.upcomingRequests.length]), requests,
           "Changing the clock format requested provider data")
       }
+      function firstRunCalls(kind) {
+        return root.readText("first-run-requests.jsonl").trim().split("\n").map(function(line) { return JSON.parse(line) })
+          .filter(function(event) { return !kind || event.kind === kind })
+      }
+
+      function clickCenter(item, message) {
+        check(item && item.visible, message)
+        var origin = item.mapToItem(window.contentItem, 0, 0)
+        check(origin.y >= 0 && origin.y + item.height <= window.height, message + " is clipped")
+        mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, 20)
+      }
+
+      function checkFirstRun(component) {
+        var liveService = Services.SportrayService
+        var widget = liveService.acquireWidget()
+        var panel = null
+        try {
+          tryVerify(function() { return liveService.settingsStore.ready && liveService.fetchService.hasData }, 8000)
+          var fresh = liveService.settingsStore
+          same(fresh.settings.favoriteTeamIds.length, 0, "Profile has existing favorites")
+          same(fresh.settings.enabledLeagues.join(","), "nhl", "First-run league defaults changed")
+          same(fresh.settings.followedLeagueIds.length, 0, "Profile has followed leagues")
+          var today = liveService.todayDateKey
+          root.sample = Object.assign({}, root.sample, {now: new Date(liveService.nowMs).toISOString()})
+          same(firstRunCalls("score").map(function(call) { return call.league }).join(","), "nhl", "Expected one startup scoreboard")
+          panel = component.createObject(surface, {service: liveService, settingsStore: fresh,
+            width: root.uiCase.width, height: 640, barRegion: "right"})
+          check(panel !== null, component.errorString())
+          panel.open()
+          panel.observedTodayDateKey = today
+          settle(panel)
+          capture("first-run-choose")
+          clickCenter(textItem(panel.testList, "Choose teams"), "Choose teams action")
+          settle(panel)
+          check(panel.settingsOpen && panel.testHub.destination === "teams", "Choose teams did not open favorite settings")
+          var search = find(panel.testHub, function(item) { return item.visible && item.placeholderText === "Search teams" })
+          clickCenter(search, "Search favorite teams")
+          for (var letter of "CELTICS") keyClick(letter.charCodeAt(0))
+          naturalKey(panel, Qt.Key_Down)
+          naturalKey(panel, Qt.Key_Return)
+          same(fresh.settings.favoriteTeamIds.join(","), "nba:2", "Keyboard did not save the first favorite")
+          same(fresh.settings.enabledLeagues.join(","), "nhl", "Favoriting silently enabled a league")
+          same(fresh.settings.followedLeagueIds.length, 0, "Favoriting silently followed a league")
+          naturalKey(panel, Qt.Key_Escape)
+          check(!panel.settingsOpen && panel.activeDestination === "following", "Escape did not return to Following")
+          var empty = panel.displayRows.find(function(row) { return row.kind === "empty" })
+          check(empty && empty.action && empty.action.label === "Review NBA settings",
+            "First disabled favorite offers " + JSON.stringify(empty))
+          capture("first-run-disabled")
+          same(firstRunCalls().length, 1, "Choose teams, adding a disabled favorite or Back fetched data")
+
+          clickCenter(textItem(panel.testList, empty.action.label), "Review NBA settings")
+          settle(panel)
+          check(panel.settingsOpen && panel.testHub.destination === "sports", "Recovery did not open Sports settings")
+          var enable = find(panel.testHub, function(item) {
+            return item.visible && item.Accessible.name === "Enable NBA" && item.hasCursor
+          })
+          check(enable, "Recovery did not point to NBA's Enable control")
+          var bounds = enable.mapToItem(panel.testUtilityScroll, 0, 0)
+          capture("first-run-enable")
+          check(bounds.y >= 0 && bounds.y + enable.height <= panel.testUtilityScroll.height,
+            "NBA's Enable control was outside the visible settings area: " + bounds.y + ", "
+            + panel.testUtilityScroll.height + ", " + panel.testUtilityScroll.contentY + ", " + panel.testUtilityScroll.contentHeight)
+          var feedbackTop = panel.testFeedback.mapToItem(panel.testUtilityScroll, 0, 0).y
+          check(panel.testFeedback.visible && bounds.y + enable.height <= feedbackTop,
+            "The favorite confirmation covered NBA's Enable control")
+          same(firstRunCalls().length, 1, "Reviewing NBA fetched data")
+          var recoveryY = panel.utilityReturnContext.rowViewportY
+          naturalKey(panel, Qt.Key_Escape)
+          same(panel.selectedRowId, empty.rowId, "Back lost the recovery action")
+          same(panel.selectedDateKey, today, "Back changed the score date")
+          check(Math.abs(rowViewportY(panel, empty.rowId) - recoveryY) < 1 && panel.testCatcher.activeFocus,
+            "Back changed the recovery position or focus")
+          same(firstRunCalls().length, 1, "Back from NBA settings fetched data")
+
+          naturalKey(panel, Qt.Key_B)
+          naturalKey(panel, Qt.Key_Right)
+          same(panel.followingTeamId, "nba:2", "Could not select the disabled favorite tab")
+          naturalKey(panel, Qt.Key_Escape)
+          naturalKey(panel, Qt.Key_Down)
+          naturalKey(panel, Qt.Key_Return)
+          check(panel.settingsOpen && panel.testHub.destination === "sports", "Disabled team tab did not offer recovery")
+          same(firstRunCalls().length, 1, "Opening recovery from the team tab fetched data")
+          if (root.uiCase.name === "narrow-large") {
+            clickCenter(enable, "NBA Enable")
+            settle(panel)
+          } else naturalKey(panel, Qt.Key_Return)
+          same(fresh.settings.enabledLeagues.join(","), "nhl,nba", "Enable targeted the wrong league")
+          same(fresh.settings.followedLeagueIds.length, 0, "Enabling the favorite's league followed the full slate")
+          tryVerify(function() { return liveService.fetchService.games.some(function(game) { return game.league === "nba" }) }, 8000)
+          naturalKey(panel, Qt.Key_Escape)
+          same(panel.followingTeamId, "nba:2", "Back dropped the first favorite tab")
+          same(panel.selectedDateKey, today, "Back changed the date after enabling NBA")
+          tryVerify(function() { return !liveService.logoImageStore.activeUrl && !liveService.logoImageStore.queuedUrls.length }, 2500)
+          var warmed = firstRunCalls()
+          same(warmed.filter(function(call) { return call.kind === "score" }).map(function(call) { return call.league }).join(","),
+            "nhl,nba", "Enabling NBA did not make exactly one additional scoreboard request")
+          var assets = warmed.filter(function(call) { return call.kind === "logo" })
+          check(assets.length === 2 && assets[0].url !== assets[1].url, "Expected one background warm per matchup logo")
+
+          naturalKey(panel, Qt.Key_End)
+          naturalKey(panel, Qt.Key_Up)
+          var gameRow = panel.displayRows[panel.selectedRowIndex]
+          check(gameRow && gameRow.kind === "game" && panel.testList.contentY > panel.testList.originY,
+            "Keyboard focus did not reach a scrolled game after enabling NBA")
+          var gameY = rowViewportY(panel, gameRow.rowId)
+          capture("first-run-game")
+          naturalKey(panel, Qt.Key_Return)
+          check(panel.detailOpen && panel.detailGame.id === gameRow.game.id, "Selected matchup did not open in Details")
+          clickCenter(textItem(panel.testDetail, "Back"), "Details Back")
+          settle(panel)
+          same(panel.selectedDateKey, today, "Details Back changed the score date")
+          same(panel.followingTeamId, "nba:2", "Details Back changed the favorite tab")
+          same(panel.selectedRowId, gameRow.rowId, "Details Back changed the selected game")
+          check(Math.abs(rowViewportY(panel, gameRow.rowId) - gameY) < 1 && panel.testCatcher.activeFocus,
+            "Details Back changed scroll position or keyboard focus")
+          same(firstRunCalls().length, warmed.length, "Details or Back made an extra request")
+
+          var yesterday = DateModel.addDays(today, -1)
+          naturalKey(panel, Qt.Key_BracketLeft)
+          tryVerify(function() { return panel.selectedDateKey === yesterday && panel.activeView.leagueStates.some(function(state) {
+            return state.leagueId === "nba" && state.hasData && !state.loading && !state.errorCode
+          }) }, 8000)
+          settle(panel)
+          check(textItem(panel.testList, "No listed team games"), "A loaded empty day did not show the team empty state")
+          var earlier = DateModel.addDays(today, -2)
+          naturalKey(panel, Qt.Key_BracketLeft)
+          tryVerify(function() { return panel.selectedDateKey === earlier && panel.activeView.leagueStates.some(function(state) {
+            return state.leagueId === "nba" && state.errorCode === "offline"
+          }) }, 8000)
+          settle(panel)
+          check(panel.displayRows.some(function(row) { return row.kind === "status" && row.status.affectedLeagues.some(function(state) {
+            return state.leagueId === "nba" && state.errorCode === "offline"
+          }) }), "An outage did not show its provider status")
+          var daily = firstRunCalls("score").map(function(call) { return call.day + "/" + call.league }).sort()
+          var expected = [today, yesterday, earlier].reduce(function(calls, day) {
+            return calls.concat(day + "/nba", day + "/nhl")
+          }, []).sort()
+          same(daily.join(","), expected.join(","), "Expected just one request per enabled league and selected date")
+          same(firstRunCalls("logo").length, assets.length, "Browsing empty or unavailable scores rewarmed logos")
+          same(firstRunCalls("unexpected").length, 0, "First run attempted an unexpected provider route")
+          tryVerify(function() { return !fresh.writePending }, 3000)
+          console.log("FIRST_RUN_REQUESTS " + JSON.stringify(firstRunCalls()))
+          console.log("FIRST_RUN_UI_PASS " + root.uiCase.name)
+        } finally {
+          if (panel) { panel.destroy(); wait(20) }
+          liveService.releaseWidget(widget)
+        }
+      }
+
       function run() {
         var panel = null
         try {
@@ -2312,6 +2464,12 @@ ShellRoot {
           Commons.Style.fontFamily = "JetBrainsMono Nerd Font"
           var component = Qt.createComponent(Qt.resolvedUrl("../../Panel.qml"))
           same(component.status, Component.Ready, component.errorString())
+          var flow = Quickshell.env("SPORTRAY_UI_FLOW")
+          if (flow === "first-run") {
+            checkFirstRun(component)
+            Qt.quit()
+            return
+          }
           panel = component.createObject(surface, {service: service, settingsStore: store,
             width: root.uiCase.width, height: 640, barRegion: "right"})
           check(panel !== null, component.errorString())
@@ -2319,7 +2477,6 @@ ShellRoot {
           panel.observedTodayDateKey = root.sample.dateKey
           settle(panel)
           same(panel.activeDestination, "following")
-          var flow = Quickshell.env("SPORTRAY_UI_FLOW")
           if (flow === "quiet-hours") {
             panel.openUtility("notifications")
             settle(panel)

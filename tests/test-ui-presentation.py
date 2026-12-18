@@ -118,6 +118,8 @@ def stage(base, case):
     wrapper = (ROOT / "tools/readme/KeyboardPanel.qml").read_text()
     wrapper = wrapper.replace("function fittedContentWidth(value) { return value }",
                               "function fittedContentWidth(value) { return Math.min(value, root.parent.width) }")
+    if os.environ.get("SPORTRAY_UI_FLOW") == "first-run":
+        wrapper = wrapper.replace("height: 1080", "height: 640")
     (imports / "Ui/KeyboardPanel.qml").write_text(wrapper)
     for name in ("Commons", "services"):
         (imports / name).symlink_to(SHELL / name, target_is_directory=True)
@@ -160,6 +162,15 @@ def stage(base, case):
     for key in ("DISPLAY", "WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE",
                 "DBUS_SESSION_BUS_ADDRESS", "QS_CONFIG_NAME", "QS_MANIFEST"):
         env.pop(key, None)
+    if env.get("SPORTRAY_UI_FLOW") == "first-run":
+        scripts = plugin / "scripts"
+        scripts.mkdir()
+        shutil.copy2(ROOT / "scripts/settings-state-helper.py", scripts / "settings-state-helper.py")
+        helper = ROOT / "tests/runtime/first-run-helper.py"
+        for name in ("provider-transport-helper.py", "logo-image-helper.py"):
+            shutil.copy2(helper, scripts / name)
+        shutil.copy2(ROOT / "fixtures/globalcalendar/daily-nba.json", config / "first-run-nba.json")
+        env["SPORTRAY_FIRST_RUN_DIR"] = str(config)
     theme = config / "theme"
     theme.mkdir()
     shutil.copy2(SHELL.parent / "themes" / case["theme"] / "colors.toml", theme / "colors.toml")
@@ -187,9 +198,9 @@ class UiPresentationTests(unittest.TestCase):
                  or case["name"] == os.environ["SPORTRAY_UI_CASE"]]
         self.assertTrue(cases, "Unknown SPORTRAY_UI_CASE")
         flow = os.environ.get("SPORTRAY_UI_FLOW", "")
-        self.assertIn(flow, ("", "spoilers", "team-notifications", "quiet-hours"))
+        self.assertIn(flow, ("", "spoilers", "team-notifications", "quiet-hours", "first-run"))
         prefix = {"": "ui-", "spoilers": "spoiler-ui-", "team-notifications": "team-notifications-ui-",
-                  "quiet-hours": "quiet-hours-ui-"}[flow]
+                  "quiet-hours": "quiet-hours-ui-", "first-run": "first-run-ui-"}[flow]
         for case in cases:
             with self.subTest(case=case["name"]), tempfile.TemporaryDirectory(prefix="sportray-ui-test-") as temporary:
                 base = Path(temporary)
@@ -197,6 +208,9 @@ class UiPresentationTests(unittest.TestCase):
                 artifacts = NativeArtifacts(captures, subdirectory=prefix + case["name"],
                                             log_name="ui-presentation.log")
                 captures = artifacts.directory
+                settings = base / "home/.local/state/omarchy/settings/sportray.json"
+                if flow == "first-run":
+                    self.assertFalse(settings.exists(), "First run started with saved preferences")
                 try:
                     result = artifacts.run(["/usr/bin/quickshell", "-n", "--no-color", "-p", str(config)],
                                            env=env, timeout=75 if flow else 150)
@@ -204,6 +218,8 @@ class UiPresentationTests(unittest.TestCase):
                     self.fail("UI test timed out:\n" + artifacts.transcript)
                 finally:
                     artifacts.preserve_file(base / "browser.log")
+                    if flow == "first-run":
+                        artifacts.preserve_file(config / "first-run-requests.jsonl")
                 transcript = artifacts.transcript
                 evidence = json.loads((captures / "source-evidence.json").read_text())
                 self.assertTrue(evidence["panelInstrumentation"]["preservedExceptAliases"])
@@ -223,7 +239,15 @@ class UiPresentationTests(unittest.TestCase):
                 for forbidden in ("UI_PRESENTATION_FAIL", "TypeError:", "ReferenceError:",
                                   "Binding loop detected", "Error loading configuration", "Unable to assign [undefined]"):
                     self.assertNotIn(forbidden, transcript, transcript)
-                if flow == "quiet-hours":
+                if flow == "first-run":
+                    self.assertIn("FIRST_RUN_UI_PASS " + case["name"], transcript, transcript)
+                    self.assertFalse((base / "browser.log").exists(), "First run launched a browser")
+                    persisted = json.loads(settings.read_text())
+                    self.assertEqual(persisted["favoriteTeamIds"], ["nba:2"])
+                    self.assertEqual(persisted["enabledLeagues"], ["nhl", "nba"])
+                    self.assertEqual(persisted["followedLeagueIds"], [])
+                    names = ("first-run-choose", "first-run-disabled", "first-run-enable", "first-run-game")
+                elif flow == "quiet-hours":
                     self.assertIn("QUIET_HOURS_UI_PASS " + case["name"], transcript, transcript)
                     self.assertFalse((base / "browser.log").exists(), "Quiet hours launched a game source")
                     names = ("quiet-hours",)

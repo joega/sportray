@@ -206,6 +206,18 @@ function flatten(view, destination, selectedDateLabel, spoilerMode) {
       loading: view.loading === true, stale: affected.some(function(state) { return state.stale || state.hasData; }),
       interactiveNotice: true
     }));
+    if (view.disabledFavoriteLeague) {
+      var league = view.disabledFavoriteLeague;
+      var name = league.displayName;
+      var recovery = emptyRow(id + ":disabled:" + league.id,
+        "Enable " + name + " to see games for your " + name + " favorites.", "review-league", {
+          title: name + " scores are disabled"
+        });
+      recovery.action.label = "Review " + name + " settings";
+      recovery.action.leagueId = league.id;
+      rows.push(recovery);
+      return rows;
+    }
     if (view.filteredEmpty) {
       rows.push(emptyRow(id + ":filter:" + view.followingFilterId,
         view.followingTeamId ? "No games for this team are loaded on this date." : view.followingFilterId === "live" ? "No live games are listed on this date." : "No favorite-team games are listed on this date.",
