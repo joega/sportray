@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Exercise real Quickshell owner lifetime without the desktop or network."""
 
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -29,7 +30,9 @@ NHL_SCORES_HELPER = LOGGING_HELPER + r'''import re
 match = re.fullmatch(r"https://api-web\.nhle\.com/v1/score/(\d{4}-\d{2}-\d{2})", sys.argv[1])
 if match is None:
     raise SystemExit("expected the NHL daily scoreboard")
-print(json.dumps({"currentDate": match[1], "games": []}))
+snapshot = home / "next-score.json"
+games = [dict(json.loads(snapshot.read_text()), gameDate=match[1])] if snapshot.exists() else []
+print(json.dumps({"currentDate": match[1], "games": games}))
 '''
 SETTINGS_WRAPPER = '''import json, os, runpy, sys, time
 from pathlib import Path
@@ -52,9 +55,12 @@ class ServiceLifecycleTests(unittest.TestCase):
         self.exercise(stalled=True)
 
     def test_team_notification_edits_keep_provider_pacing(self):
-        self.exercise(stalled=False, team_notifications=True)
+        self.exercise(stalled=False, alert_preferences="team-alerts")
 
-    def exercise(self, stalled, team_notifications=False):
+    def test_quiet_hours_keeps_the_scheduled_score_refresh(self):
+        self.exercise(stalled=False, alert_preferences="quiet-hours")
+
+    def exercise(self, stalled, alert_preferences=""):
         with tempfile.TemporaryDirectory(prefix="sportray-lifecycle-test-") as temporary:
             base = Path(temporary)
             home = base / "home"
@@ -69,9 +75,10 @@ class ServiceLifecycleTests(unittest.TestCase):
             # The fixture is lintable in-tree, then relocates beside the copied
             # production services for this isolated real-Quickshell process.
             (config / "shell.qml").write_text(harness.replace(
-                'import "../../services" as Services', 'import "services" as Services'))
+                'import "../../services" as Services', 'import "services" as Services').replace(
+                'import "../../model/', 'import "model/'))
             scripts = config / "scripts"
-            provider_helper = NHL_SCORES_HELPER if team_notifications else SLEEPING_HELPER
+            provider_helper = NHL_SCORES_HELPER if alert_preferences else SLEEPING_HELPER
             (scripts / "provider-transport-helper.py").write_text(provider_helper)
             (scripts / "logo-image-helper.py").write_text(SLEEPING_HELPER)
             shutil.copy2(scripts / "settings-state-helper.py", scripts / "settings-state-real.py")
@@ -91,11 +98,11 @@ class ServiceLifecycleTests(unittest.TestCase):
                 environment.pop(name, None)
             captures = base / "captures"
             captures.mkdir()
-            case = "team-alerts" if team_notifications else ("stalled" if stalled else "normal")
+            case = alert_preferences or ("stalled" if stalled else "normal")
             artifacts = NativeArtifacts(captures, subdirectory="service-lifecycle-" + case,
                                         log_name="runtime.log")
             evidence = {"schemaVersion": 1, "instrumentation": {
-                "scripts/provider-transport-helper.py": "local NHL scores fixture" if team_notifications
+                "scripts/provider-transport-helper.py": "local NHL scores fixture" if alert_preferences
                     else "sleeping owned-process fixture",
                 "scripts/logo-image-helper.py": "sleeping owned-process fixture",
                 "scripts/settings-state-helper.py": "delay wrapper around copied production helper"},
@@ -136,8 +143,10 @@ class ServiceLifecycleTests(unittest.TestCase):
                         self.assert_no_children()
                         self.command("acquire", "ready")
                         self.command("release-one", "one-retained")
-                        if team_notifications:
+                        if alert_preferences == "team-alerts":
                             self.check_team_notification_pacing(artifacts)
+                        elif alert_preferences == "quiet-hours":
+                            self.check_quiet_hours_pacing(artifacts)
                         else:
                             self.check_worker_lifecycle(stalled)
                     checks_passed = True
@@ -207,14 +216,46 @@ class ServiceLifecycleTests(unittest.TestCase):
             "providerLaunchesDuringEdits": 0, "samePollingDeadline": True,
             "extraRefreshRequests": 0, "persistedAndReset": True})
 
+    def check_quiet_hours_pacing(self, artifacts):
+        self.command("team-alerts-prepare", "team-alerts-prepare-done")
+        state_path = self.home / ".local/state/omarchy/settings/sportray.json"
+        baseline = json.loads(state_path.read_text())
+        self.assertNotIn("quietHours", baseline["notifications"])
+        initial_helpers = self.collect_helpers()
+        self.assertEqual([entry["kind"] for entry in initial_helpers], ["provider-transport-helper.py"])
+
+        now = datetime.now()
+        wall_minute = now.hour * 60 + now.minute
+        start, end = (wall_minute - 360) % 1440, (wall_minute + 360) % 1440
+        edited_end = (end + 30) % 1440
+        for enabled, end_minutes in [(True, end), (True, edited_end), (False, edited_end), (True, edited_end)]:
+            schedule = {"enabled": enabled, "startMinutes": start, "endMinutes": end_minutes}
+            self.command("quiet-hours-edit", "quiet-hours-edit-done", **schedule)
+            saved = json.loads(state_path.read_text())
+            self.assertEqual(saved["notifications"].pop("quietHours"), schedule)
+            self.assertEqual(saved, baseline)
+            self.assertEqual(self.collect_helpers(), initial_helpers)
+
+        fixture = json.loads((ROOT / "fixtures/globalcalendar/daily-nhl.json").read_text())["games"][0]
+        fixture.update(gameState="LIVE", startTimeUTC=datetime.now(timezone.utc).isoformat())
+        fixture["awayTeam"]["score"], fixture["homeTeam"]["score"] = 2, 1
+        (self.home / "next-score.json").write_text(json.dumps(fixture))
+        self.command("quiet-hours-due", "quiet-hours-due-done")
+        launches = self.collect_helpers()
+        self.assertEqual([entry["kind"] for entry in launches[len(initial_helpers):]],
+                         ["provider-transport-helper.py"])
+        artifacts.write_json("quiet-hours-pacing.json", {"initialProviderLaunches": len(initial_helpers),
+            "providerLaunchesDuringEdits": 0, "extraRefreshRequests": 0, "samePollingDeadline": True,
+            "providerLaunchesForDuePoll": len(launches) - len(initial_helpers), "liveScoreDuringQuietHours": [2, 1]})
+
     def mode(self, **values):
         (self.home / "helper-mode.json").write_text(json.dumps(values))
 
-    def command(self, action, expected):
+    def command(self, action, expected, **fields):
         self.sequence += 1
         path = self.home / "control.json"
         temporary = path.with_suffix(".next")
-        temporary.write_text(json.dumps({"sequence": self.sequence, "action": action}))
+        temporary.write_text(json.dumps({"sequence": self.sequence, "action": action, **fields}))
         temporary.replace(path)
         self.wait_marker(expected)
 

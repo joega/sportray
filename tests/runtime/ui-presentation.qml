@@ -91,6 +91,12 @@ ShellRoot {
       settings = Object.assign({}, settings, {notifications: Object.assign({}, settings.notifications,
         {pregameReminderLeadMinutes: minutes})})
     }
+    function setNotificationQuietHours(enabled, startMinutes, endMinutes) {
+      var quiet = SettingsModel.normalizeQuietHours({enabled: enabled, startMinutes: startMinutes, endMinutes: endMinutes})
+      if (!quiet) return false
+      settings = Object.assign({}, settings, {notifications: Object.assign({}, settings.notifications, {quietHours: quiet})})
+      return true
+    }
     function setTeamNotificationsCustomized(id, customized) {
       settings = SettingsModel.setTeamNotificationsCustomized(settings, id, customized)
     }
@@ -2050,6 +2056,7 @@ ShellRoot {
         same(picker.value, favorites[0], "Team alerts did not select the first favorite")
         check(!findChild(section, "teamAlertsEvent-scoreChange"), "Inherited team showed custom switches")
 
+        section.moveCursor(section.customizeCursor - section.cursorIndex)
         naturalKey(panel, Qt.Key_Up)
         check(picker.hasCursor, "Keyboard did not reach the favorite picker")
         keyClick(Qt.Key_Return)
@@ -2095,6 +2102,64 @@ ShellRoot {
         same(SettingsModel.teamNotificationOverride(store.settings, favorites[1]), null)
         same(agendaRequestCounts(), requests, "Editing team alerts started or canceled provider work")
         store.settings = originalSettings
+      }
+      function checkQuietHours(panel) {
+        var section = checkSettingsGeometry(panel, "notifications")
+        var requests = agendaRequestCounts()
+        var toggle = findChild(section, "quietHoursToggle")
+        var start = findChild(section, "quietHoursStart")
+        var end = findChild(section, "quietHoursEnd")
+        var status = findChild(section, "quietHoursStatus")
+        check(toggle && start && end && status && !toggle.checked && !toggle.Accessible.checked,
+          "Quiet hours should start off by default")
+        same(start.value, "1320", "Default quiet hours start")
+        same(end.value, "420", "Default quiet hours end")
+        same(start.Accessible.name, "Quiet hours start")
+        same(end.Accessible.name, "Quiet hours end")
+        check(!start.options.some(function(option) { return option.value === 420 })
+          && !end.options.some(function(option) { return option.value === 1320 }), "Equal times could be selected")
+
+        check(end.hasCursor, "Keyboard navigation did not reach the end time")
+        keyClick(Qt.Key_Return)
+        tryVerify(function() { return end.popupOpen && panel.testHub.inputActive }, 800,
+          "The quiet hours time list did not take keyboard focus")
+        keyClick(Qt.Key_Down)
+        keyClick(Qt.Key_Return)
+        tryVerify(function() { return !end.popupOpen && panel.testCatcher.activeFocus }, 800,
+          "Selecting a time did not return keyboard focus to settings")
+        same(end.value, "450", "Quiet hours end selection")
+        check(!store.settings.notifications.quietHours.enabled, "Editing times turned on quiet hours")
+
+        naturalKey(panel, Qt.Key_Up)
+        check(start.hasCursor, "Keyboard did not reach the start time")
+        keyClick(Qt.Key_Return)
+        tryVerify(function() { return start.popupOpen && panel.testHub.inputActive }, 800)
+        keyClick(Qt.Key_Down)
+        keyClick(Qt.Key_Return)
+        tryVerify(function() { return !start.popupOpen && panel.testCatcher.activeFocus }, 800)
+        same(start.value, "1350", "Quiet hours start selection")
+        naturalKey(panel, Qt.Key_Up)
+        check(toggle.hasCursor, "Keyboard did not reach the quiet hours toggle")
+        mouseClick(toggle, toggle.width / 2, toggle.height / 2, Qt.LeftButton, Qt.NoModifier, 20)
+        check(toggle.checked && toggle.Accessible.checked, "Pointer did not enable quiet hours")
+        var quiet = store.settings.notifications.quietHours
+        check(quiet.enabled && quiet.startMinutes === 1350 && quiet.endMinutes === 450,
+          "Saved quiet hours did not use the selected overnight range")
+
+        service.nowMs = new Date(2026, 11, 17, 23, 15).getTime()
+        check(status.visible && status.text.startsWith("Quiet hours active until "), "Quiet hours were not shown active at night")
+        check(status.text.endsWith(end.currentLabel()), "Status and picker used different clock formats")
+        panel.testUtilityScroll.contentY = panel.testUtilityScroll.contentHeight - panel.testUtilityScroll.height
+        wait(65)
+        capture("quiet-hours")
+        service.nowMs = new Date(2026, 11, 18, 7, 30).getTime()
+        check(status.visible && status.text === "Ends the following day.", "Quiet hours remained active at the end time")
+        store.setNotificationQuietHours(false, 1337, 437)
+        same(start.value, "1337", "Start picker did not reflect a reloaded preference")
+        same(end.value, "437", "End picker did not reflect a reloaded preference")
+        check(!toggle.checked && start.options.some(function(option) { return option.value === 1337 })
+          && end.options.some(function(option) { return option.value === 437 }), "Stored custom minutes were not displayed")
+        same(agendaRequestCounts(), requests, "Quiet hours changed provider work")
       }
       function checkOddsSettings(panel, game) {
         var detail = panel.testDetail
@@ -2255,6 +2320,15 @@ ShellRoot {
           settle(panel)
           same(panel.activeDestination, "following")
           var flow = Quickshell.env("SPORTRAY_UI_FLOW")
+          if (flow === "quiet-hours") {
+            panel.openUtility("notifications")
+            settle(panel)
+            checkQuietHours(panel)
+            console.log("QUIET_HOURS_UI_PASS " + root.uiCase.name)
+            panel.destroy()
+            Qt.quit()
+            return
+          }
           if (flow === "team-notifications") {
             panel.openUtility("notifications")
             settle(panel)

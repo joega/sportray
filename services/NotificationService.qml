@@ -35,6 +35,7 @@ Item {
   readonly property bool actionListenerWanted: root.settingsStore?.ready === true
     && root.settingsStore.settings?.notifications?.enabled === true
   readonly property double snoozedUntilMs: SettingsModel.notificationSnoozeUntil(root.settingsStore?.settings)
+  readonly property var quietHours: root.settingsStore?.settings?.notifications?.quietHours
   readonly property bool spoilerMode: root.settingsStore?.settings?.spoilerMode === true
   property string actionSession: ""
   property double actionSerial: 0
@@ -47,11 +48,20 @@ Item {
     root.coalescedDeliveries += result.coalesced
   }
 
-  function enqueue(deliveries) {
+  function isQuiet(now) {
+    return SettingsModel.quietHoursActive(root.settingsStore?.settings, now)
+  }
+
+  function refreshQuietHours(now) {
+    if (root.pendingDeliveries.length && root.isQuiet(now)) root.discardQueuedGameAlerts()
+  }
+
+  function enqueue(deliveries, observedAt) {
     var now = Date.now()
-    if (root.snoozedUntilMs > now && Array.isArray(deliveries)) {
+    if ((root.snoozedUntilMs > now || root.isQuiet(now) || root.isQuiet(observedAt))
+        && Array.isArray(deliveries)) {
       // Events arrive here after dedupe admission, including scheduled reminders
-      // that stay eligible across snapshots. Snooze only suppresses delivery.
+      // that stay eligible across snapshots. Muting only suppresses delivery.
       const previews = deliveries.filter(function(delivery) { return !delivery || !delivery.event })
       root.droppedDeliveries += deliveries.length - previews.length
       deliveries = previews
@@ -156,13 +166,14 @@ Item {
       delete acceptedKeys[delivery.fingerprint]
       return true
     })
-    root.enqueue(ready)
+    root.enqueue(ready, nowMs)
   }
 
   function drainQueue() {
-    if (root.activeDelivery || notificationProcess.running) return
     var now = Date.now()
-    if (root.snoozedUntilMs > now) root.discardQueuedGameAlerts()
+    if (root.pendingDeliveries.length && (root.snoozedUntilMs > now || root.isQuiet(now)))
+      root.discardQueuedGameAlerts()
+    if (root.activeDelivery || notificationProcess.running) return
     root.applyQueue(DeliveryPolicy.prune(root.pendingDeliveries, now))
     if (!root.pendingDeliveries.length) return
     var next = root.pendingDeliveries[0].delivery
@@ -294,6 +305,7 @@ Item {
 
   onGamesChanged: root.handleGamesChanged()
   onSpoilerModeChanged: if (root.spoilerMode) root.hideQueuedResults()
+  onQuietHoursChanged: root.refreshQuietHours(Date.now())
   onSnoozedUntilMsChanged: {
     if (root.snoozedUntilMs > Date.now()) root.discardQueuedGameAlerts()
   }

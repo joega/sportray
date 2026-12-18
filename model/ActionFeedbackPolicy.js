@@ -103,6 +103,23 @@ function mergeTeamNotifications(before, current, pending, settingsApi) {
   return current;
 }
 
+function mergeQuietHours(before, current, pending, settingsApi) {
+  var original = settingsApi.notificationQuietHours(before);
+  var desired = settingsApi.notificationQuietHours(pending);
+  if (same(original, desired)) return;
+  var observed = settingsApi.notificationQuietHours(current);
+  Object.keys(desired).forEach(function(key) {
+    if (original[key] !== desired[key]) observed[key] = desired[key];
+  });
+  // Concurrent edits may produce equal endpoints. Keep the valid local range
+  // when the two edits cannot be combined.
+  if (observed.startMinutes === observed.endMinutes) {
+    observed.startMinutes = desired.startMinutes;
+    observed.endMinutes = desired.endMinutes;
+  }
+  current.notifications.quietHours = observed;
+}
+
 // A helper read may complete after a local intent was queued. Rebase only
 // explicitly changed fields, retaining unrelated external preference changes.
 function mergeSettings(base, incoming, desired, settingsApi, identityApi) {
@@ -134,11 +151,13 @@ function mergeSettings(base, incoming, desired, settingsApi, identityApi) {
   ["notifications", "ticker"].forEach(function(group) {
     var keys = Object.keys(Object.assign({}, before[group], pending[group]));
     keys.forEach(function(key) {
+      if (group === "notifications" && key === "quietHours") return;
       if (before[group][key] === pending[group][key]) return;
       if (pending[group][key] === undefined) delete current[group][key];
       else current[group][key] = pending[group][key];
     });
   });
+  mergeQuietHours(before, current, pending, settingsApi);
   return settingsApi.normalizeSettings(mergeTeamNotifications(before, current, pending, settingsApi), Identity).settings;
 }
 function mergeWatches(base, incoming, desired, now, watchApi, enabledLeagues) {

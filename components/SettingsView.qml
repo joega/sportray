@@ -15,6 +15,8 @@ Item {
   property int settingsRevision: 0
   property int cursorIndex: 0
   property double nowMs: Date.now()
+  property double clockNowMs: Date.now()
+  property string gameTimeFormat: ""
   readonly property double snoozeUntil: SettingsModel.notificationSnoozeUntil(root.settingsStore?.settings)
   readonly property bool snoozed: root.snoozeUntil > root.nowMs
   readonly property bool snoozeAvailable: root.settingsStore?.ready === true
@@ -27,9 +29,11 @@ Item {
   readonly property int teamPickerCursor: root.previewCursor + 1
   readonly property int customizeCursor: root.teamPickerCursor + 1
   readonly property int firstTeamEventCursor: root.customizeCursor + 1
-  readonly property int lastCursor: !root.teamId ? root.previewCursor
+  readonly property int teamLastCursor: !root.teamId ? root.previewCursor
     : root.teamOverride ? root.customizeCursor + root.teamEventOptions.length : root.customizeCursor
-  readonly property bool inputActive: teamPicker.popupOpen
+  readonly property int quietHoursCursor: root.teamLastCursor + 1
+  readonly property int lastCursor: root.quietHoursCursor + 2
+  readonly property bool inputActive: teamPicker.popupOpen || quietHours.inputActive
 
   readonly property var preferenceOptions: [
     {key: "enabled", label: "Notifications", description: "Allow Sportray to send desktop notifications."},
@@ -59,7 +63,7 @@ Item {
     return SettingsModel.teamNotificationOverride(root.settingsStore?.settings, root.teamId)
   }
 
-  signal teamPickerClosed()
+  signal pickerClosed()
 
   implicitHeight: settingsColumn.implicitHeight
   height: visible ? implicitHeight : 0
@@ -96,7 +100,9 @@ Item {
 
   function cursorBounds() {
     var item = preferenceRepeater.itemAt(root.cursorIndex)
-    if (root.cursorIndex >= root.firstTeamEventCursor)
+    if (root.cursorIndex >= root.quietHoursCursor)
+      item = quietHours.itemAt(root.cursorIndex - root.quietHoursCursor)
+    else if (root.cursorIndex >= root.firstTeamEventCursor)
       item = teamEvents.itemAt(root.cursorIndex - root.firstTeamEventCursor)
     else if (root.cursorIndex === root.customizeCursor) item = teamCustomize
     else if (root.cursorIndex === root.teamPickerCursor) item = teamPicker
@@ -109,6 +115,10 @@ Item {
   }
 
   function activateCursor() {
+    if (root.cursorIndex >= root.quietHoursCursor) {
+      quietHours.activateCursor()
+      return
+    }
     if (root.cursorIndex >= root.firstTeamEventCursor) {
       root.toggleTeamEvent(root.teamEventOptions[root.cursorIndex - root.firstTeamEventCursor].key)
       return
@@ -275,7 +285,7 @@ Item {
         id: snoozeButton
         width: parent.width
         height: Style.space(36)
-        text: root.snoozed ? "Resume alerts" : "Snooze for 1 hour"
+        text: root.snoozed ? (quietHours.active ? "End snooze" : "Resume alerts") : "Snooze for 1 hour"
         hasCursor: root.snoozeAvailable && root.cursorIndex === root.snoozeCursor
         textFontSize: Style.font.bodySmall
         textBold: true
@@ -305,7 +315,7 @@ Item {
     Text {
       textFormat: Text.PlainText
       width: parent.width
-      text: "Sends a preview even when alerts are disabled or snoozed."
+      text: "Sends a preview even when game alerts are paused or turned off."
       color: visual.muted
       font.family: Typography.family
       font.pixelSize: Style.font.bodySmall
@@ -354,7 +364,7 @@ Item {
         onChanged: function(value) { root.preferredTeamId = value }
         onPopupOpenChanged: {
           if (popupOpen) root.cursorIndex = root.teamPickerCursor
-          else if (root.visible) root.teamPickerClosed()
+          else if (root.visible) root.pickerClosed()
         }
         Accessible.name: "Favorite team for alerts"
         Accessible.role: Accessible.ComboBox
@@ -392,6 +402,18 @@ Item {
           Accessible.name: label + " for " + teamPicker.currentLabel()
         }
       }
+    }
+
+    QuietHoursSettings {
+      id: quietHours
+      width: settingsColumn.width
+      settingsStore: root.settingsStore
+      settingsRevision: root.settingsRevision
+      currentTime: root.clockNowMs
+      timeFormat: root.gameTimeFormat
+      cursorIndex: root.cursorIndex - root.quietHoursCursor
+      onCursorRequested: index => root.cursorIndex = root.quietHoursCursor + index
+      onPickerClosed: root.pickerClosed()
     }
   }
 }

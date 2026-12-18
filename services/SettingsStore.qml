@@ -271,6 +271,13 @@ Item {
     return root.writeSettings(Object.assign({}, root.settings, {notifications: notifications}))
   }
 
+  function setNotificationQuietHours(enabled, startMinutes, endMinutes) {
+    var quiet = SettingsModel.normalizeQuietHours({enabled: enabled, startMinutes: startMinutes, endMinutes: endMinutes})
+    if (!quiet) return false
+    var notifications = Object.assign({}, root.settings.notifications, {quietHours: quiet})
+    return root.writeSettings(Object.assign({}, root.settings, {notifications: notifications}))
+  }
+
   function snoozeNotifications() {
     var now = Date.now()
     if (root.settings.notifications.enabled !== true || SettingsModel.notificationSnoozeUntil(root.settings) > now)

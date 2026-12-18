@@ -156,6 +156,13 @@ class NotificationDeliveryRuntimeTests(unittest.TestCase):
                     self.assertEqual([entry["argv"][12] for entry in team_alerts_sends],
                         ["Sportray · Test notification", "Sportray · Game update"])
                     self.assertEqual(team_alerts_sends[-1]["argv"][13], "AWY vs HOM · Scores and results hidden")
+                    before_quiet_hours = len(self.entries())
+                    self.mode("success", "success", "success", "success")
+                    self.command("quiet-hours", "quiet-hours-verified")
+                    quiet_hours_sends = self.entries()[before_quiet_hours:]
+                    self.assertEqual([entry["argv"][12] for entry in quiet_hours_sends],
+                        ["Sportray · Test notification"] * 3 + ["Sportray · Score change"])
+                    self.assertIn("AWY 5–0 HOM", quiet_hours_sends[-1]["argv"][13])
                     self.command("finish", "PASS")
                     self.process.wait(timeout=3)
                     self.assertEqual(self.process.returncode, 0)

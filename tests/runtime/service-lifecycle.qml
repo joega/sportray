@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "../../services" as Services
+import "../../model/SettingsModel.js" as SettingsModel
 
 // A test-only command file coordinates assertions with the Python runner.
 // Production owners and Quickshell.Io are real; only copied network helpers
@@ -17,10 +18,12 @@ ShellRoot {
   property var firstStore: null
   property double releaseAt: 0
   readonly property string teamId: "nhl:6"
-  property var teamAlertScheduler: null
-  property double teamAlertDeadline: 0
-  property int teamAlertRefreshRequests: 0
-  property double teamAlertSettleAt: 0
+  property var alertScheduler: null
+  property double alertDeadline: 0
+  property int alertRefreshRequests: 0
+  property string alertRefreshReason: ""
+  property double alertSettleAt: 0
+  property double alertClockAt: 0
 
   function fail(message) {
     console.error("LIFECYCLE_TEST FAIL " + message)
@@ -39,12 +42,12 @@ ShellRoot {
 
   function reply(message) { console.log("LIFECYCLE_TEST " + message) }
 
-  function checkTeamAlertPolling() {
-    require(root.teamAlertScheduler.timerDueAtMs === root.teamAlertDeadline,
-      "team alert edits changed the polling deadline")
-    require(root.teamAlertRefreshRequests === 0, "team alert edits requested an extra poll")
+  function checkAlertPolling() {
+    require(root.alertScheduler.timerDueAtMs === root.alertDeadline,
+      "alert edits changed the polling deadline")
+    require(root.alertRefreshRequests === 0, "alert edits requested an extra poll")
     require(service.fetchService.hasData && !service.fetchService.loading,
-      "team alert edits disturbed the settled scores")
+      "alert edits disturbed the settled scores")
   }
 
   function execute(command) {
@@ -72,13 +75,37 @@ ShellRoot {
           "could not add a favorite for the team alert check")
         root.phase = "team-alerts-prepare"
       } else if (command.action === "team-alerts-configure" || command.action === "team-alerts-reset") {
-        root.checkTeamAlertPolling()
+        root.checkAlertPolling()
         var customize = command.action === "team-alerts-configure"
         require(service.settingsStore.setTeamNotificationsCustomized(root.teamId, customize),
           "could not change the team alert mode")
         if (customize) require(service.settingsStore.toggleTeamNotification(root.teamId, "scoreChange"),
           "could not change the favorite's score-change alert")
-        root.teamAlertSettleAt = Date.now() + 200
+        root.alertSettleAt = Date.now() + 200
+        root.phase = command.action
+      } else if (command.action === "quiet-hours-edit") {
+        root.checkAlertPolling()
+        require(service.settingsStore.setNotificationQuietHours(command.enabled, command.startMinutes, command.endMinutes),
+          "could not update the quiet hours schedule")
+        service.updateClock(root.alertClockAt)
+        root.alertSettleAt = Date.now() + 200
+        root.phase = command.action
+      } else if (command.action === "quiet-hours-due") {
+        root.checkAlertPolling()
+        require(SettingsModel.quietHoursActive(service.settingsStore.settings, root.alertClockAt),
+          "the due poll must run inside quiet hours")
+        require(service.fetchService.games.length === 0, "the startup slate should be empty")
+        var nhl = Array.from(service.fetchService.children).find(function(child) { return child.leagueId === "nhl" })
+        require(nhl, "the NHL score owner was unavailable")
+        // Model the elapsed deadlines while keeping the real single-shot timer armed.
+        // The normal clock path, rather than a manual refresh, must consume them.
+        nhl.lastSuccessMs = Date.now() - 180000
+        nhl.nextEligibleAtMs = Date.now() - 1
+        root.alertScheduler.timerDueAtMs = root.alertClockAt - 1
+        service.updateClock(root.alertClockAt)
+        service.updateClock(root.alertClockAt)
+        require(root.alertRefreshRequests === 1 && root.alertRefreshReason === "timer",
+          "the due clock tick did not request exactly one normal poll")
         root.phase = command.action
       } else if (command.action === "work") {
         // Mark the outgoing notification baseline without emitting an event.
@@ -134,8 +161,11 @@ ShellRoot {
   }
 
   Connections {
-    target: root.teamAlertScheduler
-    function onRefreshRequested() { root.teamAlertRefreshRequests++ }
+    target: root.alertScheduler
+    function onRefreshRequested(reason) {
+      root.alertRefreshRequests++
+      root.alertRefreshReason = reason
+    }
   }
 
   FileView {
@@ -169,10 +199,10 @@ ShellRoot {
           if (phase === "reacquired") require(store.settings.ticker.speed === "fast", "queued write lost")
           reply(phase)
           phase = ""
-        } else if (phase.indexOf("team-alerts-") === 0) {
+        } else if (phase.indexOf("team-alerts-") === 0 || phase === "quiet-hours-edit") {
           var teamStore = service.settingsStore
           if (teamStore.helperOperation !== "" || teamStore.writePending || teamStore.readQueued
-              || Date.now() < root.teamAlertSettleAt) return
+              || Date.now() < root.alertSettleAt) return
           if (phase === "team-alerts-prepare") {
             if (!service.fetchService.hasData || service.fetchService.loading) return
             var scheduler = Array.from(service.fetchService.children).find(function(child) {
@@ -180,12 +210,21 @@ ShellRoot {
             })
             require(scheduler && scheduler.timerDueAtMs > Date.now() + 3000,
               "isolated idle polling deadline did not settle")
-            root.teamAlertDeadline = scheduler.timerDueAtMs
-            root.teamAlertScheduler = scheduler
+            root.alertDeadline = scheduler.timerDueAtMs
+            root.alertScheduler = scheduler
+            root.alertClockAt = service.nowMs
           }
-          root.checkTeamAlertPolling()
-          console.log("TEAM_ALERTS_POLLING " + JSON.stringify({stage: phase, deadline: root.teamAlertDeadline,
-            refreshRequests: root.teamAlertRefreshRequests}))
+          root.checkAlertPolling()
+          console.log("ALERTS_POLLING " + JSON.stringify({stage: phase, deadline: root.alertDeadline,
+            refreshRequests: root.alertRefreshRequests}))
+          reply(phase + "-done")
+          phase = ""
+        } else if (phase === "quiet-hours-due") {
+          if (!service.fetchService.hasData || service.fetchService.loading) return
+          var games = service.fetchService.games
+          require(games.length === 1 && games[0].awayScore === 2 && games[0].homeScore === 1,
+            "the due provider response did not update scores during quiet hours")
+          require(root.alertRefreshRequests === 1, "applying the new scores requested another poll")
           reply(phase + "-done")
           phase = ""
         } else if (phase === "drain" || phase === "stalled-drain" || phase === "read-drain") {

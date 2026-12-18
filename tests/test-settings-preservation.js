@@ -120,6 +120,74 @@ test("team alerts rebase edits per team and type without reviving removed favori
   const removed = model.toggleFavoriteTeam(incoming, "nhl:6");
   assert.deepEqual(merge(before, removed, desired), removed);
 });
+test("quiet hours are opt-in, persist, and keep independent notification preferences", () => {
+  const before = fixture();
+  const defaults = {enabled: false, startMinutes: 1320, endMinutes: 420};
+  assert.deepEqual(model.notificationQuietHours(before), defaults);
+  const quietHours = {enabled: true, startMinutes: 1350, endMinutes: 390};
+  const edited = {...before, notifications: {...before.notifications, quietHours}};
+  const now = Date.parse("2026-12-17T20:00:00Z");
+  const saved = stateModel.createState(edited, dedupe.createDefaults(), null, null, now, []);
+  const parsed = stateModel.parseStateText(JSON.stringify(saved), now);
+  assert.equal(parsed.needsWrite, false);
+  assert.deepEqual(parsed.settings, edited);
+  assert.deepEqual(model.toggleNotification(edited, "gameFinal").notifications.quietHours, quietHours);
+  assert.deepEqual(model.normalizeSettings({...edited, notifications: {...edited.notifications, quietHours: defaults}}).settings, before);
+  for (const invalid of [null, {...quietHours, startMinutes: 1440}, {...quietHours, endMinutes: 1350},
+      {...quietHours, enabled: "true"}, {...quietHours, endMinutes: 420.5}]) {
+    const result = model.normalizeSettings({...edited, notifications: {...edited.notifications, quietHours: invalid}});
+    assert.deepEqual(result.invalidFields, ["notifications.quietHours"]);
+    assert.deepEqual(result.settings, before);
+  }
+});
+test("quiet-hour edits merge with global, endpoint, and snooze changes", () => {
+  const withQuiet = (settings, startMinutes, endMinutes) => ({...settings,
+    notifications: {...settings.notifications, quietHours: {enabled: true, startMinutes, endMinutes}}});
+  const base = withQuiet(fixture(), 1320, 420);
+  const incoming = withQuiet(model.toggleNotification(base, "gameFinal"), 1350, 420);
+  incoming.notifications.snoozedUntilMs = 1797552000000;
+  const desired = withQuiet(base, 1320, 480);
+  const merge = (other, local) => feedback.mergeSettings(base, other, local, model);
+  assert.deepEqual(merge(incoming, desired), withQuiet(incoming, 1350, 480));
+  assert.deepEqual(merge(incoming, model.toggleNotification(base, "gameStart")).notifications.quietHours,
+    incoming.notifications.quietHours);
+  assert.deepEqual(merge(withQuiet(incoming, 480, 420), desired).notifications.quietHours,
+    desired.notifications.quietHours);
+});
+test("quiet hours use local wall time, including midnight and daylight saving changes", () => {
+  const schedule = (startMinutes, endMinutes, enabled = true) => ({
+    notifications: {quietHours: {enabled, startMinutes, endMinutes}}
+  });
+  const todayAt = (hours, minutes, seconds = 0) => +new Date(2026, 11, 17, hours, minutes, seconds);
+  const night = schedule(1320, 420);
+  for (const time of [todayAt(22, 0), todayAt(0, 0), todayAt(6, 59, 59)]) {
+    assert.equal(model.quietHoursActive(night, time), true);
+  }
+  for (const time of [todayAt(21, 59, 59), todayAt(7, 0), todayAt(18, 30), NaN]) {
+    assert.equal(model.quietHoursActive(night, time), false);
+  }
+  const day = schedule(720, 900);
+  assert.equal(model.quietHoursActive(day, todayAt(12, 0)), true);
+  assert.equal(model.quietHoursActive(day, todayAt(15, 0)), false);
+  assert.equal(model.quietHoursActive(schedule(0, 60), todayAt(0, 0)), true);
+  assert.equal(model.quietHoursActive(schedule(1320, 420, false), todayAt(22, 0)), false);
+
+  const originalZone = process.env.TZ;
+  try {
+    process.env.TZ = "America/New_York";
+    const spring = schedule(90, 180);
+    assert.equal(model.quietHoursActive(spring, Date.parse("2026-03-08T06:59:59Z")), true);
+    assert.equal(model.quietHoursActive(spring, Date.parse("2026-03-08T07:00:00Z")), false);
+    const fall = schedule(75, 105);
+    for (const offset of ["-04:00", "-05:00"]) {
+      assert.equal(model.quietHoursActive(fall, Date.parse("2026-11-01T01:30:00" + offset)), true);
+      assert.equal(model.quietHoursActive(fall, Date.parse("2026-11-01T01:45:00" + offset)), false);
+    }
+  } finally {
+    if (originalZone === undefined) delete process.env.TZ;
+    else process.env.TZ = originalZone;
+  }
+});
 test("all valid ticker combinations survive each preference mutation", () => {
   for (const enabled of [false, true]) for (const position of ["top", "bottom"])
     for (const speed of ["slow", "normal", "fast"]) {

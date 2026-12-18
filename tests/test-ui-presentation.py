@@ -33,7 +33,7 @@ CASES = (
 
 EXACT_COMPONENTS = tuple(Path("components") / name for name in (
     "UpcomingCalendar.qml", "FavoriteAgenda.qml", "AgendaGameRow.qml", "GameGroupHeading.qml", "ActionFeedback.qml", "ShortcutHelp.qml",
-    "SettingsHub.qml", "SportsSettings.qml", "TeamPicker.qml", "SettingsView.qml", "TickerSettings.qml", "SettingsToggle.qml",
+    "SettingsHub.qml", "SportsSettings.qml", "TeamPicker.qml", "SettingsView.qml", "QuietHoursSettings.qml", "TickerSettings.qml", "SettingsToggle.qml",
     "LoadingState.qml", "MonthCalendar.qml", "SportAtmosphere.qml",
     "OutcomeBadge.qml", "GameRow.qml", "MatchupScoreboard.qml", "PresentationTokens.qml", "GameActions.qml", "TeamScheduleLink.qml", "TeamTabs.qml", "DateCarousel.qml",
     "FollowingOverview.qml", "TeamScheduleShortcuts.qml", "StatusNotice.qml", "LeagueStatus.qml", "StandingsStatus.qml", "NextGameCard.qml",
@@ -187,8 +187,9 @@ class UiPresentationTests(unittest.TestCase):
                  or case["name"] == os.environ["SPORTRAY_UI_CASE"]]
         self.assertTrue(cases, "Unknown SPORTRAY_UI_CASE")
         flow = os.environ.get("SPORTRAY_UI_FLOW", "")
-        self.assertIn(flow, ("", "spoilers", "team-notifications"))
-        prefix = {"": "ui-", "spoilers": "spoiler-ui-", "team-notifications": "team-notifications-ui-"}[flow]
+        self.assertIn(flow, ("", "spoilers", "team-notifications", "quiet-hours"))
+        prefix = {"": "ui-", "spoilers": "spoiler-ui-", "team-notifications": "team-notifications-ui-",
+                  "quiet-hours": "quiet-hours-ui-"}[flow]
         for case in cases:
             with self.subTest(case=case["name"]), tempfile.TemporaryDirectory(prefix="sportray-ui-test-") as temporary:
                 base = Path(temporary)
@@ -222,7 +223,11 @@ class UiPresentationTests(unittest.TestCase):
                 for forbidden in ("UI_PRESENTATION_FAIL", "TypeError:", "ReferenceError:",
                                   "Binding loop detected", "Error loading configuration", "Unable to assign [undefined]"):
                     self.assertNotIn(forbidden, transcript, transcript)
-                if flow == "team-notifications":
+                if flow == "quiet-hours":
+                    self.assertIn("QUIET_HOURS_UI_PASS " + case["name"], transcript, transcript)
+                    self.assertFalse((base / "browser.log").exists(), "Quiet hours launched a game source")
+                    names = ("quiet-hours",)
+                elif flow == "team-notifications":
                     self.assertIn("TEAM_NOTIFICATIONS_UI_PASS " + case["name"], transcript, transcript)
                     self.assertFalse((base / "browser.log").exists(), "Team alert settings launched a game source")
                     names = ("team-notifications",)

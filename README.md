@@ -285,6 +285,10 @@ context, while the ticker scrolls live scores, upcoming games, and recent finals
 - **Snooze for 1 hour** pauses game alerts while scores keep updating.
   Settings shows when alerts resume, and **Resume alerts** ends the pause early.
   The expiry survives a restart. Alerts skipped during snooze stay skipped.
+- **Quiet hours** pauses game alerts on a daily schedule in local time. It is
+  off by default. Set a start and end time, such as 10 PM to 7 AM for an
+  overnight schedule. Scores keep updating and skipped alerts stay skipped when
+  quiet hours end. During quiet hours, **End snooze** clears only the timed snooze.
 - **Send test notification** previews the Omarchy notification channel.
 
 Alerts follow favorite teams and watched games. Requests adapt to the slate and

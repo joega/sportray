@@ -18,6 +18,8 @@ ShellRoot {
   property var observedProcess: null
   property var scheduledGame: null
   property double snoozeDeadline: 0
+  property string quietScoreStart: ""
+  property double quietEnd: 0
 
   function require(condition, message) {
     if (!condition) throw new Error(message)
@@ -171,6 +173,87 @@ ShellRoot {
     root.setTeamScoreAlerts(false)
     root.phase = "team-score-suppressed"
   }
+  function quietScore(score) {
+    return root.fixtureGame("quiet-hours-score", "live", score, root.quietScoreStart)
+  }
+  function admitted(fingerprint) {
+    return store.dedupeState.fingerprints.some(function(entry) { return entry.fingerprint === fingerprint })
+  }
+  function exerciseQuietHours(service) {
+    require(root.idle(), "quiet hours precondition")
+    root.processExits = 0
+    root.quietScoreStart = new Date().toISOString()
+    store.settings = {favoriteTeamIds: ["nhl:away"], notifications: {
+      enabled: true, gameStart: true, scoreChange: true, gameFinal: true,
+      pregameReminder: true, closeGame: false}}
+    service.games = [root.quietScore(0)]
+    service.sendTestNotification()
+    var preview = service.activeDelivery
+    service.games = [root.quietScore(1)]
+    service.sendTestNotification()
+    require(preview && service.pendingDeliveries.length === 2,
+      "quiet hours fixture did not queue a score and preview")
+
+    var now = new Date()
+    var minute = now.getHours() * 60 + now.getMinutes()
+    store.setQuietHours((minute + 1435) % 1440, (minute + 5) % 1440)
+    require(service.activeDelivery === preview && service.pendingDeliveries.length === 1
+      && !service.pendingDeliveries[0].delivery.event,
+      "enabling active quiet hours kept a waiting score or dropped a preview")
+    service.games = [root.quietScore(2)]
+    require(service.pendingDeliveries.length === 1 && !service.pendingDeliveries[0].delivery.event
+      && root.admitted("nhl:quiet-hours-score:score:1:0") && root.admitted("nhl:quiet-hours-score:score:2:0"),
+      "quiet hours lost score fingerprints or queued a skipped score")
+    root.phase = "quiet-previews-delivered"
+  }
+  function exerciseQuietHoursBoundary(service) {
+    require(root.processExits === 2, "quiet hours did not preserve both previews")
+    // The observed clock can cross a boundary while the real sender clock
+    // stays comfortably outside the configured hours on all test hosts.
+    var now = new Date()
+    var startHour = now.getHours() >= 11 && now.getHours() < 14 ? 22 : 12
+    var endHour = startHour === 22 ? 7 : 13
+    var start = new Date(2040, 5, startHour === 22 ? 1 : 2, startHour).getTime()
+    root.quietEnd = new Date(2040, 5, 2, endHour).getTime()
+    store.setQuietHours(startHour * 60, endHour * 60)
+    service.sendTestNotification()
+    var preview = service.activeDelivery
+    service.games = [root.quietScore(3)]
+    require(preview && service.pendingDeliveries.length === 1, "outside-hours score did not queue")
+    service.refreshQuietHours(start)
+    require(service.activeDelivery === preview && service.pendingDeliveries.length === 0,
+      "crossing the quiet-hours start retained a queued game alert")
+
+    var reminder = root.fixtureGame("quiet-hours-pregame", "scheduled", null,
+      new Date(root.quietEnd + 600000).toISOString())
+    service.games = [root.quietScore(3), reminder]
+    service.checkPregameReminders(root.quietEnd - 1)
+    require(service.pendingDeliveries.length === 0 && root.admitted("nhl:quiet-hours-pregame:pregame"),
+      "a reminder inside quiet hours was queued or not recorded")
+    service.refreshQuietHours(root.quietEnd)
+    service.checkPregameReminders(root.quietEnd)
+    service.games = []
+    service.games = [root.quietScore(2)]
+    service.games = [root.quietScore(3)]
+    require(service.pendingDeliveries.length === 0 && root.admitted("nhl:quiet-hours-score:score:3:0"),
+      "a score or still-eligible reminder replayed at the quiet-hours end")
+    root.phase = "quiet-boundary-preview-delivered"
+  }
+  function exerciseQuietHoursSnooze(service) {
+    require(root.processExits === 3, "quiet-hours boundary emitted a skipped automatic alert")
+    store.setSnoozeUntil(Date.now() + 60000)
+    service.refreshQuietHours(root.quietEnd)
+    service.games = [root.quietScore(4)]
+    require(root.idle() && root.admitted("nhl:quiet-hours-score:score:4:0"),
+      "ending quiet hours bypassed the overlapping snooze")
+    store.setSnoozeUntil(0)
+    service.games = []
+    service.games = [root.quietScore(3)]
+    service.games = [root.quietScore(4)]
+    require(root.idle(), "resuming after quiet hours and snooze replayed a score")
+    service.games = [root.quietScore(5)]
+    root.phase = "quiet-fresh-score-delivered"
+  }
   function execute(command) {
     try {
       var service = serviceLoader.item
@@ -229,6 +312,8 @@ ShellRoot {
         root.exerciseSpoilers(service)
       } else if (command.action === "team-alerts") {
         root.exerciseTeamAlerts(service)
+      } else if (command.action === "quiet-hours") {
+        root.exerciseQuietHours(service)
       } else if (command.action === "finish") {
         require(root.idle(), "final delivery queue not idle")
         root.reply("PASS")
@@ -257,6 +342,10 @@ ShellRoot {
     function setReminderLead(minutes) {
       store.settings = Object.assign({}, store.settings, {notifications: Object.assign({}, store.settings.notifications,
         {pregameReminderLeadMinutes: minutes})})
+    }
+    function setQuietHours(startMinutes, endMinutes) {
+      store.settings = Object.assign({}, store.settings, {notifications: Object.assign({}, store.settings.notifications,
+        {quietHours: {enabled: true, startMinutes: startMinutes, endMinutes: endMinutes}})})
     }
   }
   Loader {
@@ -360,6 +449,15 @@ ShellRoot {
             "the next score failed to deliver once")
           root.phase = ""
           root.reply("team-alerts-verified")
+        } else if (root.phase === "quiet-previews-delivered" && root.idle()) {
+          root.exerciseQuietHoursBoundary(serviceLoader.item)
+        } else if (root.phase === "quiet-boundary-preview-delivered" && root.idle()) {
+          root.exerciseQuietHoursSnooze(serviceLoader.item)
+        } else if (root.phase === "quiet-fresh-score-delivered" && root.idle()) {
+          root.require(root.processExits === 4 && serviceLoader.item.deliveryOutcome.status === "delivered",
+            "the first new score outside quiet hours did not deliver once")
+          root.phase = ""
+          root.reply("quiet-hours-verified")
         }
       } catch (error) { root.fail(String(error)) }
     }

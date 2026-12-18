@@ -106,6 +106,31 @@ function pregameReminderLeadMinutes(settings) {
     ? minutes : DEFAULT_PREGAME_REMINDER_LEAD_MINUTES;
 }
 
+function normalizeQuietHours(value) {
+  if (!isPlainObject(value) || typeof value.enabled !== "boolean"
+      || !Number.isInteger(value.startMinutes) || value.startMinutes < 0 || value.startMinutes >= 1440
+      || !Number.isInteger(value.endMinutes) || value.endMinutes < 0 || value.endMinutes >= 1440
+      || value.startMinutes === value.endMinutes) return null;
+  return {enabled: value.enabled, startMinutes: value.startMinutes, endMinutes: value.endMinutes};
+}
+
+function notificationQuietHours(settings) {
+  return normalizeQuietHours(settings?.notifications?.quietHours)
+    || {enabled: false, startMinutes: 22 * 60, endMinutes: 7 * 60};
+}
+
+function quietHoursActive(settings, nowMs) {
+  var quiet = settings?.notifications?.quietHours;
+  if (quiet?.enabled !== true || !Number.isFinite(nowMs)) return false;
+  quiet = normalizeQuietHours(quiet);
+  if (!quiet) return false;
+  var time = new Date(nowMs);
+  var minute = time.getHours() * 60 + time.getMinutes();
+  return quiet.startMinutes < quiet.endMinutes
+    ? minute >= quiet.startMinutes && minute < quiet.endMinutes
+    : minute >= quiet.startMinutes || minute < quiet.endMinutes;
+}
+
 function normalizeNotifications(value) {
   if (!isPlainObject(value)) return null;
   var defaults = createDefaults().notifications;
@@ -118,6 +143,10 @@ function normalizeNotifications(value) {
   if (snoozedUntilMs) out.snoozedUntilMs = snoozedUntilMs;
   var leadMinutes = pregameReminderLeadMinutes({notifications: value});
   if (leadMinutes !== DEFAULT_PREGAME_REMINDER_LEAD_MINUTES) out.pregameReminderLeadMinutes = leadMinutes;
+  var quiet = normalizeQuietHours(value.quietHours);
+  var defaultQuiet = notificationQuietHours();
+  if (quiet && (quiet.enabled || quiet.startMinutes !== defaultQuiet.startMinutes
+      || quiet.endMinutes !== defaultQuiet.endMinutes)) out.quietHours = quiet;
   return out;
 }
 
@@ -232,6 +261,8 @@ function normalizeSettings(value, identityApi) {
     var leadMinutes = value.notifications.pregameReminderLeadMinutes;
     if (leadMinutes !== undefined && PREGAME_REMINDER_LEAD_OPTIONS.indexOf(leadMinutes) === -1)
       invalidFields.push("notifications.pregameReminderLeadMinutes");
+    if (value.notifications.quietHours !== undefined && !normalizeQuietHours(value.notifications.quietHours))
+      invalidFields.push("notifications.quietHours");
   }
 
   // An override is optional, complete, and scoped to a current favorite.
@@ -482,6 +513,9 @@ var exported = {
   toggleTeamNotification: toggleTeamNotification,
   notificationSnoozeUntil: notificationSnoozeUntil,
   pregameReminderLeadMinutes: pregameReminderLeadMinutes,
+  normalizeQuietHours: normalizeQuietHours,
+  notificationQuietHours: notificationQuietHours,
+  quietHoursActive: quietHoursActive,
   normalizeTicker: normalizeTicker,
   isSupportedSchema: isSupportedSchema,
   parseSettingsText: parseSettingsText

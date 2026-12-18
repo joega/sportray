@@ -2484,6 +2484,8 @@ Panel {
                 settingsStore: root.settingsStore
                 imageStore: root.logoImageStore
                 notificationService: root.notificationService
+                clockNowMs: root.ambientNowMs
+                gameTimeFormat: root.gameTimeFormat
                 onImplicitHeightChanged: if (root.settingsOpen) root.deferPanelCallback(function() {
                   utilityColumn.forceLayout()
                   root.recalculatePanelHeight()

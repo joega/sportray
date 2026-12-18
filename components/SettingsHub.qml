@@ -15,6 +15,8 @@ Item {
   required property var leagues
   required property var notificationService
   property int settingsRevision: 0
+  property double clockNowMs: Date.now()
+  property string gameTimeFormat: ""
   property string destination: "sports"
   property int sectionCursor: 0
   property int displayCursor: 0
@@ -254,9 +256,11 @@ Item {
       notificationService: root.notificationService
       teams: root.teams
       settingsRevision: root.settingsRevision
+      clockNowMs: root.clockNowMs
+      gameTimeFormat: root.gameTimeFormat
       onSnoozedChanged: if (visible && cursorIndex === snoozeCursor)
         root.deferCallback(root.ensureCursorVisible)
-      onTeamPickerClosed: root.contentFocusRequested()
+      onPickerClosed: root.contentFocusRequested()
     }
 
     TickerSettings {

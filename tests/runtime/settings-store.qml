@@ -8,7 +8,7 @@ ShellRoot {
   property var store: null
   property var watcher: null
   readonly property bool testFavoriteMigration: Quickshell.env("SPORTRAY_TEST_FAVORITE_MIGRATION") === "1"
-  property string stage: Quickshell.env("SPORTRAY_TEST_TEAM_ALERTS_PHASE")
+  property string stage: Quickshell.env("SPORTRAY_TEST_SETTINGS_PHASE")
     || (testFavoriteMigration ? "migration" : "creation")
   property int ticks: 0
 
@@ -48,7 +48,27 @@ ShellRoot {
       }
       if (!root.store.ready || root.store.helperOperation !== "" || root.store.writePending) return
       if (root.watcher.path !== root.store.statePath) { root.fail("watcher path not admitted"); return }
-      if (root.stage === "save-team-alerts" && root.store.loadStatus === "valid") {
+      if (root.stage === "save-quiet-hours" && root.store.loadStatus === "valid") {
+        if (root.store.settings.notifications.quietHours !== undefined
+            || root.store.setNotificationQuietHours(true, 0, 0)
+            || !root.store.setNotificationQuietHours(true, 1350, 390)
+            || !root.store.toggleNotification("gameFinal")) {
+          root.fail("quiet-hours defaults, invalid range, or saved edits")
+          return
+        }
+        root.stage = "quiet-hours-saved"
+      } else if (root.stage === "reload-quiet-hours" && root.store.loadStatus === "valid") {
+        var quiet = root.store.settings.notifications.quietHours
+        if (!quiet || !quiet.enabled || quiet.startMinutes !== 1350 || quiet.endMinutes !== 390
+            || !root.store.setNotificationQuietHours(false, quiet.startMinutes, quiet.endMinutes)) {
+          root.fail("saved quiet hours did not survive restart")
+          return
+        }
+        root.stage = "quiet-hours-disabled"
+      } else if (root.stage === "quiet-hours-saved" || root.stage === "quiet-hours-disabled") {
+        console.log("SETTINGS_TEST " + root.stage)
+        stop()
+      } else if (root.stage === "save-team-alerts" && root.store.loadStatus === "valid") {
         var store = root.store
         if (store.settings.teamNotifications !== undefined
             || !store.setFavoriteTeam("nhl:6", true, "Bruins")

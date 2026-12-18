@@ -28,9 +28,12 @@ class SettingsStoreRuntimeTests(unittest.TestCase):
         self.exercise_metadata_watcher(parent_exists=True, favorite_migration=True)
 
     def test_team_notification_preferences_survive_restart(self):
-        self.exercise_metadata_watcher(parent_exists=True, team_notifications=True)
+        self.exercise_metadata_watcher(parent_exists=True, phases=("save-team-alerts", "reload-team-alerts"))
 
-    def exercise_metadata_watcher(self, parent_exists, favorite_migration=False, team_notifications=False):
+    def test_quiet_hours_survive_restart(self):
+        self.exercise_metadata_watcher(parent_exists=True, phases=("save-quiet-hours", "reload-quiet-hours"))
+
+    def exercise_metadata_watcher(self, parent_exists, favorite_migration=False, phases=()):
         with tempfile.TemporaryDirectory(prefix="sportray-settings-test-") as temporary:
             isolated = Path(temporary)
             fixture_home = isolated / "home"
@@ -78,9 +81,9 @@ class SettingsStoreRuntimeTests(unittest.TestCase):
             captures.mkdir()
             case = ("favorite-migration" if favorite_migration
                     else "existing-parent" if parent_exists else "first-install")
-            if team_notifications:
-                for phase in ("save-team-alerts", "reload-team-alerts"):
-                    environment["SPORTRAY_TEST_TEAM_ALERTS_PHASE"] = phase
+            if phases:
+                for phase in phases:
+                    environment["SPORTRAY_TEST_SETTINGS_PHASE"] = phase
                     self.run_native_case(command, state_file, environment, config_dir, captures, phase, False)
             else:
                 self.run_native_case(command, state_file, environment, config_dir, captures, case, favorite_migration)
@@ -151,7 +154,8 @@ class SettingsStoreRuntimeTests(unittest.TestCase):
                         self.assertEqual(state["followedLeagueIds"], ["mlb"])
                         self.assertTrue(state["notifications"]["enabled"])
                         return
-                    if marker == "team-alerts-saved" and environment.get("SPORTRAY_TEST_TEAM_ALERTS_PHASE") == "save-team-alerts":
+                    phase = environment.get("SPORTRAY_TEST_SETTINGS_PHASE")
+                    if marker == "team-alerts-saved" and phase == "save-team-alerts":
                         state = json.loads(state_file.read_text())
                         self.assertEqual(state["favoriteTeamIds"], ["nhl:6"])
                         self.assertEqual(state["teamNotifications"], {"nhl:6": {
@@ -160,12 +164,20 @@ class SettingsStoreRuntimeTests(unittest.TestCase):
                         }})
                         self.assertFalse(state["notifications"]["scoreChange"])
                         return
-                    if marker == "team-alerts-reset" and environment.get("SPORTRAY_TEST_TEAM_ALERTS_PHASE") == "reload-team-alerts":
+                    if marker == "team-alerts-reset" and phase == "reload-team-alerts":
                         state = json.loads(state_file.read_text())
                         self.assertEqual(state["favoriteTeamIds"], ["nhl:6"])
                         self.assertNotIn("teamNotifications", state)
                         self.assertTrue(state["notifications"]["gameFinal"])
                         self.assertFalse(state["notifications"]["scoreChange"])
+                        return
+                    if (marker, phase) in (("quiet-hours-saved", "save-quiet-hours"),
+                                           ("quiet-hours-disabled", "reload-quiet-hours")):
+                        state = json.loads(state_file.read_text())
+                        self.assertEqual(state["notifications"]["quietHours"], {
+                            "enabled": phase == "save-quiet-hours", "startMinutes": 1350, "endMinutes": 390,
+                        })
+                        self.assertTrue(state["notifications"]["gameFinal"])
                         return
                     if marker not in ("created", "atomic", "changed", "PASS"):
                         continue
