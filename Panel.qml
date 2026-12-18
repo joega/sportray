@@ -3101,6 +3101,8 @@ Panel {
             game: resultsHidden ? SpoilerPresentation.matchup(root.detailState.game) : root.detailState.game
             onGoalSummaryChanged: if (root.detailOpen) root.deferPanelCallback(root.recalculatePanelHeight)
             onPointsLeadersChanged: if (root.detailOpen) root.deferPanelCallback(root.recalculatePanelHeight)
+            onReboundsLeadersChanged: if (root.detailOpen) root.deferPanelCallback(root.recalculatePanelHeight)
+            onAssistsLeadersChanged: if (root.detailOpen) root.deferPanelCallback(root.recalculatePanelHeight)
             seasonRecords: root.detailOpen && !root.spoilerMode
               ? GameDetailModel.pregameSeasonRecords(root.detailState.game, root.standingsState) : null
             onSeasonRecordsChanged: if (root.detailOpen) root.deferPanelCallback(root.recalculatePanelHeight)

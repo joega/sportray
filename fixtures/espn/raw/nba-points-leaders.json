@@ -14,6 +14,10 @@
         "homeAway": "home",
         "score": "100",
         "team": {"id": "11", "displayName": "Indiana Pacers", "shortDisplayName": "Pacers", "abbreviation": "IND"},
+        "statistics": [
+          {"name": "rebounds", "displayValue": "35"},
+          {"name": "assists", "displayValue": "26"}
+        ],
         "leaders": [{
           "name": "points",
           "leaders": [{
@@ -30,18 +34,46 @@
             "athlete": {"id": "4017837", "displayName": "Ivica Zubac", "team": {"id": "11"}},
             "team": {"id": "11"}
           }]
+        }, {
+          "name": "assists",
+          "leaders": [{
+            "displayValue": "9",
+            "value": 9,
+            "athlete": {"id": "4395712", "displayName": "Andrew Nembhard", "team": {"id": "11"}},
+            "team": {"id": "11"}
+          }]
         }]
       }, {
         "id": "22",
         "homeAway": "away",
         "score": "108",
         "team": {"id": "22", "displayName": "Portland Trail Blazers", "shortDisplayName": "Trail Blazers", "abbreviation": "POR"},
+        "statistics": [
+          {"name": "rebounds", "displayValue": "46"},
+          {"name": "assists", "displayValue": "29"}
+        ],
         "leaders": [{
           "name": "points",
           "leaders": [{
             "displayValue": "22",
             "value": 22,
             "athlete": {"id": "4683021", "displayName": "Deni Avdija", "team": {"id": "22"}},
+            "team": {"id": "22"}
+          }]
+        }, {
+          "name": "rebounds",
+          "leaders": [{
+            "displayValue": "10",
+            "value": 10,
+            "athlete": {"id": "4683021", "displayName": "Deni Avdija", "team": {"id": "22"}},
+            "team": {"id": "22"}
+          }]
+        }, {
+          "name": "assists",
+          "leaders": [{
+            "displayValue": "13",
+            "value": 13,
+            "athlete": {"id": "4279888", "displayName": "Ja Morant", "team": {"id": "22"}},
             "team": {"id": "22"}
           }]
         }]

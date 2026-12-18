@@ -18,7 +18,9 @@ var MAX_STANDINGS_GROUPS = 32;
 var MAX_STANDINGS_STATS = 128;
 var MAX_EVENTS = ResponsePolicy ? ResponsePolicy.MAX_EVENTS : 256;
 var MAX_LEADER_CATEGORIES = 16;
-var MAX_POINTS_LEADERS = 16;
+var MAX_LEADERS_PER_CATEGORY = 16;
+var MAX_TEAM_STATISTICS = 32;
+var NBA_LEADER_CATEGORIES = ["points", "rebounds", "assists"];
 
 var LEAGUE_METADATA = {
   nfl: {id: "nfl", displayName: "NFL", sport: "football", slug: "nfl"},
@@ -300,17 +302,27 @@ function broadcastLabels(competition) {
   return labels;
 }
 
-function pointsLeadersFor(competitor, teamId, teamScore, side) {
+function teamStatisticTotal(competitor, categoryName) {
+  if (!Array.isArray(competitor.statistics) || competitor.statistics.length > MAX_TEAM_STATISTICS) return null;
+  var matches = competitor.statistics.filter(function(statistic) {
+    return isRecord(statistic) && statistic.name === categoryName;
+  });
+  if (matches.length !== 1) return null;
+  var total = matches[0].displayValue;
+  return typeof total === "string" && /^\d{1,3}$/.test(total) ? Number(total) : null;
+}
+
+function nbaLeadersFor(competitor, teamId, teamTotal, side, categoryName) {
   if (!Array.isArray(competitor.leaders) || competitor.leaders.length > MAX_LEADER_CATEGORIES
-      || teamScore === null || teamScore <= 0 || teamScore > 999) return [];
+      || teamTotal === null || teamTotal <= 0 || teamTotal > 999) return [];
   var categories = competitor.leaders.filter(function(category) {
-    return isRecord(category) && category.name === "points";
+    return isRecord(category) && category.name === categoryName;
   });
   if (categories.length !== 1) return [];
   var rows = categories[0].leaders;
-  if (!Array.isArray(rows) || !rows.length || rows.length > MAX_POINTS_LEADERS) return [];
+  if (!Array.isArray(rows) || !rows.length || rows.length > MAX_LEADERS_PER_CATEGORY) return [];
 
-  var leaders = [], seen = Object.create(null), points = null;
+  var leaders = [], seen = Object.create(null), leaderValue = null;
   for (var i = 0; i < rows.length; i++) {
     var row = rows[i];
     if (!isRecord(row) || !isRecord(row.athlete) || !isRecord(row.team)
@@ -322,14 +334,14 @@ function pointsLeadersFor(competitor, teamId, teamScore, side) {
         || /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(name)
         || (athlete.team != null && (!isRecord(athlete.team) || providerId(athlete.team.id) !== teamId))) return [];
     name = cleanString(name);
-    if (!name || !Number.isInteger(row.value) || row.value <= 0 || row.value > teamScore
+    if (!name || !Number.isInteger(row.value) || row.value <= 0 || row.value > teamTotal
         || (row.displayValue != null && row.displayValue !== String(row.value))
-        || (points !== null && row.value !== points)) return [];
-    points = row.value;
+        || (leaderValue !== null && row.value !== leaderValue)) return [];
+    leaderValue = row.value;
     seen[id] = true;
-    leaders.push({side: side, name: name, points: points});
+    leaders.push({side: side, name: name, [categoryName]: leaderValue});
   }
-  return points * leaders.length <= teamScore ? leaders : [];
+  return leaderValue * leaders.length <= teamTotal ? leaders : [];
 }
 
 function parseGame(event, leagueId) {
@@ -381,9 +393,13 @@ function parseGame(event, leagueId) {
   if (GameModel) game = GameModel.normalizeGame(game);
   if (leagueId === "nba" && (game.status === "live" || game.status === "intermission" || game.status === "final")) {
     // Each score response replaces the game snapshot, including its leaders.
-    var leaders = pointsLeadersFor(away, awayTeam.providerTeamId, game.awayScore, "away")
-      .concat(pointsLeadersFor(home, homeTeam.providerTeamId, game.homeScore, "home"));
-    if (leaders.length) game.pointsLeaders = leaders;
+    NBA_LEADER_CATEGORIES.forEach(function(categoryName) {
+      var awayTotal = categoryName === "points" ? game.awayScore : teamStatisticTotal(away, categoryName);
+      var homeTotal = categoryName === "points" ? game.homeScore : teamStatisticTotal(home, categoryName);
+      var leaders = nbaLeadersFor(away, awayTeam.providerTeamId, awayTotal, "away", categoryName)
+        .concat(nbaLeadersFor(home, homeTeam.providerTeamId, homeTotal, "home", categoryName));
+      if (leaders.length) game[categoryName + "Leaders"] = leaders;
+    });
   }
   return game;
 }

@@ -2749,6 +2749,9 @@ ShellRoot {
         var sharpe = {displayValue: "22", value: 22, team: {id: "22"},
           athlete: {id: "4432158", displayName: "Shaedon Sharpe", team: {id: "22"}}}
         category.leaders.push(sharpe)
+        var reboundCategory = portland.leaders.find(category => category.name === "rebounds")
+        reboundCategory.leaders.push(Object.assign({}, sharpe, {value: 10, displayValue: "10"}))
+        var assistCategory = portland.leaders.find(category => category.name === "assists")
         var filler = []
         function publish(feed) {
           var result = EspnProvider.parseScoreboardResponse(feed, "nba")
@@ -2761,7 +2764,8 @@ ShellRoot {
         for (var i = 14; i > 0; i--) {
           var start = new Date(Date.parse(game.startTime) - i * 60000).toISOString()
           filler.push(Object.assign({}, game, {id: "nba:leader-fixture-" + i,
-            providerGameId: "leader-fixture-" + i, startTime: start, pointsLeaders: null}))
+            providerGameId: "leader-fixture-" + i, startTime: start,
+            pointsLeaders: null, reboundsLeaders: null, assistsLeaders: null}))
         }
         publish(liveFeed)
         panel.selectDestination("nba")
@@ -2780,6 +2784,8 @@ ShellRoot {
         key(panel, Qt.Key_Return)
         var detail = panel.testDetail
         var section = findChild(detail, "detailPointsLeaders")
+        var reboundSection = findChild(detail, "detailReboundsLeaders")
+        var assistSection = findChild(detail, "detailAssistsLeaders")
         var deniText = "POR · Deni Avdija · 22 PTS"
         var aaronText = "IND · Aaron Nesmith · 22 PTS"
         var sharpeText = "POR · Shaedon Sharpe · 22 PTS"
@@ -2788,41 +2794,63 @@ ShellRoot {
           "Live Details lost a reported tie")
         same(textItem(section, sharpeText).Accessible.name, "POR Shaedon Sharpe, 22 points",
           "Points leader accessible label differs from the visible value")
+        check(reboundSection && textItem(reboundSection, "POR · Deni Avdija · 10 REB")
+          && textItem(reboundSection, "POR · Shaedon Sharpe · 10 REB")
+          && textItem(reboundSection, "IND · Ivica Zubac · 10 REB"), "Live Details lost a reported rebound tie")
+        check(assistSection && textItem(assistSection, "POR · Ja Morant · 13 AST")
+          && textItem(assistSection, "IND · Andrew Nembhard · 9 AST"), "Live Details lost assists leaders")
+        same(textItem(assistSection, "POR · Ja Morant · 13 AST").Accessible.name, "POR Ja Morant, 13 assists")
         capture("nba-leaders-tied")
 
         category.leaders = [Object.assign({}, sharpe, {value: 23, displayValue: "23"})]
+        reboundCategory.leaders = [Object.assign({}, sharpe, {value: 11, displayValue: "11"})]
+        assistCategory.leaders = [Object.assign({}, sharpe, {value: 14, displayValue: "14"})]
         publish(liveFeed)
         settle(panel)
         check(textItem(section, "POR · Shaedon Sharpe · 23 PTS") && textItem(section, aaronText)
           && !textItem(section, deniText) && !textItem(section, sharpeText),
           "A corrected points leader did not replace the previous snapshot")
-        same(detail.focusId, "back", "A points update moved Details focus")
+        check(textItem(reboundSection, "POR · Shaedon Sharpe · 11 REB")
+          && !textItem(reboundSection, "POR · Deni Avdija · 10 REB"), "The new rebound leader did not replace a tie")
+        check(textItem(assistSection, "POR · Shaedon Sharpe · 14 AST")
+          && !textItem(assistSection, "POR · Ja Morant · 13 AST"), "The new assists leader did not replace a previous leader")
+        same(detail.focusId, "back", "A leaders update moved Details focus")
         portland.leaders = []
         publish(liveFeed)
         settle(panel)
         check(section.visible && detail.pointsLeaders.length === 1 && textItem(section, aaronText),
           "Missing data on one team erased the other team's verified leader")
+        check(detail.reboundsLeaders.length === 1 && textItem(reboundSection, "IND · Ivica Zubac · 10 REB")
+          && detail.assistsLeaders.length === 1 && textItem(assistSection, "IND · Andrew Nembhard · 9 AST"),
+          "Missing data on one team erased the other team's rebound or assist leader")
         live.competitors.find(team => team.homeAway === "home").leaders = []
         publish(liveFeed)
         settle(panel)
-        check(!section.visible && detail.pointsLeaders === null, "Missing data left old points leaders visible")
+        check(!section.visible && !reboundSection.visible && !assistSection.visible
+          && detail.pointsLeaders === null && detail.reboundsLeaders === null && detail.assistsLeaders === null,
+          "Missing data left old leaders visible")
 
         publish(finalFeed)
         settle(panel)
         check(detail.finalPresentation && section.visible && textItem(section, deniText) && textItem(section, aaronText),
           "Final Details did not show each team's leader")
+        check(textItem(reboundSection, "POR · Deni Avdija · 10 REB")
+          && textItem(assistSection, "POR · Ja Morant · 13 AST"), "Final Details did not refresh the leader categories")
         capture("nba-leaders-final")
         store.setSpoilerMode(true)
         settle(panel)
-        check(detail.resultsHidden && !section.visible && detail.pointsLeaders === null && !detail.game.pointsLeaders,
-          "Spoiler mode exposed points leader data")
+        check(detail.resultsHidden && !section.visible && !reboundSection.visible && !assistSection.visible
+          && !detail.game.pointsLeaders && !detail.game.reboundsLeaders && !detail.game.assistsLeaders,
+          "Spoiler mode exposed leader data")
         capture("nba-leaders-hidden")
         naturalKey(panel, Qt.Key_Down)
         same(detail.focusId, "reveal", "Points leaders displaced the Reveal action")
         naturalKey(panel, Qt.Key_Return)
-        check(section.visible && textItem(section, deniText), "Reveal did not restore points leaders")
+        check(textItem(section, deniText) && textItem(reboundSection, "POR · Deni Avdija · 10 REB")
+          && textItem(assistSection, "POR · Ja Morant · 13 AST"), "Reveal did not restore the leader categories")
         naturalKey(panel, Qt.Key_Return)
-        check(!section.visible, "Hide result did not clear points leaders")
+        check(!section.visible && !reboundSection.visible && !assistSection.visible,
+          "Hide result did not clear the leader categories")
         // Restore the originating live group before checking its precise row geometry.
         liveFeed = JSON.parse(JSON.stringify(finalFeed))
         liveFeed.events[0].competitions[0].status = live.status

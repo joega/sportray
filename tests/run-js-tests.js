@@ -2372,6 +2372,53 @@ test("Invalid ESPN NBA points rows leave the team scores and other leader intact
   assert.equal(espn.parseScoreboardResponse(payload, "nba").games[0].pointsLeaders, undefined);
 });
 
+test("ESPN NBA rebounds and assists validate team totals independently of points", () => {
+  const payload = readEspnFixture("nba-points-leaders");
+  const [competition] = payload.events[0].competitions;
+  const [home, away] = competition.competitors;
+  const parse = (league = "nba") => {
+    const result = espn.parseScoreboardResponse(payload, league);
+    assert.deepEqual(result.errors, []);
+    return result.games[0];
+  };
+  const deni = {side: "away", name: "Deni Avdija", rebounds: 10};
+  const ivica = {side: "home", name: "Ivica Zubac", rebounds: 10};
+  const ja = {side: "away", name: "Ja Morant", assists: 13};
+  const andrew = {side: "home", name: "Andrew Nembhard", assists: 9};
+  assert.deepEqual(parse().reboundsLeaders, [deni, ivica]);
+  assert.deepEqual(parse().assistsLeaders, [ja, andrew]);
+  assert.equal(parse("mens-college-basketball").reboundsLeaders, undefined);
+  assert.equal(parse("mens-college-basketball").assistsLeaders, undefined);
+
+  competition.status.type = {name: "STATUS_IN_PROGRESS", state: "in"};
+  const homeRebounds = home.leaders.find(category => category.name === "rebounds").leaders;
+  homeRebounds.push({...homeRebounds[0], athlete: home.leaders[0].leaders[0].athlete});
+  assert.deepEqual(parse().reboundsLeaders, [deni, ivica, {side: "home", name: "Aaron Nesmith", rebounds: 10}]);
+
+  const assists = away.leaders.find(category => category.name === "assists").leaders;
+  assists[0] = {...assists[0], value: 14, displayValue: "14"};
+  assert.deepEqual(parse().assistsLeaders, [{...ja, assists: 14}, andrew]);
+
+  const homeTotal = home.statistics.find(statistic => statistic.name === "rebounds");
+  homeTotal.displayValue = "19";
+  assert.deepEqual(parse().reboundsLeaders, [deni], "Two tied leaders cannot exceed the team rebound total");
+  const awayTotal = away.statistics.find(statistic => statistic.name === "assists");
+  awayTotal.displayValue = "12";
+  assert.deepEqual(parse().assistsLeaders, [andrew], "An assists count cannot exceed the team assists total");
+  assert.equal(parse().pointsLeaders.length, 2);
+
+  delete home.statistics;
+  assert.equal(parse().assistsLeaders, undefined);
+  assert.deepEqual(parse().reboundsLeaders, [deni]);
+  away.statistics.push(away.statistics[0]);
+  assert.equal(parse().reboundsLeaders, undefined, "Ambiguous team rebound totals are withheld");
+  assert.equal(parse().pointsLeaders.length, 2);
+
+  competition.status.type = {name: "STATUS_SCHEDULED", state: "pre"};
+  assert.equal(parse().reboundsLeaders, undefined);
+  assert.equal(parse().assistsLeaders, undefined);
+});
+
 function fixtureRecentForm(league) {
   const provider = require("../providers/UpcomingScheduleProvider.js");
   const freshness = Date.parse("2026-11-24T17:36:00Z");

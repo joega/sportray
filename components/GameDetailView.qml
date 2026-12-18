@@ -103,8 +103,11 @@ Item {
   readonly property var linesData: root.detail.lines
   readonly property var goalSummary: !root.resultsHidden && root.detail.league === "nhl"
     && (root.livePresentation || root.finalPresentation) ? root.game?.goalSummary || null : null
-  readonly property var pointsLeaders: !root.resultsHidden && root.detail.league === "nba"
-    && (root.livePresentation || root.finalPresentation) ? root.game?.pointsLeaders || null : null
+  readonly property bool showNbaLeaders: !root.resultsHidden && root.detail.league === "nba"
+    && (root.livePresentation || root.finalPresentation)
+  readonly property var pointsLeaders: root.showNbaLeaders ? root.game?.pointsLeaders || null : null
+  readonly property var reboundsLeaders: root.showNbaLeaders ? root.game?.reboundsLeaders || null : null
+  readonly property var assistsLeaders: root.showNbaLeaders ? root.game?.assistsLeaders || null : null
   readonly property var statsData: root.detail.stats
   readonly property var situationData: root.detail.situation
   readonly property var oddsData: root.showBettingOdds ? root.detail.odds : null
@@ -382,6 +385,41 @@ Item {
     }
   }
 
+  component NbaLeadersGroup: DetailGroup {
+    id: group
+    required property string heading
+    required property string category
+    required property string abbreviation
+    required property var leaders
+    visible: group.leaders !== null
+
+    Text {
+      text: group.heading
+      textFormat: Text.PlainText
+      color: visual.ink
+      font.family: Typography.family
+      font.pixelSize: Commons.Style.font.bodySmall
+      font.weight: Font.DemiBold
+    }
+
+    Repeater {
+      model: group.leaders ?? []
+      Text {
+        required property var modelData
+        readonly property string team: root.teamLabel(root.detail.participants[modelData.side === "away" ? 0 : 1])
+        readonly property int count: modelData[group.category]
+        width: parent.width
+        text: team + " · " + modelData.name + " · " + count + " " + group.abbreviation
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        color: visual.ink
+        font.family: Typography.family
+        font.pixelSize: Commons.Style.font.bodySmall
+        Accessible.name: team + " " + modelData.name + ", " + count + " " + group.category
+      }
+    }
+  }
+
   Flickable {
     id: detailScroll
     anchors.fill: parent
@@ -527,36 +565,31 @@ Item {
         }
       }
 
-      DetailGroup {
+      NbaLeadersGroup {
         objectName: "detailPointsLeaders"
         width: parent.width
-        visible: root.pointsLeaders !== null
+        heading: "Points leaders"
+        category: "points"
+        abbreviation: "PTS"
+        leaders: root.pointsLeaders
+      }
 
-        Text {
-          text: "Points leaders"
-          textFormat: Text.PlainText
-          color: visual.ink
-          font.family: Typography.family
-          font.pixelSize: Commons.Style.font.bodySmall
-          font.weight: Font.DemiBold
-        }
+      NbaLeadersGroup {
+        objectName: "detailReboundsLeaders"
+        width: parent.width
+        heading: "Rebound leaders"
+        category: "rebounds"
+        abbreviation: "REB"
+        leaders: root.reboundsLeaders
+      }
 
-        Repeater {
-          model: root.pointsLeaders ?? []
-          Text {
-            required property var modelData
-            width: parent.width
-            text: root.teamLabel(root.detail.participants[modelData.side === "away" ? 0 : 1])
-              + " · " + modelData.name + " · " + modelData.points + " PTS"
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
-            color: visual.ink
-            font.family: Typography.family
-            font.pixelSize: Commons.Style.font.bodySmall
-            Accessible.name: root.teamLabel(root.detail.participants[modelData.side === "away" ? 0 : 1])
-              + " " + modelData.name + ", " + modelData.points + " points"
-          }
-        }
+      NbaLeadersGroup {
+        objectName: "detailAssistsLeaders"
+        width: parent.width
+        heading: "Assist leaders"
+        category: "assists"
+        abbreviation: "AST"
+        leaders: root.assistsLeaders
       }
 
       DetailGroup {
