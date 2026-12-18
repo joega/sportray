@@ -2,6 +2,29 @@
 
 All notable changes to Sportray are documented here.
 
+## 1.1.0
+
+- Open the right matchup and date from a game alert. Choose how early pregame
+  reminders arrive, customize alerts per favorite team, and pause notifications
+  with timed snooze or scheduled quiet hours while scores continue updating.
+- Open Game details directly from Upcoming and Recent results. Back restores
+  the selected matchup, scroll position, and keyboard focus.
+- See NHL and NBA season records and recent form when the data is available.
+  Follow NHL goals and NBA points, rebounds, and assists leaders in live and
+  final games using the existing scoreboard.
+- Choose spoiler mode or hide betting odds. Spoiler mode covers results across
+  the popup, ticker, and alerts, with a reveal action for individual games.
+- Reorder favorites and follow the desktop's time format and system locale.
+  First-run guidance and larger-text layouts make favorites and league setup
+  easier to reach.
+- Reopen loaded favorite schedules across restarts. The agenda identifies
+  retained coverage and preserves the shared eight-request load allowance.
+  Persistent team logos warm in the background.
+- Recover the live slate after display removal and keep the Scores popup clear
+  of the bottom ticker at larger text sizes.
+- Open **Settings → Status** to see when a league last updated, why it's
+  waiting, and whether the desktop accepted a test notification.
+
 ## 1.0.0
 
 - Switch favorite teams in **Following** and jump straight to their
