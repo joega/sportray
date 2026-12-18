@@ -3652,6 +3652,50 @@ test("NHL provider maps live and intermission clock states", () => {
   assert.equal(intermission.clock, "00:00");
 });
 
+test("NHL scoreboard projects complete snapshots and distinguishes overtime from shootouts", () => {
+  const [final] = readRawFixture("goal-summary").games;
+  const summary = (event) => nhl.parseScoreResponse({games: [event]}).games[0].goalSummary;
+  const [first, second, winner] = final.goals;
+  const expected = [
+    {side: "away", scorer: "Sidney Crosby", periodLabel: "2nd", time: "14:23"},
+    {side: "home", scorer: "Jeffrey Viel", periodLabel: "3rd", time: "10:18"}
+  ];
+  assert.deepEqual(summary(final), {goals: expected, shootoutWinner: "away"});
+
+  const live = {...final, gameState: "LIVE", awayTeam: {...final.awayTeam, score: 1}, goals: [first, second]};
+  delete live.gameOutcome;
+  assert.deepEqual(summary(live), {goals: expected, shootoutWinner: null});
+  const corrected = {...first, firstName: null, name: {default: "B. Rust"}};
+  const restoredScore = {...live, homeTeam: {...live.homeTeam, score: 0}, goals: [corrected]};
+  assert.deepEqual(summary(restoredScore), {goals: [{...expected[0], scorer: "B. Rust"}], shootoutWinner: null});
+  assert.equal(summary({...live, gameState: "FUT"}), undefined);
+
+  const overtime = {...winner, period: 4, periodDescriptor: {number: 4, periodType: "OT"}, timeInPeriod: "03:38"};
+  assert.deepEqual(summary({...final, gameOutcome: {lastPeriodType: "OT"}, goals: [first, second, overtime]}), {
+    goals: [...expected, {side: "away", scorer: "S. Crosby", periodLabel: "OT", time: "03:38"}],
+    shootoutWinner: null
+  });
+});
+
+test("Incomplete or invalid NHL goals leave the scoreboard game intact", () => {
+  const [final] = readRawFixture("goal-summary").games;
+  const [first, second, winner] = final.goals;
+  const invalid = [
+    undefined, [], [first, winner], [second, first, winner], [first, first, second, winner],
+    [{...first, teamAbbrev: "BOS"}, second, winner],
+    [{...first, timeInPeriod: "99:73"}, second, winner],
+    [{...first, firstName: null, name: {default: "Invalid\u0000Scorer"}}, second, winner],
+    [first, second, {...winner, timeInPeriod: "01:00"}],
+    Array(33).fill(first)
+  ];
+  invalid.forEach((goals) => {
+    const parsed = nhl.parseScoreResponse({games: [{...final, goals}]});
+    assert.deepEqual(parsed.errors, []);
+    assert.equal(parsed.games[0].awayScore, 2);
+    assert.equal(parsed.games[0].goalSummary, undefined);
+  });
+});
+
 test("NHL provider maps final, postponed, and canceled schedule states", () => {
   const final = nhl.parseScoreResponse(readRawFixture("final")).games[0];
   assertNormalizedGame(final);

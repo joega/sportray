@@ -255,6 +255,10 @@ Spoiler mode hides these results, and opening Details adds no schedule requests.
 Live details put the score and current situation first; completed games show
 the result before their scoring breakdown and stats. The shared detail scoreboard
 keeps team identity and scores consistent with upcoming matchups; scoring, situation, and stats use separate readable groups.
+Live and final NHL details list goals with the scorer, team, period, and elapsed
+time when the loaded scoreboard covers every goal. A shootout winner is listed
+separately. Spoiler mode hides the summary until you reveal that game. The
+summary updates with the regular scoreboard and adds no provider requests.
 
 Open details follow the existing score feed, preserving scroll and action focus
 as data updates. An update message identifies retained scores if a request fails

@@ -101,6 +101,8 @@ Item {
   }
 
   readonly property var linesData: root.detail.lines
+  readonly property var goalSummary: !root.resultsHidden && root.detail.league === "nhl"
+    && (root.livePresentation || root.finalPresentation) ? root.game?.goalSummary || null : null
   readonly property var statsData: root.detail.stats
   readonly property var situationData: root.detail.situation
   readonly property var oddsData: root.showBettingOdds ? root.detail.odds : null
@@ -475,6 +477,51 @@ Item {
           font.pixelSize: Commons.Style.font.subtitle
           font.weight: Font.DemiBold
           wrapMode: Text.WordWrap
+        }
+      }
+
+      DetailGroup {
+        objectName: "detailGoalSummary"
+        width: parent.width
+        visible: root.goalSummary !== null
+
+        Text {
+          text: "Goals"
+          textFormat: Text.PlainText
+          color: visual.ink
+          font.family: Typography.family
+          font.pixelSize: Commons.Style.font.bodySmall
+          font.weight: Font.DemiBold
+        }
+
+        Repeater {
+          model: root.goalSummary?.goals ?? []
+          Text {
+            required property var modelData
+            width: parent.width
+            text: modelData.periodLabel + " " + modelData.time + " · "
+              + root.teamLabel(root.detail.participants[modelData.side === "away" ? 0 : 1])
+              + " · " + modelData.scorer
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            color: visual.ink
+            font.family: Typography.family
+            font.pixelSize: Commons.Style.font.bodySmall
+          }
+        }
+
+        Text {
+          width: parent.width
+          visible: text !== ""
+          text: root.goalSummary?.shootoutWinner
+            ? root.teamLabel(root.detail.participants[root.goalSummary.shootoutWinner === "away" ? 0 : 1]) + " won shootout"
+            : ""
+          textFormat: Text.PlainText
+          wrapMode: Text.Wrap
+          color: visual.ink
+          font.family: Typography.family
+          font.pixelSize: Commons.Style.font.bodySmall
+          font.weight: Font.DemiBold
         }
       }
 

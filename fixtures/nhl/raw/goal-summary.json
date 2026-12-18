@@ -1,0 +1,47 @@
+{
+  "games": [
+    {
+      "id": 2026020516,
+      "startTimeUTC": "2026-12-12T20:30:00Z",
+      "gameState": "OFF",
+      "gameScheduleState": "OK",
+      "periodDescriptor": {"number": 5, "periodType": "SO"},
+      "gameOutcome": {"lastPeriodType": "SO"},
+      "awayTeam": {"id": 5, "commonName": {"default": "Penguins"}, "abbrev": "PIT", "score": 2},
+      "homeTeam": {"id": 14, "commonName": {"default": "Lightning"}, "abbrev": "TBL", "score": 1},
+      "goals": [
+        {
+          "period": 2,
+          "periodDescriptor": {"number": 2, "periodType": "REG"},
+          "timeInPeriod": "14:23",
+          "firstName": {"default": "Sidney"},
+          "lastName": {"default": "Crosby"},
+          "name": {"default": "S. Crosby"},
+          "teamAbbrev": "PIT",
+          "awayScore": 1,
+          "homeScore": 0
+        },
+        {
+          "period": 3,
+          "periodDescriptor": {"number": 3, "periodType": "REG"},
+          "timeInPeriod": "10:18",
+          "firstName": {"default": "Jeffrey"},
+          "lastName": {"default": "Viel"},
+          "name": {"default": "J. Viel"},
+          "teamAbbrev": "TBL",
+          "awayScore": 1,
+          "homeScore": 1
+        },
+        {
+          "period": 5,
+          "periodDescriptor": {"number": 5, "periodType": "SO"},
+          "timeInPeriod": "00:00",
+          "name": {"default": "S. Crosby"},
+          "teamAbbrev": "PIT",
+          "awayScore": 2,
+          "homeScore": 1
+        }
+      ]
+    }
+  ]
+}

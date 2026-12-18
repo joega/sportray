@@ -2643,6 +2643,92 @@ ShellRoot {
         same(agendaRequestCounts(), requests, "Opening Details, changing spoiler mode or Back requested provider data")
       }
 
+      function checkNhlGoals(panel) {
+        var finalEvent = root.readJson("goal-summary.json").games[0]
+        var liveEvent = Object.assign({}, finalEvent, {gameState: "LIVE", gameOutcome: null,
+          periodDescriptor: {number: 3, periodType: "REG"}, clock: {timeRemaining: "08:15", running: true},
+          awayTeam: Object.assign({}, finalEvent.awayTeam, {score: 1}), goals: finalEvent.goals.slice(0, 2)})
+        var filler = []
+        function publish(event) {
+          var result = NhlProvider.parseScoreResponse({games: [event]})
+          check(result.errors.length === 0 && result.games.length === 1, "NHL fixture failed to parse")
+          fetch.leagueStates = [{leagueId: "nhl", games: filler.concat(result.games),
+            hasData: true, lastSuccessAt: root.sample.now}]
+          return result.games[0]
+        }
+        var liveGame = publish(liveEvent)
+        for (var i = 14; i > 0; i--) {
+          var start = new Date(Date.parse(liveGame.startTime) - i * 60000).toISOString()
+          filler.push(Object.assign({}, liveGame, {id: "nhl:goal-fixture-" + i,
+            providerGameId: "goal-fixture-" + i, startTime: start, goalSummary: null}))
+        }
+        publish(liveEvent)
+        panel.selectDestination("nhl")
+        settle(panel)
+        var index = panel.displayRows.findIndex(function(row) { return row.game && row.game.id === liveGame.id })
+        check(index >= 0, "The NHL Scores slate is missing the game")
+        panel.setSelectedRow(index)
+        panel.testList.positionViewAtIndex(index, ListView.Center)
+        settle(panel)
+        var rowId = panel.selectedRowId
+        var y = rowViewportY(panel, rowId)
+        var date = panel.selectedDateKey
+        check(panel.testList.contentY > panel.testList.originY, "The NHL Scores slate did not scroll")
+        var requests = agendaRequestCounts()
+        var standings = table.loadCalls + table.refreshCalls
+        key(panel, Qt.Key_Return)
+        var detail = panel.testDetail
+        var section = findChild(detail, "detailGoalSummary")
+        var original = "2nd 14:23 · PIT · Sidney Crosby"
+        var second = "3rd 10:18 · TBL · Jeffrey Viel"
+        check(detail.visible && section && section.visible && textItem(section, original) && textItem(section, second),
+          "Live Details did not show both goals")
+        capture("nhl-goals-live")
+
+        var revised = Object.assign({}, liveEvent.goals[0], {
+          firstName: {default: "Bryan"}, lastName: {default: "Rust"}})
+        publish(Object.assign({}, liveEvent, {goals: [revised],
+          homeTeam: Object.assign({}, liveEvent.homeTeam, {score: 0})}))
+        settle(panel)
+        var correction = "2nd 14:23 · PIT · Bryan Rust"
+        check(textItem(section, correction) && !textItem(section, original) && !textItem(section, second),
+          "A corrected scorer or rescinded goal remained in the live summary")
+        same(detail.focusId, "back", "A live score update moved Details focus")
+
+        publish(Object.assign({}, liveEvent, {goals: liveEvent.goals.slice(0, 1)}))
+        settle(panel)
+        check(!section.visible && detail.goalSummary === null, "An incomplete list remained visible after a poll")
+        publish(liveEvent)
+        store.setSpoilerMode(true)
+        settle(panel)
+        check(!section.visible && detail.goalSummary === null && !detail.game.goalSummary,
+          "Spoiler mode leaked scorer data into the Details view")
+        capture("nhl-goals-hidden")
+        naturalKey(panel, Qt.Key_Down)
+        same(detail.focusId, "reveal", "Goal rows displaced the Reveal action")
+        naturalKey(panel, Qt.Key_Return)
+        check(section.visible && textItem(section, original), "Reveal did not restore the goal summary")
+        naturalKey(panel, Qt.Key_Return)
+        check(!section.visible, "Hide result did not clear the goal summary")
+        store.setSpoilerMode(false)
+        settle(panel)
+        naturalKey(panel, Qt.Key_Escape)
+        same(panel.selectedDateKey, date, "Back changed the date")
+        same(panel.selectedRowId, rowId, "Back changed the game")
+        check(Math.abs(rowViewportY(panel, rowId) - y) < 1 && panel.testCatcher.activeFocus,
+          "Back did not restore scroll and focus")
+        key(panel, Qt.Key_Return)
+        publish(finalEvent)
+        settle(panel)
+        check(detail.finalPresentation && section.visible && textItem(section, "PIT won shootout"),
+          "A final scoreboard update did not label the shootout winner")
+        check(detail.goalSummary.goals.length === 2 && !textItem(section, "Shootout 00:00 · PIT · S. Crosby"),
+          "The placeholder shootout clock was shown as a goal")
+        capture("nhl-goals-final")
+        same(agendaRequestCounts(), requests, "Goal presentation requested provider data")
+        same(table.loadCalls + table.refreshCalls, standings, "Goal presentation requested standings")
+      }
+
       function run() {
         var panel = null
         try {
@@ -2669,6 +2755,8 @@ ShellRoot {
           var flow = Quickshell.env("SPORTRAY_UI_FLOW")
           if (flow === "season-records" || flow === "recent-form")
             root.sample = Object.assign({}, root.sample, {dateKey: "2026-11-24", now: "2026-11-24T22:00:00Z"})
+          if (flow === "nhl-goals")
+            root.sample = Object.assign({}, root.sample, {dateKey: "2026-12-12", now: "2026-12-12T22:15:00Z"})
           if (flow === "first-run") {
             checkFirstRun(component)
             Qt.quit()
@@ -2681,6 +2769,13 @@ ShellRoot {
           panel.observedTodayDateKey = root.sample.dateKey
           settle(panel)
           same(panel.activeDestination, "following")
+          if (flow === "nhl-goals") {
+            checkNhlGoals(panel)
+            console.log("NHL_GOALS_UI_PASS " + root.uiCase.name)
+            panel.destroy()
+            Qt.quit()
+            return
+          }
           if (flow === "recent-form") {
             checkRecentForm(panel)
             console.log("RECENT_FORM_UI_PASS " + root.uiCase.name)

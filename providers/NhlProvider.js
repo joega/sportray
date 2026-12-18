@@ -14,6 +14,7 @@ var NHL_SCORE_PATH = "/v1/score";
 var NHL_STANDINGS_PATH = "/v1/standings";
 var NHL_SITE_URL = "https://www.nhl.com";
 var MAX_EVENTS = ResponsePolicy ? ResponsePolicy.MAX_EVENTS : 256;
+var MAX_GOAL_ROWS = 32;
 
 // The standings endpoint identifies teams by triCode, while favorites use the
 // numeric IDs from the bounded current-roster catalog. Keep this map explicit
@@ -267,6 +268,59 @@ function parseGame(event) {
   return game;
 }
 
+function scorerName(value) {
+  if (!isRecord(value) || typeof value.default !== "string" || value.default.length > 80
+      || /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(value.default)) return null;
+  return cleanString(value.default);
+}
+
+function goalSummary(event, game) {
+  if (game.status !== "live" && game.status !== "intermission" && game.status !== "final") return null;
+  if (!Array.isArray(event.goals) || !event.goals.length || event.goals.length > MAX_GOAL_ROWS) return null;
+
+  var away = game.awayTeam.abbreviation, home = game.homeTeam.abbreviation;
+  if (!away || !home || away === home) return null;
+  var awayScore = 0, homeScore = 0, lastPeriod = 0, lastTime = "", shootoutWinner = null;
+  var goals = [];
+  // The feed has no goal event ID. Validate each running score and use the
+  // latest complete snapshot so corrections replace earlier rows.
+  for (var i = 0; i < event.goals.length; i++) {
+    var row = event.goals[i];
+    if (!isRecord(row) || !isRecord(row.periodDescriptor)) return null;
+    var descriptor = row.periodDescriptor;
+    var period = descriptor.number, kind = descriptor.periodType, time = row.timeInPeriod;
+    if (!Number.isInteger(period) || period < 1 || period > 20 || row.period !== period
+        || period < lastPeriod || typeof time !== "string" || !/^(?:(?:0\d|1\d):[0-5]\d|20:00)$/.test(time)
+        || (period === lastPeriod && time < lastTime)
+        || (row.teamAbbrev !== away && row.teamAbbrev !== home)) return null;
+
+    var side = row.teamAbbrev === away ? "away" : "home";
+    if (kind === "SO") {
+      // The feed records a single deciding score, with no meaningful clock.
+      if (i !== event.goals.length - 1 || game.status !== "final" || period !== 5 || time !== "00:00"
+          || !isRecord(event.gameOutcome) || event.gameOutcome.lastPeriodType !== "SO"
+          || awayScore !== homeScore) return null;
+      shootoutWinner = side;
+    } else {
+      if (!(kind === "REG" && period <= 3) && !(kind === "OT" && period > 3)) return null;
+      var first = scorerName(row.firstName), last = scorerName(row.lastName);
+      var scorer = first && last ? first + " " + last : scorerName(row.name);
+      if (!scorer) return null;
+      goals.push({side: side, scorer: scorer, periodLabel: period <= 4 ? periodLabel(descriptor)
+        : (period - 3) + "OT", time: time});
+    }
+
+    if (side === "away") awayScore++;
+    else homeScore++;
+    if (row.awayScore !== awayScore || row.homeScore !== homeScore) return null;
+    lastPeriod = period;
+    lastTime = time;
+  }
+  if (awayScore !== game.awayScore || homeScore !== game.homeScore
+      || (game.status === "final" && event.gameOutcome?.lastPeriodType === "SO" && !shootoutWinner)) return null;
+  return {goals: goals, shootoutWinner: shootoutWinner};
+}
+
 function parseScoreResponse(payload) {
   var result = {games: [], errors: []};
   if (!isRecord(payload) || !Array.isArray(payload.games)) {
@@ -284,6 +338,8 @@ function parseScoreResponse(payload) {
       result.errors.push({index: index, code: "invalid-game"});
       return;
     }
+    var summary = goalSummary(event, game);
+    if (summary) game.goalSummary = summary;
     result.games.push(game);
   });
   return result;

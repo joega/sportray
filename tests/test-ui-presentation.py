@@ -180,6 +180,8 @@ def stage(base, case):
         for source, name in (("nhl-vgk-2026-11.json", "form-nhl.json"),
                              ("nba-bos-2027-regular.json", "form-nba.json")):
             shutil.copy2(ROOT / "fixtures/upcoming" / source, config / name)
+    if env.get("SPORTRAY_UI_FLOW") == "nhl-goals":
+        shutil.copy2(ROOT / "fixtures/nhl/raw/goal-summary.json", config / "goal-summary.json")
     theme = config / "theme"
     theme.mkdir()
     shutil.copy2(SHELL.parent / "themes" / case["theme"] / "colors.toml", theme / "colors.toml")
@@ -208,10 +210,11 @@ class UiPresentationTests(unittest.TestCase):
         self.assertTrue(cases, "Unknown SPORTRAY_UI_CASE")
         flow = os.environ.get("SPORTRAY_UI_FLOW", "")
         self.assertIn(flow, ("", "spoilers", "team-notifications", "quiet-hours", "first-run",
-                             "season-records", "recent-form"))
+                             "season-records", "recent-form", "nhl-goals"))
         prefix = {"": "ui-", "spoilers": "spoiler-ui-", "team-notifications": "team-notifications-ui-",
                   "quiet-hours": "quiet-hours-ui-", "first-run": "first-run-ui-",
-                  "season-records": "season-records-ui-", "recent-form": "recent-form-ui-"}[flow]
+                  "season-records": "season-records-ui-", "recent-form": "recent-form-ui-",
+                  "nhl-goals": "nhl-goals-ui-"}[flow]
         for case in cases:
             with self.subTest(case=case["name"]), tempfile.TemporaryDirectory(prefix="sportray-ui-test-") as temporary:
                 base = Path(temporary)
@@ -250,7 +253,11 @@ class UiPresentationTests(unittest.TestCase):
                 for forbidden in ("UI_PRESENTATION_FAIL", "TypeError:", "ReferenceError:",
                                   "Binding loop detected", "Error loading configuration", "Unable to assign [undefined]"):
                     self.assertNotIn(forbidden, transcript, transcript)
-                if flow == "recent-form":
+                if flow == "nhl-goals":
+                    self.assertIn("NHL_GOALS_UI_PASS " + case["name"], transcript, transcript)
+                    self.assertFalse((base / "browser.log").exists(), "Goals launched a browser")
+                    names = ("nhl-goals-live", "nhl-goals-hidden", "nhl-goals-final")
+                elif flow == "recent-form":
                     self.assertIn("RECENT_FORM_UI_PASS " + case["name"], transcript, transcript)
                     self.assertFalse((base / "browser.log").exists(), "Recent form launched a browser")
                     names = ("nhl-recent-form", "nba-recent-form", "recent-form-hidden")
