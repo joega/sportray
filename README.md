@@ -105,7 +105,10 @@ your favorite teams. Each matchup appears once, even when both teams are favorit
 Filter by team or browse 35-day ranges. **View day** opens the game's league and
 date. Back restores the agenda's view, filter, and selected game.
 
-The agenda opens from cached schedules. Select **Load schedules** to use up to
+The agenda opens from cached schedules. Up to eight loaded favorite-team
+windows are saved locally between restarts. A complete matching window stays
+fresh for 15 minutes. Older windows and overlapping date ranges can supply
+retained games for up to seven days. Select **Load schedules** to use up to
 eight agenda requests during the open popup. The allowance carries across team
 filters, date ranges, and both agenda views. **Coverage** shows which teams are
 loaded, partial, retained, unavailable, or still unloaded.
@@ -192,7 +195,8 @@ Focus a card and press Tab or Right to reach **Details**.
 
 The global calendar loads only the selected day, with at most one request per
 followed league. Team schedules load a 35-day window. Both reuse recent results
-during the shell session. Providers may publish only part of a season, especially
+during the shell session, and favorite-team windows can also reopen from the
+local cache. Providers may publish only part of a season, especially
 playoffs and college schedules. Coverage notices label incomplete schedules. An unmarked date does not prove there are no games;
 unannounced start times show **Time TBD**. Failed updates identify retained data.
 **Details** expands coverage or update information inline; **Retry** is available
@@ -409,9 +413,9 @@ omarchy plugin remove io.github.joega.sportray
 Removal leaves preferences at
 `~/.local/state/omarchy/settings/sportray.json`, so reinstalling keeps your setup.
 Remove that file separately for a preference reset. Cached logos in
-`~/.cache/sportray/logos` and any older Calendar cache in
-`~/.cache/sportray/calendar` also remain. Team calendar results stay only for the
-shell session.
+`~/.cache/sportray/logos`, saved favorite schedules in
+`~/.cache/sportray/calendar/favorites-agenda.json`, and any older Calendar
+cache in the same directory also remain.
 
 ## Troubleshooting
 

@@ -8,4 +8,5 @@ internal LogoImageStore LogoImageStore.qml
 internal PollScheduler PollScheduler.qml
 internal CalendarFetch CalendarFetch.qml
 internal CalendarDiskCache CalendarDiskCache.qml
+internal FavoriteAgendaDiskCache FavoriteAgendaDiskCache.qml
 internal LeagueFetch LeagueFetch.qml

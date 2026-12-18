@@ -83,6 +83,8 @@ Item {
   property string upcomingLastSuccessAt: ""
   property string upcomingProcessLeague: ""
   property var upcomingCache: ({})
+  property var agendaDiskCache: null
+  readonly property var savedFavoriteAgendaCache: root.agendaDiskCache ? root.agendaDiskCache.records : null
   property var upcomingCacheOrder: []
   readonly property int upcomingCacheLimit: 8
   readonly property int upcomingCacheTtlMs: 15 * 60 * 1000
@@ -116,9 +118,15 @@ Item {
   }
 
   function upcomingCached(plan) {
-    var hit = root.upcomingCache[root.upcomingKey(plan)]
+    var hit = root.upcomingCache[root.upcomingKey(plan)] || root.savedUpcoming(plan)
     var age = hit ? Date.now() - hit.updatedAtMs : -1
     return hit && age >= 0 && age < hit.ttlMs ? hit.state : null
+  }
+
+  function savedUpcoming(plan) {
+    if (root.favoriteTeamIds.indexOf(plan.teamId) === -1) return null
+    return FavoriteAgenda.savedRecordFor(plan.teamId, plan.startDate, plan.endDate,
+      root.savedFavoriteAgendaCache, Date.now())
   }
 
   function requestFavoriteAgenda(owner, startDate, endDate, filterId) {
@@ -132,7 +140,8 @@ Item {
     var now = Date.now()
     var plans = FavoriteAgenda.admit({favoriteTeamIds: root.favoriteTeamIds, enabledLeagues: root.enabledLeagues,
       catalog: root.upcomingCatalogTeams, filterId: filterId, startDate: startDate, endDate: endDate,
-      windows: windows, sharedCache: root.upcomingCache, nowMs: now, remaining: remaining},
+      windows: windows, sharedCache: root.upcomingCache, savedCache: root.savedFavoriteAgendaCache,
+      nowMs: now, remaining: remaining},
       function(teamId, start, end) {
         return UpcomingScheduleProvider.buildPlan(teamId, start, end,
           root.upcomingCatalogTeams, MlbStatsProvider.TEAM_IDS_BY_STATS_ID)
@@ -228,9 +237,9 @@ Item {
       return true
     }
     var hit = root.upcomingCached(plan)
-    var saved = root.upcomingCache[root.upcomingKey(plan)]
+    var saved = root.upcomingCache[root.upcomingKey(plan)] || root.savedUpcoming(plan)
     if (favoriteAgenda) saved = FavoriteAgenda.recordFor(plan.teamId, plan.startDate, plan.endDate,
-      root.favoriteAgendaSessions[owner].windows, root.upcomingCache)
+      root.favoriteAgendaSessions[owner].windows, root.upcomingCache, root.savedFavoriteAgendaCache, Date.now())
     var retained = saved ? saved.state : null
     root.upcomingOwner = owner
     root.queuedUpcoming = null
@@ -342,6 +351,13 @@ Item {
     while (order.length > root.upcomingCacheLimit) delete cache[order.shift()]
     root.upcomingCache = cache
     root.upcomingCacheOrder = order
+    if (root.agendaDiskCache && record.state.scope === "team" && root.upcomingFailures === 0
+        && root.favoriteTeamIds.indexOf(record.state.teamId) !== -1) {
+      // Keep the newly accepted subset on disk. The current view may also
+      // display retained entries from an earlier, broader response.
+      root.agendaDiskCache.remember({updatedAtMs: record.updatedAtMs,
+        state: Object.assign({}, record.state, {stale: false, entries: root.upcomingEntries})})
+    }
     return record
   }
 

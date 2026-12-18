@@ -79,6 +79,7 @@ Item {
   readonly property var upcomingState: calendarFetch.upcomingState
   readonly property var favoriteAgendaSessions: calendarFetch.favoriteAgendaSessions
   readonly property var favoriteAgendaCache: calendarFetch.upcomingCache
+  readonly property var savedFavoriteAgendaCache: calendarFetch.savedFavoriteAgendaCache
   readonly property string favoriteAgendaLoadingOwner: calendarFetch.favoriteAgendaRun ? calendarFetch.favoriteAgendaRun.owner : ""
   readonly property int favoriteAgendaRequestLimit: calendarFetch.favoriteAgendaRequestLimit
   readonly property var enabledScheduleTeams: NhlTeamCatalog.listTeams().concat(
@@ -499,9 +500,11 @@ Item {
     enabledLeagues: root.enabledLeagues
     calendarCacheReady: calendarDiskCache.ready
     diskCache: calendarDiskCache
+    agendaDiskCache: favoriteAgendaDiskCache
   }
 
   CalendarDiskCache { id: calendarDiskCache }
+  FavoriteAgendaDiskCache { id: favoriteAgendaDiskCache }
 
   LeagueFetch {
     transportState: root.transportState

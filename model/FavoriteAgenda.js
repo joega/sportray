@@ -5,6 +5,7 @@ var MAX_LEAGUES = 8;
 var MAX_CATALOG_TEAMS = 4096;
 var MAX_REQUESTS = 8;
 var MAX_WINDOW_ENTRIES = 256;
+var MAX_SAVED_WINDOWS = 8;
 var DAY_MS = 86400000;
 
 function boundedLength(value, maximum) {
@@ -66,13 +67,38 @@ function matchesWindow(record, id, start, end) {
     && Number.isFinite(record.updatedAtMs) && Number.isFinite(record.ttlMs) && record.ttlMs > 0;
 }
 
-function recordFor(id, start, end, windows, sharedCache) {
+function savedRecordFor(id, start, end, savedCache, now) {
+  var record = savedCache && savedCache[id + ":" + start + ":" + end];
+  return matchesWindow(record, id, start, end) && now >= record.updatedAtMs
+    && now < record.expiresAtMs ? record : null;
+}
+
+function overlappingSavedRecord(id, start, end, savedCache, now) {
+  var best = null, bestDays = 0;
+  var values = Object.values(savedCache || {}).slice(0, MAX_SAVED_WINDOWS);
+  values.forEach(function(record) {
+    var state = record && record.state;
+    if (!state || state.teamId !== id || !(now >= record.updatedAtMs && now < record.expiresAtMs)) return;
+    var first = start > state.coverageStart ? start : state.coverageStart;
+    var last = end < state.coverageEnd ? end : state.coverageEnd;
+    var days = (dateTime(last) - dateTime(first)) / DAY_MS + 1;
+    if (days > bestDays || (days > 0 && days === bestDays && record.updatedAtMs > best.updatedAtMs)) {
+      best = record;
+      bestDays = days;
+    }
+  });
+  return best;
+}
+
+function recordFor(id, start, end, windows, sharedCache, savedCache, now) {
   if (!teamId(id)) return null;
   var retained = windows && windows[id];
   var shared = sharedCache && sharedCache[id + ":" + start + ":" + end];
   if (!matchesWindow(shared, id, start, end)) shared = null;
   if (!matchesWindow(retained, id, start, end)) retained = null;
-  return retained && (!shared || retained.updatedAtMs >= shared.updatedAtMs) ? retained : shared;
+  var live = retained && (!shared || retained.updatedAtMs >= shared.updatedAtMs) ? retained : shared;
+  var saved = savedRecordFor(id, start, end, savedCache, now);
+  return saved && (!live || saved.updatedAtMs > live.updatedAtMs) ? saved : live;
 }
 
 function fresh(record, now) {
@@ -88,7 +114,8 @@ function admit(input, buildPlan, isCooling) {
   var plans = [];
   favorites(input).some(function(team) {
     if (!team.enabled || !team.known || input.filterId && input.filterId !== team.id) return false;
-    var record = recordFor(team.id, input.startDate, input.endDate, input.windows, input.sharedCache);
+    var record = recordFor(team.id, input.startDate, input.endDate, input.windows,
+      input.sharedCache, input.savedCache, input.nowMs);
     if (fresh(record, input.nowMs)) return false;
     var plan = buildPlan(team.id, input.startDate, input.endDate);
     if (!plan || plan.kind !== "plan" || plan.teamId !== team.id || plan.leagueId !== team.league
@@ -142,8 +169,13 @@ function project(input, dayLabel) {
   if (!validWindow(input)) return {entries: [], coverage: [], summary: "Schedule range unavailable."};
   var games = Object.create(null), dates = Object.create(null);
   var coverage = favorites(input).map(function(team) {
-    var record = recordFor(team.id, input.startDate, input.endDate, input.windows, input.sharedCache);
+    var record = recordFor(team.id, input.startDate, input.endDate, input.windows,
+      input.sharedCache, input.savedCache, input.nowMs);
     var status = coverageStatus(team, record, input.nowMs);
+    if (!record && status === "unloaded") {
+      record = overlappingSavedRecord(team.id, input.startDate, input.endDate, input.savedCache, input.nowMs);
+      if (record) status = "stale";
+    }
     if (record && team.enabled && team.known) {
       var stale = status === "failed" || status === "stale";
       record.state.entries.forEach(function(entry) {
@@ -184,5 +216,5 @@ function project(input, dayLabel) {
 }
 
 if (typeof module !== "undefined" && module.exports) module.exports = {
-  admit: admit, project: project, recordFor: recordFor
+  admit: admit, project: project, recordFor: recordFor, savedRecordFor: savedRecordFor
 };

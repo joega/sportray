@@ -17,6 +17,15 @@ TestCase {
   readonly property string startDate: "2026-11-24"
   readonly property string endDate: "2026-11-28"
 
+  Component {
+    id: diskProbe
+    QtObject {
+      property var records: ({})
+      property var writes: []
+      function remember(record) { writes = writes.concat([record]) }
+    }
+  }
+
   function jsonFile(name) {
     var request = new XMLHttpRequest()
     request.open("GET", Qt.resolvedUrl("../../fixtures/upcoming/" + name + ".json"), false)
@@ -297,6 +306,19 @@ TestCase {
     verify(request("expired"))
     compare(processRef.starts, starts + 1)
     finishPlan()
+  }
+
+  function test_persistsConfirmedEmptyFavoriteWindow() {
+    fetchOwner.upcomingEnabled = true
+    fetchOwner.favoriteTeamIds = [vegasId]
+    const disk = diskProbe.createObject(fetchOwner)
+    fetchOwner.agendaDiskCache = disk
+    verify(request("empty-favorite-day", vegasId, "2026-11-22", "2026-11-22"))
+    compare(finishPlan(), 1)
+    verify(fetchOwner.upcomingState.hasData && fetchOwner.upcomingState.coverageComplete)
+    compare(disk.writes.length, 1)
+    verify(disk.writes[0].state.coverageComplete)
+    compare(disk.writes[0].state.entries, [])
   }
 
   function test_cacheNeverExceedsEightTeamWindows() {

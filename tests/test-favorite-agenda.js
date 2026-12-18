@@ -6,6 +6,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const Agenda = require("../model/FavoriteAgenda.js");
+const Disk = require("../model/FavoriteAgendaDiskPolicy.js");
+const Dates = require("../model/DateModel.js");
+const Games = require("../model/GameModel.js");
 const Presentation = require("../model/AgendaPresentation.js");
 const Provider = require("../providers/UpcomingScheduleProvider.js");
 const Nhl = require("../providers/NhlProvider.js");
@@ -158,6 +161,66 @@ test("remains callable without CommonJS from QML", () => {
   vm.runInContext(source + "\nvar result = project(input);", context);
   assert.equal(context.result.coverage.length, 3);
   assert.equal(context.result.summary, "0 of 3 schedules complete");
+});
+
+test("round-trips a favorite window and keeps archive age separate from freshness and admission", () => {
+  const original = record(vgk, fromVegas.entries, {state: {scope: "team", hasData: true}});
+  const saved = Disk.windowFor(original, now, Dates, Games);
+  assert(saved);
+  const restored = Disk.parse(Disk.serialize({[key(vgk)]: saved}), now, Dates, Games);
+  assert.deepEqual(restored[key(vgk)], saved);
+  const options = {...input, favoriteTeamIds: [vgk], savedCache: restored};
+  const project = (time, extra) => Agenda.project({...options, nowMs: time, ...extra});
+  assert.equal(project(now).coverage[0].status, "complete");
+  assert.equal(project(now).entries[0].stale, false);
+  assert.deepEqual(Agenda.admit(options, plan, noCooldown), []);
+  assert.equal(project(now + Disk.FRESH_MS).coverage[0].status, "stale");
+  assert(project(now + Disk.FRESH_MS).entries.every(entry => entry.stale));
+  assert.equal(Agenda.admit({...options, nowMs: now + Disk.FRESH_MS}, plan, noCooldown).length, 1);
+  assert.equal(project(now + Disk.RETAIN_MS).coverage[0].status, "unloaded");
+  assert.equal(project(now + Disk.RETAIN_MS).entries.length, 0);
+  const tomorrow = {...options, startDate: "2026-11-02", endDate: "2026-12-06"};
+  const overlap = Agenda.project(tomorrow);
+  assert.equal(overlap.coverage[0].status, "stale");
+  assert(overlap.entries.length > 0 && overlap.entries.every(entry => entry.stale));
+  assert.equal(Agenda.admit(tomorrow, plan, noCooldown).length, 1);
+  assert.equal(Agenda.project({...tomorrow, nowMs: now + Disk.RETAIN_MS}).entries.length, 0);
+});
+
+test("archive discards malformed, foreign, old and future windows and bounds retained entries", () => {
+  const original = record(vgk, [matchup], {state: {scope: "team", hasData: true}});
+  const window = Disk.windowFor(original, now, Dates, Games);
+  assert(window);
+  const fromDisk = windows => Disk.parse(JSON.stringify({version: Disk.VERSION, windows}), now, Dates, Games);
+  const changed = state => ({...original, state: {...original.state, ...state}});
+  const empty = Disk.windowFor(changed({entries: []}), now, Dates, Games);
+  assert(empty);
+  assert.equal(fromDisk([empty])[key(vgk)].state.coverageComplete, true);
+  assert.deepEqual(fromDisk([empty])[key(vgk)].state.entries, []);
+  for (const invalid of [
+    {...original, updatedAtMs: now + 1},
+    {...original, updatedAtMs: now - Disk.RETAIN_MS},
+    changed({scope: "global"}), changed({failed: true}), changed({stale: true}), changed({loading: true}),
+    changed({entries: [matchup, matchup]}), changed({entries: [{...matchup, dateKey: "2026-11-01"}]}),
+    changed({entries: [{...matchup, game: {...matchup.game, id: "nhl:1"}}]}),
+    changed({teamId: "nhl:52"}), changed({coverageEnd: "2026-12-06"}),
+    changed({entries: [], coverageComplete: false}), changed({entries: Array(257).fill(matchup)})
+  ]) {
+    assert.equal(Object.keys(fromDisk([invalid])).length, 0);
+  }
+  assert.equal(Object.keys(fromDisk(Array(9).fill(window))).length, 0);
+  assert.equal(Object.keys(Disk.parse('{"version":2,"windows":[]}', now, Dates, Games)).length, 0);
+  assert.equal(Object.keys(Disk.parse("{", now, Dates, Games)).length, 0);
+  const retained = {};
+  for (let i = 0; i < 12; i++) {
+    const date = Dates.addDays("2026-10-01", i);
+    const input = {...original, updatedAtMs: now - i, state: {...original.state,
+      entries: [], coverageStart: date, coverageEnd: date}};
+    const candidate = Disk.windowFor(input, now, Dates, Games);
+    retained[Disk.keyFor(candidate.state)] = candidate;
+  }
+  assert.equal(Object.keys(Disk.merge({}, retained, now)).length, Disk.MAX_WINDOWS);
+  assert(Disk.serialize(Disk.merge({}, retained, now)).length <= Disk.MAX_TEXT_CHARS);
 });
 
 console.log("Favorite agenda: " + count + " checks passed.");

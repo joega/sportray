@@ -102,6 +102,24 @@ class CalendarCacheHelperTests(unittest.TestCase):
         self.assertEqual(self.helper("read", "manifest.json").returncode, 4)
         self.assertEqual(self.helper("read", "../victim").returncode, 4)
 
+    def test_favorite_agenda_file_is_passive_on_read_and_has_its_own_cap(self):
+        name = "favorites-agenda.json"
+        self.assertEqual(self.helper("read", name).returncode, 2)
+        self.assertFalse(self.cache_dir.exists())
+        data = b'{"version":1,"windows":[]}'
+        self.assertEqual(self.helper("write", name, data=data + b"\0").returncode, 0)
+        self.assertEqual(self.helper("read", name).stdout, data)
+        saved = self.cache_dir / name
+        self.assertEqual(stat.S_IMODE(saved.stat().st_mode), 0o600)
+        self.assertEqual(self.helper("write", name, data=b"x" * (512 * 1024 + 1) + b"\0").returncode, 4)
+        self.assertEqual(saved.read_bytes(), data)
+        saved.chmod(0o666)
+        self.assertEqual(self.helper("read", name).returncode, 4)
+        self.assertEqual(self.helper("write", name, data=data + b"\0").returncode, 4)
+        saved.chmod(0o600)
+        saved.write_bytes(b"x" * (512 * 1024 + 1))
+        self.assertEqual(self.helper("read", name).returncode, 4)
+
 
 if __name__ == "__main__":
     unittest.main()

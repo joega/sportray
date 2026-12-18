@@ -16,6 +16,8 @@ import sys
 MAX_BYTES = 8 * 1024 * 1024
 CACHE_PARTS = (".cache", "sportray", "calendar")
 MANIFEST_NAME = "manifest.json"
+AGENDA_NAME = "favorites-agenda.json"
+AGENDA_MAX_BYTES = 512 * 1024
 
 
 class RejectedCache(Exception):
@@ -36,7 +38,7 @@ def check_directory(fd):
         reject("parent is writable by another user")
 
 
-def open_cache_directory():
+def open_cache_directory(create=True):
     home = os.environ.get("HOME")
     if not home or not os.path.isabs(home):
         reject("HOME is not an absolute path")
@@ -51,6 +53,8 @@ def open_cache_directory():
             try:
                 child = os.open(part, flags, dir_fd=current)
             except FileNotFoundError:
+                if not create:
+                    raise
                 try:
                     os.mkdir(part, 0o700, dir_fd=current)
                     child = os.open(part, flags, dir_fd=current)
@@ -68,7 +72,7 @@ def open_cache_directory():
 
 
 def valid_name(value):
-    if value == MANIFEST_NAME:
+    if value in (MANIFEST_NAME, AGENDA_NAME):
         return True
     if not value.endswith(".json"):
         return False
@@ -82,7 +86,7 @@ def valid_name(value):
         and date_key.replace("-", "").isdigit())
 
 
-def check_file(fd):
+def check_file(fd, cap=MAX_BYTES):
     info = os.fstat(fd)
     if not stat.S_ISREG(info.st_mode):
         reject("cache is not a regular file")
@@ -90,13 +94,15 @@ def check_file(fd):
         reject("cache has wrong owner")
     if info.st_nlink != 1:
         reject("cache has unexpected link count")
-    if info.st_size > MAX_BYTES:
+    if cap == AGENDA_MAX_BYTES and info.st_mode & 0o022:
+        reject("agenda cache is writable by another user")
+    if info.st_size > cap:
         reject("cache exceeds byte cap")
 
 
-def read_bounded(fd):
+def read_bounded(fd, cap):
     chunks = []
-    remaining = MAX_BYTES + 1
+    remaining = cap + 1
     while remaining:
         chunk = os.read(fd, min(8192, remaining))
         if not chunk:
@@ -104,13 +110,17 @@ def read_bounded(fd):
         chunks.append(chunk)
         remaining -= len(chunk)
     data = b"".join(chunks)
-    if len(data) > MAX_BYTES:
+    if len(data) > cap:
         reject("cache exceeds byte cap")
     return data
 
 
 def read_cache(name):
-    directory = open_cache_directory()
+    cap = AGENDA_MAX_BYTES if name == AGENDA_NAME else MAX_BYTES
+    try:
+        directory = open_cache_directory(create=name != AGENDA_NAME)
+    except FileNotFoundError:
+        return 2
     try:
         flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC
         try:
@@ -120,9 +130,9 @@ def read_cache(name):
         except OSError as error:
             reject("cannot open cache: " + error.strerror)
         try:
-            check_file(fd)
+            check_file(fd, cap)
             os.set_blocking(fd, True)
-            sys.stdout.buffer.write(read_bounded(fd))
+            sys.stdout.buffer.write(read_bounded(fd, cap))
             return 0
         finally:
             os.close(fd)
@@ -130,23 +140,23 @@ def read_cache(name):
         os.close(directory)
 
 
-def read_record():
+def read_record(cap):
     chunks = []
     size = 0
     while True:
-        chunk = os.read(sys.stdin.fileno(), min(8192, MAX_BYTES + 1 - size))
+        chunk = os.read(sys.stdin.fileno(), min(8192, cap + 1 - size))
         if not chunk:
             reject("write record is incomplete")
         marker = chunk.find(b"\0")
         if marker >= 0:
             chunks.append(chunk[:marker])
             size += marker
-            if size > MAX_BYTES or chunk[marker + 1:]:
+            if size > cap or chunk[marker + 1:]:
                 reject("write exceeds byte cap")
             return b"".join(chunks)
         chunks.append(chunk)
         size += len(chunk)
-        if size > MAX_BYTES:
+        if size > cap:
             reject("write exceeds byte cap")
 
 
@@ -159,7 +169,7 @@ def write_all(fd, data):
         offset += written
 
 
-def existing_target_is_safe(directory, name):
+def existing_target_is_safe(directory, name, cap):
     flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC
     try:
         fd = os.open(name, flags, dir_fd=directory)
@@ -168,7 +178,7 @@ def existing_target_is_safe(directory, name):
     except OSError as error:
         reject("cannot validate existing cache: " + error.strerror)
     try:
-        check_file(fd)
+        check_file(fd, cap)
     finally:
         os.close(fd)
 
@@ -188,14 +198,15 @@ def allocate_temporary(directory, name):
 
 
 def write_cache(name):
-    data = read_record()
+    cap = AGENDA_MAX_BYTES if name == AGENDA_NAME else MAX_BYTES
+    data = read_record(cap)
     directory = open_cache_directory()
     temporary = None
     try:
-        existing_target_is_safe(directory, name)
+        existing_target_is_safe(directory, name, cap)
         temporary, fd = allocate_temporary(directory, name)
         try:
-            check_file(fd)
+            check_file(fd, cap)
             os.fchmod(fd, 0o600)
             write_all(fd, data)
             os.fsync(fd)

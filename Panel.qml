@@ -97,7 +97,8 @@ Panel {
       catalog: root.pickerTeams, filterId: root.favoriteAgendaFilterId, startDate: root.favoriteAgendaStart,
       endDate: DateModel.addDays(root.favoriteAgendaStart, 34), nowMs: root.nowMs,
       windows: root.favoriteAgendaSession ? root.favoriteAgendaSession.windows : ({}), viewId: root.favoriteAgendaViewId,
-      todayDateKey: root.todayDateKey, sharedCache: root.fetchService ? root.fetchService.favoriteAgendaCache : null},
+      todayDateKey: root.todayDateKey, sharedCache: root.fetchService?.favoriteAgendaCache,
+      savedCache: root.fetchService?.savedFavoriteAgendaCache},
         function(key, todayKey) { return AgendaPresentation.dayLabel(key, todayKey, GameTime.dayLabel) })
     if (root.favoriteAgendaNotice) projected.summary += (projected.summary ? " " : "") + root.favoriteAgendaNotice
     return projected

@@ -45,6 +45,25 @@ if delay:
     time.sleep(delay)
 runpy.run_path(str(Path(__file__).with_name("settings-state-real.py")), run_name="__main__")
 '''
+AGENDA_TRANSPORT = r'''import json
+import os
+from pathlib import Path
+import re
+import sys
+home = Path(os.environ["HOME"])
+url = sys.argv[1]
+with (home / "agenda-requests.jsonl").open("a") as output:
+    output.write(json.dumps([os.environ["SPORTRAY_AGENDA_RESTART_PHASE"], url]) + "\n")
+if re.fullmatch(r"https://api-web\.nhle\.com/v1/score/\d{4}-\d{2}-\d{2}", url):
+    print(json.dumps({"currentDate": url[-10:], "games": []}))
+elif re.fullmatch(r"https://api-web\.nhle\.com/v1/club-schedule/VGK/month/\d{4}-\d{2}", url):
+    body = json.loads((home / "schedule.json").read_text())
+    if body["currentMonth"] != url[-7:]:
+        body.update(currentMonth=url[-7:], games=[])
+    print(json.dumps(body))
+else:
+    raise SystemExit("Unexpected agenda request")
+'''
 
 
 class ServiceLifecycleTests(unittest.TestCase):
@@ -59,6 +78,51 @@ class ServiceLifecycleTests(unittest.TestCase):
 
     def test_quiet_hours_keeps_the_scheduled_score_refresh(self):
         self.exercise(stalled=False, alert_preferences="quiet-hours")
+
+    def test_favorite_agenda_reopens_after_restart_without_schedule_requests(self):
+        with tempfile.TemporaryDirectory(prefix="sportray-agenda-restart-") as temporary:
+            base = Path(temporary)
+            home, runtime, config, captures = (base / name for name in ("home", "runtime", "config", "captures"))
+            for directory in (home, runtime, config, captures):
+                directory.mkdir(mode=0o700)
+            for name in ("services", "model", "providers", "scripts"):
+                shutil.copytree(ROOT / name, config / name)
+            harness = (ROOT / "tests/runtime/favorite-agenda-restart.qml").read_text().replace('"../../', '"')
+            (config / "shell.qml").write_text(harness)
+            scripts = config / "scripts"
+            (scripts / "provider-transport-helper.py").write_text(AGENDA_TRANSPORT)
+            (scripts / "logo-image-helper.py").write_text("raise SystemExit(4)\n")
+            settings = home / ".local/state/omarchy/settings"
+            settings.mkdir(parents=True, mode=0o700)
+            (settings / "sportray.json").write_text(json.dumps({"schemaVersion": 3,
+                "enabledLeagues": ["nhl"], "favoriteTeamIds": ["nhl:54"]}))
+            shutil.copy2(ROOT / "fixtures/upcoming/nhl-vgk-2026-11.json", home / "schedule.json")
+            state_file = home / ".cache/sportray/calendar/favorites-agenda.json"
+            environment = {"HOME": str(home), "PATH": "/usr/bin:/bin", "XDG_RUNTIME_DIR": str(runtime),
+                           "XDG_STATE_HOME": str(home / ".local/state"), "XDG_CACHE_HOME": str(home / ".cache"),
+                           "XDG_CONFIG_HOME": str(home / ".config"), "QT_QPA_PLATFORM": "offscreen",
+                           "QT_QUICK_BACKEND": "software", "QS_DISABLE_FILE_WATCHER": "1",
+                           "TZ": "America/New_York", "LANG": "C.UTF-8"}
+            contents = None
+            for phase in ("cold", "warm"):
+                artifacts = NativeArtifacts(captures, subdirectory="favorite-agenda-restart-" + phase,
+                                            log_name="runtime.log")
+                run = artifacts.run(["/usr/bin/quickshell", "-n", "--no-color", "-p", str(config)],
+                    env={**environment, "SPORTRAY_AGENDA_RESTART_PHASE": phase}, timeout=15)
+                artifacts.preserve_file(home / "agenda-requests.jsonl")
+                self.assertEqual(run.returncode, 0, artifacts.transcript)
+                self.assertIn("FAVORITE_AGENDA_RESTART_PASS " + phase, artifacts.transcript)
+                self.assertNotIn("FAVORITE_AGENDA_RESTART_FAIL", artifacts.transcript)
+                self.assertTrue(state_file.is_file())
+                if phase == "cold":
+                    contents = state_file.read_bytes()
+                    self.assertTrue(json.loads(contents)["windows"][0]["state"]["entries"])
+                else:
+                    self.assertEqual(state_file.read_bytes(), contents)
+            requests = [json.loads(line) for line in (home / "agenda-requests.jsonl").read_text().splitlines()]
+            self.assertEqual([phase for phase, url in requests if "/score/" in url], ["cold", "warm"])
+            self.assertEqual([phase for phase, url in requests if "/club-schedule/" in url], ["cold"])
+            self.assertEqual(len(requests), 3)
 
     def exercise(self, stalled, alert_preferences=""):
         with tempfile.TemporaryDirectory(prefix="sportray-lifecycle-test-") as temporary:
