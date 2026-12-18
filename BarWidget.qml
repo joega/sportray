@@ -77,6 +77,8 @@ BarWidget {
   readonly property var tickerGames: root.sharedService ? root.sharedService.ambientGames : []
   readonly property string tickerState: root.sharedService
     ? root.sharedService.ambientTickerState : "empty"
+  readonly property var tickerReservation: ticketOverlay.visible
+    ? {position: ticketOverlay.tickerPosition, height: ticketOverlay.implicitHeight} : null
 
   TicketOverlay {
     id: ticketOverlay

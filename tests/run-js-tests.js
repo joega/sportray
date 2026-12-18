@@ -2775,6 +2775,18 @@ test("detail height requests obey their supplied viewport fraction and fixed cap
   assert.equal(panelLayout.detailContentRequest(900, 0, productionTokens), 600);
 });
 
+test("popup insets follow the visible ticker height and placement", () => {
+  const bottom = {position: "bottom", height: 43};
+  const top = {position: "top", height: 43};
+  assert.deepEqual(panelLayout.tickerInsets(bottom, "top"), {margin: 0, gap: 0, oppositeHeight: 43});
+  assert.deepEqual(panelLayout.tickerInsets(top, "bottom"), {margin: 0, gap: 0, oppositeHeight: 43});
+  assert.deepEqual(panelLayout.tickerInsets(bottom, "bottom"), {margin: 0, gap: 43, oppositeHeight: 0});
+  assert.deepEqual(panelLayout.tickerInsets(top, "top"), {margin: 0, gap: 43, oppositeHeight: 0});
+  assert.deepEqual(panelLayout.tickerInsets(top, "left"), {margin: 43, gap: 0, oppositeHeight: 0});
+  assert.deepEqual(panelLayout.tickerInsets(bottom, "right"), {margin: 43, gap: 0, oppositeHeight: 0});
+  assert.deepEqual(panelLayout.tickerInsets(null, "top"), {margin: 0, gap: 0, oppositeHeight: 0});
+});
+
 test("NHL next-game lookup uses the schedule endpoint and keeps normalized games", () => {
   assert.equal(nhl.buildNextGamesUrl("2026-10-01"),
     "https://api-web.nhle.com/v1/schedule/2026-10-01");
@@ -4751,12 +4763,15 @@ test("U2.1 section headers avoid a QQuickText implicit-height binding loop", () 
   assert.doesNotMatch(heading.slice(heading.indexOf("  Text {")), /\bheight:/);
 });
 
-test("overlay opens directly below the configured bar region with no gap", () => {
+test("overlay stays attached to the configured bar and leaves the ticker visible", () => {
+  const widget = readSource("BarWidget.qml");
   const panel = readSource("Panel.qml");
-  assert.equal(panel.includes("centerOnBar: root.barRegion === \"center\""), true);
-  assert.equal(panel.includes("margin: 0"), true);
-  assert.equal(panel.includes("gap: 0"), true);
-  assert.equal(panel.includes("borderSpec: Border.none()"), false);
+  assert.match(widget, /tickerReservation: ticketOverlay\.visible\s*\? \{position: ticketOverlay\.tickerPosition, height: ticketOverlay\.implicitHeight\}/);
+  assert.match(panel, /centerOnBar: root\.barRegion === "center"/);
+  assert.match(panel, /margin: root\.tickerInsets\.margin/);
+  assert.match(panel, /gap: root\.tickerInsets\.gap/);
+  assert.match(panel, /panel\.availableCardHeight - root\.tickerInsets\.oppositeHeight/);
+  assert.doesNotMatch(panel, /borderSpec: Border\.none\(\)/);
 });
 
 test("the shared service declares its local types for Quickshell's module loader", () => {
@@ -5064,7 +5079,7 @@ test("U3.3 keeps sparse states compact while dense and utility views stay bounde
     "sports", false, productionTokens), 740);
   assert.equal(panelLayout.contentRequest([{kind: "empty"}], "teams", true, productionTokens), 640);
   assert.match(panel, /maximum: Style\.space\(740\)/);
-  assert.match(panel, /contentHeight: panel\.fittedContentHeight\(root\.panelContentHeightRequest, Style\.space\(740\)\)/);
+  assert.match(panel, /contentHeight: \{\s*var cap = Style\.space\(740\)[\s\S]*?return panel\.fittedContentHeight\(root\.panelContentHeightRequest, cap\)/);
   assert.equal(panel.includes("property int panelContentHeightRequest"), true);
   assert.equal(panel.includes("property bool panelHeightRecalculationPending"), true);
   assert.equal(panel.includes("PanelLayout.contentRequest"), true);

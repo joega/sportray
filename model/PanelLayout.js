@@ -6,6 +6,21 @@ function clamp(value, minimum, maximum) {
   return Math.max(minimum, Math.min(maximum, value));
 }
 
+function tickerInsets(reservation, barPosition) {
+  var position = reservation && reservation.position;
+  var height = reservation && Number(reservation.height);
+  if ((position !== "top" && position !== "bottom") || !(height > 0) || !isFinite(height))
+    return {margin: 0, gap: 0, oppositeHeight: 0};
+
+  if (barPosition === "left" || barPosition === "right")
+    return {margin: height, gap: 0, oppositeHeight: 0};
+  if (barPosition === "top" || barPosition === "bottom") {
+    var sameEdge = barPosition === position;
+    return {margin: 0, gap: sameEdge ? height : 0, oppositeHeight: sameEdge ? 0 : height};
+  }
+  return {margin: 0, gap: 0, oppositeHeight: 0};
+}
+
 function rowHeight(row, tokens) {
   var kind = row && row.kind ? row.kind : "empty";
   if (kind === "section-header") return tokens.section;
@@ -76,6 +91,7 @@ if (typeof module !== "undefined" && module.exports) {
     detailContentRequest: detailContentRequest,
     rowHeight: rowHeight,
     scoreContentRequest: scoreContentRequest,
-    settingsContentRequest: settingsContentRequest
+    settingsContentRequest: settingsContentRequest,
+    tickerInsets: tickerInsets
   };
 }

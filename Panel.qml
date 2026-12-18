@@ -48,6 +48,8 @@ Panel {
 
   property var anchorItem: null
   property var hostWidget: null
+  readonly property var tickerInsets: PanelLayout.tickerInsets(root.hostWidget?.tickerReservation,
+    root.bar?.position)
   property var service: Services.SportrayService
   property Item lastContentFocus: null
   property Item helpReturnFocus: null
@@ -1861,18 +1863,19 @@ Panel {
     owner: root.barIdentity
     bar: root.bar
     open: root.opened
-    // Keep the score surface attached to the configured bar region instead of
-    // opening as a centered dashboard. Zero margin/gap makes its top edge meet
-    // the top bar directly; KeyboardPanel keeps it on the Overlay layer above
-    // tiled application windows. The host component owns the card surface and
-    // transition; the default popup border frames the card like other Omarchy
-    // popups and matches the ticker's accent edge.
+    // KeyboardPanel fits its Overlay card to the screen and bar. Allow for the
+    // ticker's separate layer using the host's position and height controls.
     centerOnBar: root.barRegion === "center"
-    margin: 0
-    gap: 0
+    margin: root.tickerInsets.margin
+    gap: root.tickerInsets.gap
     focusTarget: keyCatcher
     contentWidth: panel.fittedContentWidth(Style.space(420))
-    contentHeight: panel.fittedContentHeight(root.panelContentHeightRequest, Style.space(740))
+    contentHeight: {
+      var cap = Style.space(740)
+      if (root.tickerInsets.oppositeHeight > 0 && panel.availableCardHeight > 0)
+        cap = Math.min(cap, Math.max(1, panel.availableCardHeight - root.tickerInsets.oppositeHeight))
+      return panel.fittedContentHeight(root.panelContentHeightRequest, cap)
+    }
 
     PanelKeyCatcher {
       id: keyCatcher
