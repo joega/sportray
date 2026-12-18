@@ -431,6 +431,10 @@ shell session.
 - **Widget missing:** re-enable it and restart the shell.
 - **Preferences:** avoid deleting the state file unless you want to reset your setup.
 
+Open **Settings → Status** to see the latest successful score refresh for each
+enabled league, its current update status, and when a postponed retry becomes
+eligible. The test notification reports whether the desktop accepted it.
+
 <details>
 <summary>Validate a checkout and prepare a release</summary>
 

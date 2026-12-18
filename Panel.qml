@@ -2517,6 +2517,7 @@ Panel {
                 settingsStore: root.settingsStore
                 imageStore: root.logoImageStore
                 notificationService: root.notificationService
+                fetchService: root.fetchService
                 clockNowMs: root.ambientNowMs
                 gameTimeFormat: root.gameTimeFormat
                 onImplicitHeightChanged: if (root.settingsOpen) root.deferPanelCallback(function() {

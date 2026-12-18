@@ -48,6 +48,8 @@ ShellRoot {
       marker + " outcomes: " + JSON.stringify(root.outcomes))
     require(root.processExits === (firstStatus === "unavailable" ? 1 : 2),
       marker + " emitted unexpected native exited count: " + root.processExits)
+    require(serviceLoader.item.testNotificationStatus === "delivered",
+      marker + " did not report the successful test notification")
     root.phase = ""
     root.reply(marker)
   }

@@ -14,6 +14,7 @@ Item {
   required property var teams
   required property var leagues
   required property var notificationService
+  property var fetchService: null
   property int settingsRevision: 0
   property double clockNowMs: Date.now()
   property string gameTimeFormat: ""
@@ -30,7 +31,8 @@ Item {
     {id: "teams", label: "Favorite teams", shortLabel: "Teams"},
     {id: "notifications", label: "Notifications", shortLabel: "Alerts"},
     {id: "ticker", label: "Ticker", shortLabel: "Ticker"},
-    {id: "display", label: "Display", shortLabel: "Display"}
+    {id: "display", label: "Display", shortLabel: "Display"},
+    {id: "diagnostics", label: "Diagnostics", shortLabel: "Status"}
   ]
   readonly property bool inputActive: favoriteTeams.inputActive
     || (root.destination === "notifications" && notificationSettings.inputActive)
@@ -111,6 +113,7 @@ Item {
     else if (root.destination === "teams") favoriteTeams.moveCursor(dy)
     else if (root.destination === "notifications") notificationSettings.moveCursor(dy)
     else if (root.destination === "ticker") tickerSettings.moveCursor(dy)
+    else if (root.destination === "diagnostics") diagnostics.moveCursor(dy)
     else root.displayCursor = Math.max(0, Math.min(1, root.displayCursor + dy))
     root.deferCallback(root.ensureCursorVisible)
   }
@@ -124,6 +127,7 @@ Item {
     else if (root.destination === "teams") favoriteTeams.activateCursor()
     else if (root.destination === "notifications") notificationSettings.activateCursor()
     else if (root.destination === "ticker") tickerSettings.activateCursor()
+    else if (root.destination === "diagnostics") diagnostics.activateCursor()
     else {
       var toggle = root.displayCursor === 0 ? spoilerToggle : oddsToggle
       if (toggle.enabled) toggle.clicked()
@@ -144,6 +148,7 @@ Item {
       : root.destination === "sports" ? sportsSettings
       : root.destination === "notifications" ? notificationSettings
       : root.destination === "ticker" ? tickerSettings
+      : root.destination === "diagnostics" ? diagnostics
       : root.displayCursor === 0 ? spoilerToggle : oddsToggle
     var bounds = root.destination === "display" ? {top: 0, bottom: content.height} : content.cursorBounds()
     var origin = content.mapToItem(root, 0, 0)
@@ -152,6 +157,7 @@ Item {
 
   function reset(destination) {
     root.displayCursor = 0
+    diagnostics.cursorIndex = 0
     favoriteTeams.beginSession()
     root.destination = destination || "sports"
     root.sectionCursor = root.destinationIndex(root.destination)
@@ -189,7 +195,7 @@ Item {
             hasCursor: !root.contentFocused && root.sectionCursor === index
             focusable: true
             fontFamily: Typography.family
-            fontSize: visual.body
+            fontSize: root.compact ? Commons.Style.font.bodySmall : visual.body
             horizontalPadding: Style.spacing.xs
             radius: 0
             color: activeFocus ? Style.focusFillFor(foreground, Commons.Color.accent)
@@ -302,6 +308,20 @@ Item {
         root.displayCursor = 1
         root.settingsStore.setBettingOddsVisible(!checked)
       }
+    }
+
+    DiagnosticsView {
+      id: diagnostics
+      width: hubColumn.width
+      visible: root.destination === "diagnostics"
+      leagues: root.leagues
+      enabledLeagues: root.settingsStore?.settings?.enabledLeagues || []
+      fetchService: root.fetchService
+      notificationService: root.notificationService
+      clockNowMs: root.clockNowMs
+      gameTimeFormat: root.gameTimeFormat
+      contentFocused: root.contentFocused
+      onContentFocusRequested: root.contentFocusRequested()
     }
   }
 }

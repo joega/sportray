@@ -137,6 +137,7 @@ ShellRoot {
   }
   QtObject {
     id: fetch
+    property var transportState: ({})
     property var leagueStates: root.sample ? root.sample.settings.enabledLeagues.map(function(league) {
       return {leagueId: league, displayName: league.toUpperCase(),
         games: root.sample.games.filter(function(game) { return game.league === league }),
@@ -301,7 +302,15 @@ ShellRoot {
       errorSummary: errorSummary, lastSuccessAt: lastSuccessAt} }
   }
   Component { id: standingsFixtureParser; Services.StandingsFetch {} }
-  QtObject { id: alerts; function sendTestNotification() {} }
+  QtObject {
+    id: alerts
+    property string testNotificationStatus: "idle"
+    property int testCalls: 0
+    function sendTestNotification() {
+      testCalls++
+      testNotificationStatus = "queued"
+    }
+  }
   QtObject {
     id: logos
     readonly property var observations: ({enabled: false, requested: []})
@@ -2830,6 +2839,51 @@ ShellRoot {
         same(table.loadCalls + table.refreshCalls, standings, "Points leaders requested standings")
       }
 
+      function checkDiagnostics(panel) {
+        var start = agendaRequestCounts(false)
+        var standings = table.loadCalls + table.refreshCalls
+        var prior = fetch.leagueStates.slice()
+        fetch.leagueStates = prior.map(function(state) {
+          if (state.leagueId !== "nba") return state
+          return Object.assign({}, state, {scoreUrl: EspnProvider.buildScoreUrl("nba", "20261011"),
+            retryNotBeforeMs: root.demoNow + 90000})
+        })
+        fetch.transportState = {cooldowns: {"site.api.espn.com": root.demoNow + 60000}}
+        panel.openUtility("display")
+        settle(panel)
+        naturalKey(panel, Qt.Key_Right)
+        naturalKey(panel, Qt.Key_Return)
+        same(panel.testHub.destination, "diagnostics", "Keyboard could not reach Diagnostics")
+        var view = findChild(panel.testHub, "diagnosticsView")
+        check(view && view.visible && view.rows.length === 8, "Diagnostics missed enabled leagues")
+        var nba = view.rows.find(row => row.label === "NBA")
+        same(nba.status, "Provider requested a pause")
+        same(nba.lastSuccessAt, root.sample.now)
+        same(nba.retryAtMs, root.demoNow + 90000)
+        check(textItem(view, "Provider requested a pause"), "Cooldown reason did not render")
+        var button = findChild(view, "diagnosticTestNotification")
+        check(button && button.enabled, "The test notification action is missing")
+        naturalKey(panel, Qt.Key_Return)
+        same(alerts.testCalls, 1, "Keyboard did not submit exactly one test notification")
+        check(textItem(view, "Waiting to send the test notification."), "Missing queue status")
+        check(!button.enabled, "An in-flight test could be requested again in Diagnostics")
+        alerts.testNotificationStatus = "timeout"
+        settle(panel)
+        check(textItem(view, "The test notification timed out.") && button.enabled, "Failed outcome did not render")
+        naturalKey(panel, Qt.Key_Return)
+        same(alerts.testCalls, 2, "Test notification could not be retried")
+        alerts.testNotificationStatus = "delivered"
+        settle(panel)
+        check(textItem(view, "The desktop accepted the test notification."), "Successful outcome did not render")
+        capture("diagnostics")
+        for (var i = 0; i < view.rows.length; i++) naturalKey(panel, Qt.Key_Down)
+        check(panel.testUtilityScroll.contentY > 0, "Keyboard could not scroll to the last league")
+        naturalKey(panel, Qt.Key_Escape)
+        check(!panel.settingsOpen && panel.testCatcher.activeFocus, "Back did not restore Scores focus")
+        same(table.loadCalls + table.refreshCalls, standings, "Diagnostics requested standings")
+        same(agendaRequestCounts(false), start, "Diagnostics requested score or schedule data")
+      }
+
       function run() {
         var panel = null
         try {
@@ -2872,6 +2926,13 @@ ShellRoot {
           panel.observedTodayDateKey = root.sample.dateKey
           settle(panel)
           same(panel.activeDestination, "following")
+          if (flow === "diagnostics") {
+            checkDiagnostics(panel)
+            console.log("DIAGNOSTICS_UI_PASS " + root.uiCase.name)
+            panel.destroy()
+            Qt.quit()
+            return
+          }
           if (flow === "nba-leaders") {
             checkNbaLeaders(panel)
             console.log("NBA_LEADERS_UI_PASS " + root.uiCase.name)

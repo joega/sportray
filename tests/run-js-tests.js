@@ -62,6 +62,31 @@ const calendarCachePolicy = require(path.join(root, "model/CalendarCachePolicy.j
 const calendarDiskCachePolicy = require(path.join(root, "model/CalendarDiskCachePolicy.js"));
 const ticketPresentation = require(path.join(root, "model/TicketPresentation.js"));
 const providerUrlPolicy = require(path.join(root, "model/ProviderUrlPolicy.js"));
+const diagnostics = require(path.join(root, "model/DiagnosticsPresentation.js"));
+const transportOutcomes = require(path.join(root, "model/TransportOutcome.js"));
+
+test("Score diagnostics reflect shared provider cooldowns and local retry eligibility", () => {
+  const now = Date.parse("2026-12-18T22:00:00Z");
+  const url = espn.buildScoreUrl("nba", "20261218");
+  const transport = transportOutcomes.createState();
+  transportOutcomes.record(transport, espn.buildScoreUrl("nfl", "20261218"),
+    {code: "rate-limited", status: 429, retryAfterMs: 90000}, now);
+  const states = [
+    {leagueId: "nhl", hasData: true, scoreUrl: nhl.buildScoreUrl("2026-12-18"), lastSuccessAt: "2026-12-18T21:59:00Z"},
+    {leagueId: "nba", scoreUrl: url, errorSummary: "The update timed out", retryNotBeforeMs: now + 120000}
+  ];
+  const rows = (at) => diagnostics.scoreboardRows(catalog.listLeagues(), ["nhl", "nba"], states,
+    transport, at, transportOutcomes.remaining);
+  assert.deepEqual(rows(now), [
+    {label: "NHL", status: "Current", lastSuccessAt: "2026-12-18T21:59:00Z", retryAtMs: 0},
+    {label: "NBA", status: "Provider requested a pause", lastSuccessAt: "", retryAtMs: now + 120000}
+  ]);
+  assert.equal(rows(now + 90001)[1].status, "The update timed out");
+  assert.equal(rows(now + 120001)[1].retryAtMs, 0);
+  assert.match(diagnostics.testNotificationLabel("delivered"), /desktop accepted/);
+  assert.match(diagnostics.testNotificationLabel("timeout"), /timed out/);
+  assert.equal(diagnostics.testNotificationLabel("idle"), "");
+});
 
 function readFixture(name) {
   const fixturePath = path.join(root, "fixtures/nhl", `${name}.json`);

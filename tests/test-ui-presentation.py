@@ -33,7 +33,7 @@ CASES = (
 
 EXACT_COMPONENTS = tuple(Path("components") / name for name in (
     "UpcomingCalendar.qml", "FavoriteAgenda.qml", "AgendaGameRow.qml", "GameGroupHeading.qml", "ActionFeedback.qml", "ShortcutHelp.qml",
-    "SettingsHub.qml", "SportsSettings.qml", "TeamPicker.qml", "SettingsView.qml", "QuietHoursSettings.qml", "TickerSettings.qml", "SettingsToggle.qml",
+    "SettingsHub.qml", "SportsSettings.qml", "TeamPicker.qml", "SettingsView.qml", "QuietHoursSettings.qml", "TickerSettings.qml", "SettingsToggle.qml", "DiagnosticsView.qml",
     "LoadingState.qml", "MonthCalendar.qml", "SportAtmosphere.qml",
     "OutcomeBadge.qml", "GameRow.qml", "MatchupScoreboard.qml", "PresentationTokens.qml", "GameActions.qml", "TeamScheduleLink.qml", "TeamTabs.qml", "DateCarousel.qml",
     "FollowingOverview.qml", "TeamScheduleShortcuts.qml", "StatusNotice.qml", "LeagueStatus.qml", "StandingsStatus.qml", "NextGameCard.qml",
@@ -212,11 +212,12 @@ class UiPresentationTests(unittest.TestCase):
         self.assertTrue(cases, "Unknown SPORTRAY_UI_CASE")
         flow = os.environ.get("SPORTRAY_UI_FLOW", "")
         self.assertIn(flow, ("", "spoilers", "team-notifications", "quiet-hours", "first-run",
-                             "season-records", "recent-form", "nhl-goals", "nba-leaders"))
+                             "season-records", "recent-form", "nhl-goals", "nba-leaders", "diagnostics"))
         prefix = {"": "ui-", "spoilers": "spoiler-ui-", "team-notifications": "team-notifications-ui-",
                   "quiet-hours": "quiet-hours-ui-", "first-run": "first-run-ui-",
                   "season-records": "season-records-ui-", "recent-form": "recent-form-ui-",
-                  "nhl-goals": "nhl-goals-ui-", "nba-leaders": "nba-leaders-ui-"}[flow]
+                  "nhl-goals": "nhl-goals-ui-", "nba-leaders": "nba-leaders-ui-",
+                  "diagnostics": "diagnostics-ui-"}[flow]
         for case in cases:
             with self.subTest(case=case["name"]), tempfile.TemporaryDirectory(prefix="sportray-ui-test-") as temporary:
                 base = Path(temporary)
@@ -255,7 +256,10 @@ class UiPresentationTests(unittest.TestCase):
                 for forbidden in ("UI_PRESENTATION_FAIL", "TypeError:", "ReferenceError:",
                                   "Binding loop detected", "Error loading configuration", "Unable to assign [undefined]"):
                     self.assertNotIn(forbidden, transcript, transcript)
-                if flow == "nba-leaders":
+                if flow == "diagnostics":
+                    self.assertIn("DIAGNOSTICS_UI_PASS " + case["name"], transcript, transcript)
+                    names = ("diagnostics",)
+                elif flow == "nba-leaders":
                     self.assertIn("NBA_LEADERS_UI_PASS " + case["name"], transcript, transcript)
                     self.assertFalse((base / "browser.log").exists(), "Points leaders launched a browser")
                     names = ("nba-leaders-tied", "nba-leaders-hidden", "nba-leaders-final")

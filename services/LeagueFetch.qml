@@ -717,6 +717,9 @@ Item {
       partialErrorCount: root.leagueEnabled ? root.partialErrorCount : 0,
       lastSuccessAt: root.lastSuccessAt,
       lastAttemptAt: root.lastAttemptAt,
+      retryNotBeforeMs: root.retryNotBeforeMs,
+      scoreUrl: root.leagueEnabled ? root.buildScoreUrl(root.activeProviderId
+        || LeagueCatalog.providerChain(root.leagueId)?.[0]) : "",
       nextGame: root.leagueEnabled ? root.nextGame : null,
       nextGameDateKey: root.leagueEnabled ? root.nextGameDateKey : "",
       nextGameStatus: root.leagueEnabled ? root.nextGameStatus : "idle",

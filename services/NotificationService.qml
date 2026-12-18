@@ -25,6 +25,10 @@ Item {
   property var pendingDeliveries: []
   property var activeDelivery: null
   property var deliveryOutcome: ({status: "idle"})
+  property string lastTestNotificationStatus: "idle"
+  readonly property string testNotificationStatus: root.activeDelivery && !root.activeDelivery.event
+    ? "sending" : root.pendingDeliveries.some(item => !item.delivery.event)
+      ? "queued" : root.lastTestNotificationStatus
   property int droppedDeliveries: 0
   property int coalescedDeliveries: 0
   property bool stoppingDelivery: false
@@ -210,6 +214,7 @@ Item {
     deliveryKill.stop()
     var action = root.sendingAction
     root.sendingAction = null
+    if (!root.activeDelivery.event) root.lastTestNotificationStatus = status
     root.activeDelivery = null
     root.deliveryOutcome = {status: status, exitCode: exitCode}
     if (status !== "delivered") console.warn("Sportray notification helper failed", status, exitCode)
@@ -300,6 +305,7 @@ Item {
   // real alerts without changing persisted notification state.
   function sendTestNotification() {
     var delivery = NotificationModel.buildTestDelivery()
+    root.lastTestNotificationStatus = "not-sent"
     root.enqueue([delivery])
   }
 
