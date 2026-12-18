@@ -21,6 +21,7 @@ Item {
   property string leagueId: ""
   property var groups: []
   property var rows: []
+  property var season: null
   property bool hasData: false
   property bool loading: false
   property bool stale: false
@@ -42,6 +43,7 @@ Item {
     root.leagueId = ""
     root.groups = []
     root.rows = []
+    root.season = null
     root.hasData = false
     root.loading = false
     root.stale = false
@@ -72,7 +74,9 @@ Item {
           entries: Array.isArray(group.entries) ? group.entries : group.rows
         }
       })
-      return StandingsModel.normalizeGroups(groups, targetLeague, parsed.errors)
+      const normalized = StandingsModel.normalizeGroups(groups, targetLeague, parsed.errors)
+      normalized.season = parsed.season || null
+      return normalized
     } catch (error) {
       return null
     }
@@ -100,6 +104,7 @@ Item {
 
     root.groups = result.groups
     root.rows = result.rows
+    root.season = result.season || null
     root.hasData = true
     root.stale = result.errors.length > 0
     root.errorCode = result.errors.length > 0 ? "partial-data" : ""
@@ -176,6 +181,7 @@ Item {
       leagueId: root.leagueId,
       groups: root.groups,
       rows: root.rows,
+      season: root.season,
       hasData: root.hasData,
       loading: root.loading,
       stale: root.stale,

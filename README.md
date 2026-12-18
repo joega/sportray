@@ -245,6 +245,9 @@ Open Game details and select **Reveal game** to see that matchup in the popup.
 Missing optional sections stay out of the way; long play descriptions wrap and
 long period tables scroll horizontally.
 Upcoming details emphasize the matchup, start time, venue, and available odds.
+Upcoming NHL and NBA matchups show both season records when the data is already
+loaded. NHL records come from the scoreboard, and NBA records use matching
+standings from the current session. Spoiler mode hides the season records.
 Live details put the score and current situation first; completed games show
 the result before their scoring breakdown and stats. The shared detail scoreboard
 keeps team identity and scores consistent with upcoming matchups; scoring, situation, and stats use separate readable groups.

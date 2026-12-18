@@ -233,6 +233,31 @@ function normalizeDetailLinks(game) {
   return entries;
 }
 
+function nbaTeamRecord(rows, team) {
+  if (!team || team.league !== "nba") return null;
+  var row = rows.find(function(entry) { return entry && entry.team && entry.team.id === team.id; });
+  if (!row || row.league !== "nba" || !Number.isInteger(row.wins) || !Number.isInteger(row.losses)
+      || row.wins < 0 || row.losses < 0 || row.wins > 999 || row.losses > 999) return null;
+  return row.wins + "-" + row.losses;
+}
+
+function pregameSeasonRecords(game, standings) {
+  if (!game || game.isValid !== true || game.status !== "scheduled") return null;
+  if (game.league === "nhl") return game.seasonRecords || null;
+  if (game.league !== "nba" || !standings || standings.leagueId !== "nba" || standings.hasData !== true
+      || standings.stale || standings.errorCode || !standings.season || !Array.isArray(standings.rows)) return null;
+
+  var kickoff = Date.parse(game.startTime);
+  var updated = Date.parse(standings.lastSuccessAt);
+  var start = Date.parse(standings.season.start);
+  var end = Date.parse(standings.season.end);
+  if (!(start <= updated && updated <= kickoff && kickoff <= end)) return null;
+
+  var away = nbaTeamRecord(standings.rows, game.awayTeam);
+  var home = nbaTeamRecord(standings.rows, game.homeTeam);
+  return away && home ? {away: away, home: home, updatedAt: standings.lastSuccessAt} : null;
+}
+
 function emptyDetail(errorCode) {
   return {
     id: null,
@@ -379,6 +404,7 @@ if (typeof module !== "undefined" && module.exports) {
     MAX_DETAIL_LINKS: MAX_DETAIL_LINKS,
     MAX_LINK_URL_LENGTH: MAX_LINK_URL_LENGTH,
     normalizeDetailLinks: normalizeDetailLinks,
+    pregameSeasonRecords: pregameSeasonRecords,
     compareDetails: compareDetails,
     createDefaultDetail: createDefaultDetail,
     normalizeOutcome: normalizeOutcome,

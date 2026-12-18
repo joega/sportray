@@ -23,6 +23,7 @@ Item {
   signal revealRequested()
 
   property var game: null
+  property var seasonRecords: null
   property var imageStore: null
   property string updateMessage: ""
   property bool stale: false
@@ -473,6 +474,68 @@ Item {
           font.pixelSize: Commons.Style.font.subtitle
           font.weight: Font.DemiBold
           wrapMode: Text.WordWrap
+        }
+      }
+
+      DetailGroup {
+        objectName: "detailSeasonRecords"
+        width: parent.width
+        visible: root.scheduledPresentation && !root.resultsHidden && root.seasonRecords !== null
+
+        Text {
+          text: "Season records"
+          textFormat: Text.PlainText
+          color: visual.ink
+          font.family: Typography.family
+          font.pixelSize: Commons.Style.font.bodySmall
+          font.weight: Font.DemiBold
+        }
+
+        Row {
+          width: parent.width
+          spacing: Commons.Style.spacing.md
+          Repeater {
+            model: 2
+            Column {
+              id: recordColumn
+              required property int index
+              readonly property var participant: root.detail.participants[index]
+              width: (parent.width - parent.spacing) / 2
+              spacing: Commons.Style.spacing.xs
+
+              Text {
+                width: parent.width
+                text: root.teamLabel(recordColumn.participant)
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                color: visual.muted
+                font.family: Typography.family
+                font.pixelSize: Commons.Style.font.bodySmall
+              }
+
+              Text {
+                text: (recordColumn.index === 0 ? root.seasonRecords?.away : root.seasonRecords?.home) || ""
+                textFormat: Text.PlainText
+                color: visual.ink
+                font.family: Typography.family
+                font.pixelSize: Commons.Style.font.body
+                font.weight: Font.DemiBold
+                Accessible.name: root.teamLabel(recordColumn.participant) + " season record " + text
+              }
+            }
+          }
+        }
+
+        Text {
+          width: parent.width
+          visible: text !== ""
+          text: root.seasonRecords?.updatedAt
+            ? "Standings loaded " + GameTime.dateLabel(new Date(root.seasonRecords.updatedAt)) : ""
+          textFormat: Text.PlainText
+          wrapMode: Text.WordWrap
+          color: visual.muted
+          font.family: Typography.family
+          font.pixelSize: Commons.Style.font.caption
         }
       }
 

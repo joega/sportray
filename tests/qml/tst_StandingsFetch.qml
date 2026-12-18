@@ -56,6 +56,21 @@ TestCase {
     compare(result.rows[0].rankKind, "rank")
   }
 
+  function test_nbaSeasonWindowFollowsOnlyLoadedTable() {
+    var sample = fixture("nba")
+    var process = findChild(fetchOwner, "fixtureProcess")
+    verify(fetchOwner.load("nba", false))
+    compare(fetchOwner.snapshot().season, null)
+    process.finish(0, JSON.stringify(sample.payload))
+    var snapshot = fetchOwner.snapshot()
+    compare(snapshot.season.year, 2027)
+    compare(snapshot.season.start, "2026-09-30T07:00:00.000Z")
+    compare(snapshot.season.end, "2027-06-26T06:59:00.000Z")
+    compare(process.starts, 1)
+    verify(fetchOwner.load("nhl", false))
+    compare(fetchOwner.snapshot().season, null)
+  }
+
   function test_nhlRequestsDatedLocalTableAndRetainsRasters() {
     var before = DateModel.localDateKey(new Date())
     var process = findChild(fetchOwner, "fixtureProcess")

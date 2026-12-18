@@ -2246,8 +2246,51 @@ test("standings rows open team schedules while the explicit star keeps favorite 
   assert.equal(fetch.includes('import "../providers/NhlProvider.js" as NhlProvider'), true);
   assert.equal(fetch.includes('import "../model/StandingsModel.js" as StandingsModel'), true);
   assert.equal(fetch.includes('? NhlProvider.parseStandingsResponse(payload)'), true);
-  assert.equal(fetch.includes("return StandingsModel.normalizeGroups(groups, targetLeague, parsed.errors)"), true);
+  assert.match(fetch, /StandingsModel\.normalizeGroups\(groups, targetLeague, parsed\.errors\)/);
+  assert.match(fetch, /normalized\.season = parsed\.season \|\| null/);
   assert.equal(fetch.includes('? NhlProvider.buildStandingsUrl(DateModel.localDateKey(new Date()))'), true);
+});
+
+test("pregame NHL records come from both teams on verified scheduled regular-season matchups", () => {
+  const payload = JSON.parse(readSource("fixtures/globalcalendar/daily-nhl.json"));
+  const game = nhl.parseScoreResponse(payload).games[0];
+  assert.deepEqual(gameDetails.pregameSeasonRecords(game), {away: "14-6-5", home: "17-5-4"});
+  const event = payload.games[0];
+  for (const input of [
+    {...event, gameState: "LIVE"},
+    {...event, gameType: 1},
+    {...event, homeTeam: {...event.homeTeam, record: null}},
+    {...event, awayTeam: {...event.awayTeam, record: "14-6"}},
+    {...event, awayTeam: {...event.awayTeam, record: "14-6-5 <b>"}},
+  ]) {
+    assert.equal(gameDetails.pregameSeasonRecords(nhl.parseGame(input)), null);
+  }
+  assert.equal(gameDetails.pregameSeasonRecords({...game, status: "final"}), null);
+});
+
+test("NBA pregame records require both canonical teams and a matching standings season window", () => {
+  const {payload} = JSON.parse(readSource("fixtures/espn/standings/nba.json"));
+  const parsed = espn.parseStandingsResponse(payload, "nba");
+  const standings = {...parsed, hasData: true, lastSuccessAt: "2026-11-24T12:00:00Z"};
+  const game = {league: "nba", status: "scheduled", isValid: true, startTime: "2026-11-25T01:00:00Z",
+    awayTeam: {league: "nba", id: "nba:19"}, homeTeam: {league: "nba", id: "nba:6"}};
+  const records = gameDetails.pregameSeasonRecords;
+  assert.deepEqual(records(game, standings), {away: "7-9", home: "10-7", updatedAt: standings.lastSuccessAt});
+  assert.equal(records(game, {...standings, season: null}), null);
+  assert.equal(records(game, {...standings, leagueId: "nfl"}), null);
+  assert.equal(records(game, {...standings, stale: true}), null);
+  assert.equal(records(game, {...standings, errorCode: "partial-data"}), null);
+  assert.equal(records(game, {...standings, lastSuccessAt: "2026-11-25T02:00:00Z"}), null);
+  assert.equal(records(game, {...standings, lastSuccessAt: "2026-04-01T12:00:00Z"}), null);
+  assert.equal(records({...game, homeTeam: {...game.homeTeam, id: "nba:0"}}, standings), null);
+  assert.equal(records({...game, startTime: null}, standings), null);
+  assert.equal(records({...game, startTime: "2027-10-21T01:00:00Z"}, standings), null);
+  assert.equal(records({...game, status: "live"}, standings), null);
+  const offseason = {...payload, season: {...payload.season, year: 2028}};
+  assert.equal(espn.parseStandingsResponse(offseason, "nba").season, undefined);
+  const differentTable = structuredClone(payload);
+  differentTable.children[0].standings.name = "playoffs";
+  assert.equal(espn.parseStandingsResponse(differentTable, "nba").season, undefined);
 });
 
 test("generic game details normalize ESPN games into ordered provider-neutral fields", () => {

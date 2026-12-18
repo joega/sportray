@@ -38,7 +38,7 @@ EXACT_COMPONENTS = tuple(Path("components") / name for name in (
     "OutcomeBadge.qml", "GameRow.qml", "MatchupScoreboard.qml", "PresentationTokens.qml", "GameActions.qml", "TeamScheduleLink.qml", "TeamTabs.qml", "DateCarousel.qml",
     "FollowingOverview.qml", "TeamScheduleShortcuts.qml", "StatusNotice.qml", "LeagueStatus.qml", "StandingsStatus.qml", "NextGameCard.qml",
     "GameDetailView.qml", "StandingsRow.qml", "StandingsHeader.qml", "TicketStrip.qml", "TicketOverlay.qml")) + tuple(Path(name) for name in (
-        "model/Formatters.js", "model/GameTime.js", "model/SpoilerPresentation.js", "model/GameModel.js", "model/CalendarDiskCachePolicy.js", "model/AgendaPresentation.js", "model/ShortcutPresentation.js",
+    "model/Formatters.js", "model/GameTime.js", "model/SpoilerPresentation.js", "model/GameModel.js", "model/GameDetailModel.js", "model/CalendarDiskCachePolicy.js", "model/AgendaPresentation.js", "model/ShortcutPresentation.js",
         "providers/EspnProvider.js", "providers/NhlProvider.js", "providers/MlbStatsProvider.js"))
 
 
@@ -171,6 +171,11 @@ def stage(base, case):
             shutil.copy2(helper, scripts / name)
         shutil.copy2(ROOT / "fixtures/globalcalendar/daily-nba.json", config / "first-run-nba.json")
         env["SPORTRAY_FIRST_RUN_DIR"] = str(config)
+    if env.get("SPORTRAY_UI_FLOW") == "season-records":
+        for source, name in (("globalcalendar/daily-nhl.json", "records-nhl.json"),
+                             ("globalcalendar/daily-nba.json", "records-nba.json"),
+                             ("espn/standings/nba.json", "records-standings.json")):
+            shutil.copy2(ROOT / "fixtures" / source, config / name)
     theme = config / "theme"
     theme.mkdir()
     shutil.copy2(SHELL.parent / "themes" / case["theme"] / "colors.toml", theme / "colors.toml")
@@ -198,9 +203,10 @@ class UiPresentationTests(unittest.TestCase):
                  or case["name"] == os.environ["SPORTRAY_UI_CASE"]]
         self.assertTrue(cases, "Unknown SPORTRAY_UI_CASE")
         flow = os.environ.get("SPORTRAY_UI_FLOW", "")
-        self.assertIn(flow, ("", "spoilers", "team-notifications", "quiet-hours", "first-run"))
+        self.assertIn(flow, ("", "spoilers", "team-notifications", "quiet-hours", "first-run", "season-records"))
         prefix = {"": "ui-", "spoilers": "spoiler-ui-", "team-notifications": "team-notifications-ui-",
-                  "quiet-hours": "quiet-hours-ui-", "first-run": "first-run-ui-"}[flow]
+                  "quiet-hours": "quiet-hours-ui-", "first-run": "first-run-ui-",
+                  "season-records": "season-records-ui-"}[flow]
         for case in cases:
             with self.subTest(case=case["name"]), tempfile.TemporaryDirectory(prefix="sportray-ui-test-") as temporary:
                 base = Path(temporary)
@@ -239,7 +245,11 @@ class UiPresentationTests(unittest.TestCase):
                 for forbidden in ("UI_PRESENTATION_FAIL", "TypeError:", "ReferenceError:",
                                   "Binding loop detected", "Error loading configuration", "Unable to assign [undefined]"):
                     self.assertNotIn(forbidden, transcript, transcript)
-                if flow == "first-run":
+                if flow == "season-records":
+                    self.assertIn("SEASON_RECORDS_UI_PASS " + case["name"], transcript, transcript)
+                    self.assertFalse((base / "browser.log").exists(), "Season records launched a browser")
+                    names = ("nhl-season-records", "nba-season-records", "season-records-hidden")
+                elif flow == "first-run":
                     self.assertIn("FIRST_RUN_UI_PASS " + case["name"], transcript, transcript)
                     self.assertFalse((base / "browser.log").exists(), "First run launched a browser")
                     persisted = json.loads(settings.read_text())

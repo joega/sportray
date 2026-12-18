@@ -14,6 +14,7 @@ import "model/BarPresentation.js" as BarPresentation
 import "model/CalendarModel.js" as CalendarModel
 import "model/Formatters.js" as Formatters
 import "model/GameDetailState.js" as GameDetailState
+import "model/GameDetailModel.js" as GameDetailModel
 import "model/LiveFavoriteRotationPolicy.js" as LiveFavoriteRotationPolicy
 import "model/PanelPresentation.js" as PanelPresentation
 import "model/FollowingPresentation.js" as FollowingPresentation
@@ -3095,6 +3096,9 @@ Panel {
             revealAvailable: root.spoilerMode && root.detailRevealKey !== ""
             resultsHidden: root.resultsHiddenForGame(root.detailState.game, root.detailDateKey)
             game: resultsHidden ? SpoilerPresentation.matchup(root.detailState.game) : root.detailState.game
+            seasonRecords: root.detailOpen && !root.spoilerMode
+              ? GameDetailModel.pregameSeasonRecords(root.detailState.game, root.standingsState) : null
+            onSeasonRecordsChanged: if (root.detailOpen) root.deferPanelCallback(root.recalculatePanelHeight)
             onRevealRequested: if (root.detailOpen && revealAvailable)
               root.revealedGameKeys = SpoilerPresentation.toggleReveal(root.revealedGameKeys, root.detailRevealKey)
             updateMessage: root.detailState.message

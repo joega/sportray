@@ -691,6 +691,15 @@ function normalizeStandingsEntry(entry, leagueId) {
   };
 }
 
+function nbaStandingsSeason(value) {
+  if (!isRecord(value)) return null;
+  var year = integerOrNull(value.year);
+  var start = normalizeTimestamp(value.startDate);
+  var end = normalizeTimestamp(value.endDate);
+  if (year === null || year < 2000 || year > 2100 || !start || !end || start >= end) return null;
+  return {year: year, start: start, end: end};
+}
+
 function parseStandingsResponse(payload, leagueId) {
   var result = {leagueId: leagueId || "", groups: [], rows: [], errors: []};
   var metadata = metadataFor(leagueId);
@@ -729,6 +738,7 @@ function parseStandingsResponse(payload, leagueId) {
   var groups = [];
   var groupIds = {};
   var teamIds = {};
+  var seasonWindow = current && metadata.id === "nba" ? nbaStandingsSeason(payload.season) : null;
   source.forEach(function(parent, index) {
     var standing = current && isRecord(parent) ? parent.standings : parent;
     if (!isRecord(parent) || !isRecord(standing) || !Array.isArray(standing.entries)) {
@@ -759,6 +769,9 @@ function parseStandingsResponse(payload, leagueId) {
       entries.push(normalized);
     });
     if (current) {
+      // The root's season can advance before the underlying tables do.
+      if (seasonWindow && (standing.name !== "overall" || integerOrNull(standing.season) !== seasonWindow.year))
+        seasonWindow = null;
       if (entries.some(function(entry) { return entry.rankKind === "seed"; }))
         groupLabel += " · Playoff seeds";
       // During an offseason the root may describe the next season; label only
@@ -770,9 +783,11 @@ function parseStandingsResponse(payload, leagueId) {
     groups.push({id: groupId, label: groupLabel.slice(0, 240), entries: entries});
   });
   result.groups = groups;
-  return StandingsModel
+  var normalized = StandingsModel
     ? StandingsModel.normalizeGroups(groups, metadata.id, result.errors)
     : result;
+  if (seasonWindow && groups.length > 0 && result.errors.length === 0) normalized.season = seasonWindow;
+  return normalized;
 }
 
 if (typeof module !== "undefined" && module.exports) {

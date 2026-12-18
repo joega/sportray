@@ -256,7 +256,15 @@ function boundaryGame(event) {
 function parseGame(event) {
   var candidate = boundaryGame(event);
   if (!candidate) return null;
-  return GameModel ? GameModel.normalizeGame(candidate) : candidate;
+  var game = GameModel ? GameModel.normalizeGame(candidate) : candidate;
+  if (game.status === "scheduled" && event.gameType === 2) {
+    var away = event.awayTeam.record;
+    var home = event.homeTeam.record;
+    var record = /^\d{1,3}-\d{1,3}-\d{1,3}$/;
+    if (typeof away === "string" && record.test(away) && typeof home === "string" && record.test(home))
+      game.seasonRecords = {away: away, home: home};
+  }
+  return game;
 }
 
 function parseScoreResponse(payload) {

@@ -12,6 +12,8 @@ import "../../model/DateModel.js" as DateModel
 import "../../model/UiContrast.js" as UiContrast
 import "../../providers/NhlTeamCatalog.js" as NhlTeamCatalog
 import "../../providers/EspnTeamCatalog.js" as EspnTeamCatalog
+import "../../providers/NhlProvider.js" as NhlProvider
+import "../../providers/EspnProvider.js" as EspnProvider
 
 // Most cases use illustrative state. First run uses the real shared worker
 // and persisted settings in an isolated HOME with local helper responses.
@@ -282,6 +284,7 @@ ShellRoot {
     property string leagueId: "nhl"
     property var groups: root.sample ? root.sample.standings.groups : []
     property var rows: root.sample ? root.sample.standings.rows : []
+    property var season: null
     property bool hasData: true
     property bool loading: false
     property bool stale: false
@@ -293,8 +296,10 @@ ShellRoot {
     property int refreshCalls: 0
     function refresh(league) { refreshCalls++; return load(league, true) }
     function snapshot() { return {leagueId: leagueId, groups: groups, rows: rows, hasData: hasData,
-      loading: loading, stale: stale, errorCode: errorCode, errorSummary: errorSummary, lastSuccessAt: lastSuccessAt} }
+      season: season, loading: loading, stale: stale, errorCode: errorCode,
+      errorSummary: errorSummary, lastSuccessAt: lastSuccessAt} }
   }
+  Component { id: standingsFixtureParser; Services.StandingsFetch {} }
   QtObject { id: alerts; function sendTestNotification() {} }
   QtObject {
     id: logos
@@ -2441,6 +2446,87 @@ ShellRoot {
         }
       }
 
+      function checkSeasonRecords(panel) {
+        var nhl = NhlProvider.parseScoreResponse(root.readJson("records-nhl.json")).games[0]
+        var nbaFeed = root.readJson("records-nba.json")
+        var event = nbaFeed.events[0]
+        // Pair the two teams present in the local standings fixture.
+        event.competitions[0].competitors[1] = nbaFeed.events[2].competitions[0].competitors[1]
+        var nba = EspnProvider.parseScoreboardResponse({events: [event]}, "nba").games[0]
+        var parser = standingsFixtureParser.createObject(root)
+        var parsed = parser.parseBody(JSON.stringify(root.readJson("records-standings.json").payload), "nba")
+        parser.destroy()
+        check(parsed && parsed.season && parsed.errors.length === 0, "Production standings parser lost the season window")
+        table.leagueId = "nba"
+        table.rows = parsed.rows
+        table.season = parsed.season
+        table.lastSuccessAt = "2026-11-24T12:00:00Z"
+        fetch.leagueStates = [nhl, nba].map(function(game) {
+          var slate = []
+          for (var i = 0; i < 12; i++) {
+            var id = String(Number(game.providerGameId) + i)
+            slate.push(Object.assign({}, game, {id: game.league + ":" + id, providerGameId: id}))
+          }
+          return {leagueId: game.league, games: slate, hasData: true, lastSuccessAt: root.sample.now}
+        })
+        settle(panel)
+        var requests = agendaRequestCounts()
+        var tableRequests = table.loadCalls + table.refreshCalls
+        var detail = panel.testDetail
+        var section = findChild(detail, "detailSeasonRecords")
+        check(section, "Details has no season records section")
+        ;[{league: "nhl", away: "14-6-5", home: "17-5-4"},
+          {league: "nba", away: "10-7", home: "7-9"}].forEach(function(expected) {
+          panel.selectDestination(expected.league)
+          settle(panel)
+          var index = panel.displayRows.length - 3
+          panel.setSelectedRow(index)
+          panel.testList.positionViewAtIndex(index, ListView.Center)
+          settle(panel)
+          var rowId = panel.selectedRowId
+          var y = rowViewportY(panel, rowId)
+          var date = panel.selectedDateKey
+          check(panel.testList.contentY > panel.testList.originY, "Details Back fixture did not scroll")
+          key(panel, Qt.Key_Return)
+          check(detail.visible && section.visible && textItem(section, expected.away) && textItem(section, expected.home),
+            "Pregame records did not render for " + expected.league)
+          var record = textItem(section, expected.away)
+          check(record.Accessible.name.includes(expected.away), "Record was not exposed to assistive technology")
+          if (expected.league === "nba") {
+            var savedSeason = table.season
+            table.season = null
+            settle(panel)
+            check(!section.visible && detail.seasonRecords === null, "Missing NBA season showed the records section")
+            table.season = savedSeason
+            settle(panel)
+            check(section.visible, "Restoring a loaded NBA season did not restore records")
+          }
+          capture(expected.league + "-season-records")
+          store.setSpoilerMode(true)
+          settle(panel)
+          check(detail.resultsHidden && !section.visible && detail.seasonRecords === null,
+            "Spoiler mode exposed season records for " + expected.league)
+          naturalKey(panel, Qt.Key_Down)
+          same(detail.focusId, "reveal", "The spoiler reveal control lost keyboard reachability")
+          naturalKey(panel, Qt.Key_Return)
+          check(!detail.resultsHidden && !section.visible && detail.seasonRecords === null,
+            "Revealing one game exposed standings-derived records")
+          if (expected.league === "nba") capture("season-records-hidden")
+          store.setSpoilerMode(false)
+          settle(panel)
+          check(section.visible, "Turning spoiler mode off did not restore records")
+          clickCenter(textItem(detail, "Back"), "Details Back action")
+          settle(panel)
+          same(panel.activeDestination, expected.league, "Back changed the selected league")
+          same(panel.selectedDateKey, date, "Back changed the date")
+          same(panel.selectedRowId, rowId, "Back changed the selected game")
+          check(Math.abs(rowViewportY(panel, rowId) - y) < 1 && panel.testCatcher.activeFocus,
+            "Back changed scroll position or focus")
+        })
+        same(table.loadCalls + table.refreshCalls, tableRequests, "Details loaded or refreshed standings")
+        same(agendaRequestCounts(), requests, "Opening Details, changing spoiler mode or Back requested provider data")
+      }
+
       function run() {
         var panel = null
         try {
@@ -2465,6 +2551,8 @@ ShellRoot {
           var component = Qt.createComponent(Qt.resolvedUrl("../../Panel.qml"))
           same(component.status, Component.Ready, component.errorString())
           var flow = Quickshell.env("SPORTRAY_UI_FLOW")
+          if (flow === "season-records")
+            root.sample = Object.assign({}, root.sample, {dateKey: "2026-11-24", now: "2026-11-24T22:00:00Z"})
           if (flow === "first-run") {
             checkFirstRun(component)
             Qt.quit()
@@ -2477,6 +2565,13 @@ ShellRoot {
           panel.observedTodayDateKey = root.sample.dateKey
           settle(panel)
           same(panel.activeDestination, "following")
+          if (flow === "season-records") {
+            checkSeasonRecords(panel)
+            console.log("SEASON_RECORDS_UI_PASS " + root.uiCase.name)
+            panel.destroy()
+            Qt.quit()
+            return
+          }
           if (flow === "quiet-hours") {
             panel.openUtility("notifications")
             settle(panel)
