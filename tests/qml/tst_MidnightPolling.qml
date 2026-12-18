@@ -5,6 +5,7 @@ import "../../model/DateModel.js" as DateModel
 import "../../model/SettingsModel.js" as SettingsModel
 import "../../model/StateModel.js" as StateModel
 import "../../model/TransitionDedupe.js" as TransitionDedupe
+import "../../model/TransportOutcome.js" as TransportOutcome
 import "../../model/WatchPolicy.js" as WatchPolicy
 
 TestCase {
@@ -164,6 +165,98 @@ TestCase {
     compare(service.ambientScoreDateKey, previousDay)
     compare(service.ambientGames[0].status, "live")
     compare(request.starts, starts, "rollover started a second score request while browsing")
+  }
+
+  function test_lastOpenPanelRemovalRestoresLivePolling_data() {
+    return [{tag: "overdue-cache", evict: false}, {tag: "evicted-cache", evict: true}]
+  }
+
+  function test_lastOpenPanelRemovalRestoresLivePolling(data) {
+    finishGame("LIVE", 1)
+    var sender = findChild(service.notificationService, "notificationProcess")
+    letScoreIntervalElapse()
+    verify(score.refresh("timer"))
+    finishGame("LIVE", 2)
+    tryCompare(sender, "starts", 1)
+    sender.finish(0, "")
+    var fingerprints = service.settingsStore.transitionDedupe.fingerprints.slice()
+    compare(fingerprints.length, 1)
+
+    service.updateClock(midnightMs + 60000)
+    var removedWidget = service.acquireWidget()
+    var removedPanel = service.registerPanel()
+    var survivor = service.registerPanel()
+    service.updatePanel(removedPanel, true, "")
+    service.updatePanel(survivor, true, "")
+    var browseDate = DateModel.addDays(previousDay, -1)
+    service.selectedDateKey = browseDate
+    verify(request.running)
+    verify(request.command[2].endsWith("/score/" + browseDate))
+    request.finish(0, JSON.stringify({currentDate: browseDate, games: []}))
+    tryCompare(service.fetchService, "loading", false)
+
+    if (data.evict) {
+      var cache = Object.assign({}, score.dateCache)
+      delete cache[previousDay]
+      score.dateCache = cache
+    } else {
+      var liveCache = score.dateCache[previousDay]
+      verify(liveCache)
+      liveCache.lastSuccessMs = Date.now() - 180000
+      liveCache.nextEligibleAtMs = Date.now() - 1
+    }
+    service.unregisterPanel(survivor)
+    wait(0)
+    compare(service.selectedDateKey, browseDate, "another open popup still owns its date selection")
+    survivor = service.registerPanel()
+
+    var scheduler = Array.from(service.fetchService.children).find(function(child) { return "timerDueAtMs" in child })
+    var removalAt = Date.now()
+    var deadline = removalAt + (data.evict ? 6 * 60 * 60 * 1000 : 10000)
+    scheduler.timerDueAtMs = deadline
+    TransportOutcome.record(score.transportState, score.buildScoreUrl("nhl"),
+      {code: "rate-limited", status: 429, retryAfterMs: 90000}, removalAt)
+    var starts = request.starts
+    service.unregisterPanel(removedPanel)
+    service.releaseWidget(removedWidget)
+    tryCompare(service, "selectedDateKey", previousDay)
+    tryCompare(score, "dateKey", previousDay)
+    compare(service.widgetCount, 1)
+    compare(service.panelOpen, false)
+    compare(request.starts, starts, "output removal launched an eager request")
+    compare(sender.starts, 1, "returning to cached scores replayed an alert")
+    compare(service.settingsStore.transitionDedupe.fingerprints, fingerprints)
+    if (data.evict) {
+      tryCompare(service.fetchService, "hasData", false)
+      tryVerify(function() { return scheduler.timerDueAtMs < removalAt + 60000 }, 1000,
+        "an evicted live slate kept the historical timer")
+    } else {
+      compare(scheduler.timerDueAtMs, deadline)
+      tryVerify(function() { return service.ambientGames[0]?.awayScore === 2 })
+    }
+
+    scheduler.timerDueAtMs = Date.now() - 1
+    service.fetchService.refreshIfDue(Date.now())
+    compare(request.starts, starts, "the resumed timer bypassed the provider cooldown")
+    compare(score.errorCode, "rate-limited")
+    score.transportState.cooldowns = {}
+    scheduler.timerDueAtMs = Date.now() - 1
+    service.fetchService.refreshIfDue(Date.now())
+    compare(request.starts, starts + 1)
+    verify(request.command[2].endsWith("/score/" + previousDay))
+    finishGame("LIVE", 2)
+    tryVerify(function() { return service.ambientGames[0]?.awayScore === 2 })
+    compare(sender.starts, 1, "an unchanged score replayed an alert after removal")
+
+    letScoreIntervalElapse()
+    scheduler.timerDueAtMs = Date.now() - 1
+    service.fetchService.refreshIfDue(Date.now())
+    compare(request.starts, starts + 2)
+    finishGame("LIVE", 3)
+    tryCompare(sender, "starts", 2)
+    verify(sender.command.indexOf("VGK 3–1 EDM · Live") !== -1)
+    compare(service.settingsStore.transitionDedupe.fingerprints.length, 2)
+    sender.finish(0, "")
   }
 
   function test_wakeCatchesUpAnOverduePollOnceAndKeepsTheLiveSlate() {

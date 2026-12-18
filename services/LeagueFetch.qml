@@ -25,6 +25,7 @@ Item {
   required property string leagueId
   required property string displayName
   property string dateKey: ""
+  property int dateRestoreDelayMs: 0
   property bool leagueEnabled: false
   property var favoriteTeamIds: []
   property bool panelOpen: false
@@ -210,7 +211,7 @@ Item {
     root.dateCacheOrder = order
   }
 
-  function restoreDateCache(dateKey) {
+  function restoreDateCache(dateKey, preserveRetry) {
     var entry = root.dateCache[dateKey]
     if (!entry || !Array.isArray(entry.games)) return false
     root.games = entry.games.slice()
@@ -223,12 +224,14 @@ Item {
     root.lastSuccessAt = entry.lastSuccessAt || ""
     root.lastSuccessMs = Number(entry.lastSuccessMs) || Date.parse(root.lastSuccessAt) || 0
     root.nextEligibleAtMs = Number(entry.nextEligibleAtMs) || 0
-    root.consecutiveFailures = 0
-    root.retryNotBeforeMs = 0
+    if (!preserveRetry) {
+      root.consecutiveFailures = 0
+      root.retryNotBeforeMs = 0
+    }
     return true
   }
 
-  function clearSnapshot() {
+  function clearSnapshot(preserveRetry) {
     root.resetLookahead()
     root.pendingResult = null
     root.streamFinished = false
@@ -245,8 +248,10 @@ Item {
     root.lastAttemptAt = ""
     root.lastSuccessMs = 0
     root.nextEligibleAtMs = 0
-    root.consecutiveFailures = 0
-    root.retryNotBeforeMs = 0
+    if (!preserveRetry) {
+      root.consecutiveFailures = 0
+      root.retryNotBeforeMs = 0
+    }
     root.requestProviderId = ""
   }
 
@@ -423,17 +428,24 @@ Item {
 
   function handleDateChanged() {
     if (!root.initialized) return
+    var restoreDelay = root.dateRestoreDelayMs
+    var deferRefresh = restoreDelay > 0
     root.snapshotDateKey = root.dateKey
-    root.refreshQueued = root.leagueEnabled
-    root.queuedRefreshReason = root.leagueEnabled ? "date-changed" : ""
+    root.refreshQueued = root.leagueEnabled && !deferRefresh
+    root.queuedRefreshReason = root.refreshQueued ? "date-changed" : ""
     root.activeRequestGeneration++
     if (requestProcess.running) {
       root.stoppingRequest = true
       requestProcess.running = false
     }
-    root.clearSnapshot()
+    root.clearSnapshot(deferRefresh)
     if (!root.leagueEnabled) return
-    root.restoreDateCache(root.dateKey)
+    var restored = root.restoreDateCache(root.dateKey, deferRefresh)
+    if (deferRefresh) {
+      // An evicted date has no data to rearm the ordinary live cadence.
+      if (!restored) root.retryRequested(PollPolicy.spreadIntervalMs(restoreDelay, root.jitterUnit))
+      return
+    }
     if (!requestProcess.running) root.finishQueuedRefresh()
   }
 

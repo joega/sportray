@@ -104,7 +104,25 @@ Item {
   }
 
   function unregisterPanel(token) {
+    var wasOpen = root.panelContexts[token]?.open === true
     root.panelContexts = MonitorOwnership.removeContext(root.panelContexts, token)
+    if (wasOpen && !root.panelOpen) Qt.callLater(root.restoreAfterPanelRemoval)
+  }
+
+  function restoreAfterPanelRemoval() {
+    // Let the widget release its workers and any replacement panel open first.
+    var fetch = root.fetchService
+    if (!root.active || !fetch || root.panelOpen || root.selectedDateKey === root.ambientScoreDateKey) return
+    var date = root.ambientScoreDateKey
+    var games = root.ambientGames
+    var cadence = PollPolicy.selectCadence(games, fetch.favoriteTeamIds, false, Date.now(),
+      PollPolicy.seedForGames(games), date, root.todayDateKey)
+    fetch.dateRestoreDelayMs = Math.min(cadence.intervalMs, PollPolicy.BACKGROUND_LIVE_INTERVAL_MS)
+    try {
+      root.selectedDateKey = date
+    } finally {
+      fetch.dateRestoreDelayMs = 0
+    }
   }
 
   function captureAmbientGames() {

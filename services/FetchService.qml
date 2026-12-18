@@ -20,6 +20,7 @@ Item {
   property string transientScheduleTeamId: ""
   property string transientScheduleOwner: ""
   property string selectedDateKey: ""
+  property int dateRestoreDelayMs: 0
   property string lookaheadLeagueId: ""
   property bool panelOpen: false
   property bool calendarOpen: false
@@ -509,6 +510,7 @@ Item {
     externalRequestBusy: calendarFetch.upcomingLockedLeagues.indexOf("nhl") !== -1
     displayName: "NHL"
     dateKey: root.selectedDateKey
+    dateRestoreDelayMs: root.dateRestoreDelayMs
     leagueEnabled: root.isLeagueEnabled("nhl")
     favoriteTeamIds: root.favoriteTeamIds
     panelOpen: root.panelOpen
@@ -523,6 +525,7 @@ Item {
     externalRequestBusy: calendarFetch.upcomingLockedLeagues.indexOf("nfl") !== -1
     displayName: "NFL"
     dateKey: root.selectedDateKey
+    dateRestoreDelayMs: root.dateRestoreDelayMs
     leagueEnabled: root.isLeagueEnabled("nfl")
     favoriteTeamIds: root.favoriteTeamIds
     panelOpen: root.panelOpen
@@ -537,6 +540,7 @@ Item {
     externalRequestBusy: calendarFetch.upcomingLockedLeagues.indexOf("mlb") !== -1
     displayName: "MLB"
     dateKey: root.selectedDateKey
+    dateRestoreDelayMs: root.dateRestoreDelayMs
     leagueEnabled: root.isLeagueEnabled("mlb")
     favoriteTeamIds: root.favoriteTeamIds
     panelOpen: root.panelOpen
@@ -551,6 +555,7 @@ Item {
     externalRequestBusy: calendarFetch.upcomingLockedLeagues.indexOf("nba") !== -1
     displayName: "NBA"
     dateKey: root.selectedDateKey
+    dateRestoreDelayMs: root.dateRestoreDelayMs
     leagueEnabled: root.isLeagueEnabled("nba")
     favoriteTeamIds: root.favoriteTeamIds
     panelOpen: root.panelOpen
@@ -565,6 +570,7 @@ Item {
     externalRequestBusy: calendarFetch.upcomingLockedLeagues.indexOf("college-football") !== -1
     displayName: "NCAA Football"
     dateKey: root.selectedDateKey
+    dateRestoreDelayMs: root.dateRestoreDelayMs
     leagueEnabled: root.isLeagueEnabled("college-football")
     favoriteTeamIds: root.favoriteTeamIds
     panelOpen: root.panelOpen
@@ -579,6 +585,7 @@ Item {
     externalRequestBusy: calendarFetch.upcomingLockedLeagues.indexOf("eng.1") !== -1
     displayName: "Premier League"
     dateKey: root.selectedDateKey
+    dateRestoreDelayMs: root.dateRestoreDelayMs
     leagueEnabled: root.isLeagueEnabled("eng.1")
     favoriteTeamIds: root.favoriteTeamIds
     panelOpen: root.panelOpen
@@ -593,6 +600,7 @@ Item {
     externalRequestBusy: calendarFetch.upcomingLockedLeagues.indexOf("usa.1") !== -1
     displayName: "MLS"
     dateKey: root.selectedDateKey
+    dateRestoreDelayMs: root.dateRestoreDelayMs
     leagueEnabled: root.isLeagueEnabled("usa.1")
     favoriteTeamIds: root.favoriteTeamIds
     panelOpen: root.panelOpen
@@ -607,6 +615,7 @@ Item {
     externalRequestBusy: calendarFetch.upcomingLockedLeagues.indexOf("mens-college-basketball") !== -1
     displayName: "NCAA Men's Basketball"
     dateKey: root.selectedDateKey
+    dateRestoreDelayMs: root.dateRestoreDelayMs
     leagueEnabled: root.isLeagueEnabled("mens-college-basketball")
     favoriteTeamIds: root.favoriteTeamIds
     panelOpen: root.panelOpen
