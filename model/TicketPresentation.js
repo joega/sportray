@@ -185,18 +185,7 @@ function segment(entry, formatStartTime, sport) {
   };
 }
 
-function build(input) {
-  var source = record(input) ? input : {};
-  var nowMs = timestamp(source.nowMs);
-  if (nowMs === null) nowMs = Date.now();
-  var state = text(source.state, "empty").toLowerCase();
-  if (state === "loading")
-    return {state: state, entries: [], items: [], text: "UPDATING SCORES"};
-  if (state === "offline")
-    return {state: state, entries: [], items: [], text: "SCORES UNAVAILABLE"};
-
-  var games = Array.isArray(source.games) ? source.games : [];
-  var spoilerMode = source.spoilerMode === true;
+function selectEntries(games, favoriteTeamIds, nowMs, spoilerMode) {
   var entries = [];
   var leagueOrders = {};
   var nextLeagueOrder = 0;
@@ -212,11 +201,26 @@ function build(input) {
     if (leagueOrders[leagueId] === undefined)
       leagueOrders[leagueId] = nextLeagueOrder++;
     entries.push({game: game, rank: rank,
-      favorite: isFavorite(game, source.favoriteTeamIds),
+      favorite: isFavorite(game, favoriteTeamIds),
       leagueOrder: spoilerMode ? leagueId : leagueOrders[leagueId], time: gameTime(game), index: i});
   }
   entries.sort(compare);
-  entries = entries.slice(0, MAX_GAMES);
+  return entries.slice(0, MAX_GAMES);
+}
+
+function build(input) {
+  var source = record(input) ? input : {};
+  var nowMs = timestamp(source.nowMs);
+  if (nowMs === null) nowMs = Date.now();
+  var state = text(source.state, "empty").toLowerCase();
+  if (state === "loading")
+    return {state: state, entries: [], items: [], text: "UPDATING SCORES"};
+  if (state === "offline")
+    return {state: state, entries: [], items: [], text: "SCORES UNAVAILABLE"};
+
+  var games = Array.isArray(source.games) ? source.games : [];
+  var spoilerMode = source.spoilerMode === true;
+  var entries = selectEntries(games, source.favoriteTeamIds, nowMs, spoilerMode);
   var segments = [];
   var items = [];
   var previousLeague = "";
@@ -253,6 +257,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = {
   FINAL_WINDOW_MS: FINAL_WINDOW_MS,
   SCHEDULE_GRACE_MS: SCHEDULE_GRACE_MS,
   build: build,
+  selectEntries: selectEntries,
   cap: cap,
   safeGameUrl: safeGameUrl,
   teamLabel: teamLabel

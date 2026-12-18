@@ -119,8 +119,8 @@ Back restores your team tab, filter, selected game, and scroll position.
 Reopening the panel starts at All teams.
 When favorite-team tabs extend past the panel, the side arrows scroll to more
 teams without changing your selection. Keyboard Left/Right still switches teams.
-Team tab logos load as their tabs become visible, including on days the team
-has no listed game. The team abbreviation appears while the logo is unavailable.
+Favorite team logos warm in the background, including on days the team has no
+listed game. The team abbreviation appears while the logo is unavailable.
 
 <p><a href="screenshots/sportray-team-shortcuts.png"><img src="screenshots/sportray-team-shortcuts.png" alt="Selected favorite on an empty score day with direct Upcoming and Recent results schedule shortcuts" width="320"></a></p>
 
@@ -370,9 +370,12 @@ and Retry. A request that waits 30 seconds for a slot can fail locally and keep
 the last good data visible.
 
 Optional team logos are fetched from reviewed ESPN/NHL asset hosts, validated
-for format, byte size, and dimensions, and kept only for the shell session.
-NHL uses reviewed ESPN PNGs while preserving NHL team and favorite IDs. Failed or
-unmapped logos fall back to readable team text.
+for format, byte size, and dimensions, and cached in `~/.cache/sportray/logos`.
+One background queue prioritizes favorites and the current slate, with room
+for up to 192 images on disk. A cached logo is reused for 30 days before it is
+eligible for refresh. If a refresh fails, the last validated image can still
+display. NHL uses reviewed ESPN PNGs while preserving NHL team and favorite
+IDs. Team text remains visible when an image is unavailable.
 
 Sportray has no backend, account, analytics service, or telemetry. It does not
 upload preferences, ask for API keys, or execute downloaded code. It is currently
@@ -388,9 +391,10 @@ omarchy plugin remove io.github.joega.sportray
 
 Removal leaves preferences at
 `~/.local/state/omarchy/settings/sportray.json`, so reinstalling keeps your setup.
-Remove that file separately for a preference reset. Older Calendar cache files
-under `~/.cache/sportray/calendar`, if present, are also retained. Team calendar
-results stay only for the shell session.
+Remove that file separately for a preference reset. Cached logos in
+`~/.cache/sportray/logos` and any older Calendar cache in
+`~/.cache/sportray/calendar` also remain. Team calendar results stay only for the
+shell session.
 
 ## Troubleshooting
 

@@ -428,7 +428,8 @@ def build_steps(root: Path, profile: str, node: str | None = None) -> list[Step]
         "matchup-scoreboard": ("MATCHUP_SCOREBOARD_PASS 400/12", "MATCHUP_SCOREBOARD_PASS 320/12",
                                "MATCHUP_SCOREBOARD_PASS 400/16", "MATCHUP_SCOREBOARD_PASS 320/16"),
         "rendered-views": ("VIEWS_TEST PASS",), "score-change-presentation": tuple("SCORE_CHANGE_PASS " + case for case in CASES),
-        "service-lifecycle": (), "settings-store": (), "setup-presentation": tuple("SETUP_PRESENTATION_PASS " + case for case in CASES),
+        "service-lifecycle": (), "logo-warm-restart": (), "settings-store": (),
+        "setup-presentation": tuple("SETUP_PRESENTATION_PASS " + case for case in CASES),
         "status-notice": tuple("STATUS_NOTICE_PASS " + case for case in CASES),
         "ticker-presentation": tuple("TICKER_PRESENTATION_PASS " + case for case in CASES),
         "notification-delivery": (), "notification-action-listener": ()}

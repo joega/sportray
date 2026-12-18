@@ -11,13 +11,13 @@ function cleanString(value) {
 
 function safeLogoUrl(value) {
   var url = cleanString(value);
-  if (!url || !/^https:\/\//i.test(url)) return null;
+  if (!url || url.length > 4096 || /[\x00-\x20\x7f\\]/.test(url) || !/^https:\/\//i.test(url)) return null;
 
   var match = /^https:\/\/([^/?#]+)(?:[/?#]|$)/i.exec(url);
   if (!match) return null;
 
   var host = match[1].toLowerCase();
-  return REVIEWED_LOGO_HOSTS[host] ? url : null;
+  return Object.prototype.hasOwnProperty.call(REVIEWED_LOGO_HOSTS, host) ? url : null;
 }
 
 if (typeof module !== "undefined" && module.exports) {

@@ -112,7 +112,7 @@ ShellRoot {
         // A subsequent acquire must not inherit an earlier worker's games.
         service.notificationService.previousGames = [{id: "old-worker-sentinel"}]
         require(service.standingsService.load("nhl", false), "standings did not start")
-        service.logoImageStore.sourceFor("https://a.espncdn.com/i/teamlogos/nhl/500/car.png")
+        service.logoImageStore.warm(["https://a.espncdn.com/i/teamlogos/nhl/500/car.png"])
         reply("work-started")
       } else if (command.action === "release-persist" || command.action === "release-stall") {
         service.settingsStore.setTicker("speed", "slow")

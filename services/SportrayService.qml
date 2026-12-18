@@ -6,6 +6,10 @@ import "../model/DateModel.js" as DateModel
 import "../model/MonitorOwnership.js" as MonitorOwnership
 import "../model/AmbientGamesPolicy.js" as AmbientGamesPolicy
 import "../model/PollPolicy.js" as PollPolicy
+import "../model/FollowingPresentation.js" as FollowingPresentation
+import "../model/LogoWarmPlan.js" as LogoWarmPlan
+import "../model/TicketPresentation.js" as TicketPresentation
+import "../providers/EspnTeamCatalog.js" as EspnTeamCatalog
 
 // Omarchy creates one bar-widget item per screen. This singleton is the only
 // owner of stateful work, so those view instances cannot duplicate requests,
@@ -229,7 +233,22 @@ Item {
           || root.selectedDateKey === root.overnightDateKey ? fetchService.games : []
       }
 
-      LogoImageStore { id: logoImageStoreImpl }
+      LogoImageStore {
+        id: logoImageStoreImpl
+        readonly property var favoriteTeams: FollowingPresentation.teamTabs(fetchService.favoriteTeamIds,
+          fetchService.enabledScheduleTeams, fetchService.enabledLeagues, EspnTeamCatalog.catalogLogoUrl)
+        warmUrls: {
+          if (!fetchService.settingsReady) return []
+          var preferences = root.settingsStore.settings
+          var scoreGames = root.panelOpen ? fetchService.games : root.ambientGames
+          var tickerEntries = preferences.ticker.enabled && root.ambientTickerState === "ready"
+            ? TicketPresentation.selectEntries(root.ambientGames, fetchService.favoriteTeamIds,
+                root.nowMs, preferences.spoilerMode === true) : []
+          return LogoWarmPlan.build(favoriteTeams, FollowingPresentation.teamLogos(root.ambientGames),
+            fetchService.leagueStates, tickerEntries, scoreGames, root.panelOpen ? standingsService.rows : [],
+            root.panelOpen ? (fetchService.upcomingState.entries || []) : [])
+        }
+      }
     }
   }
 

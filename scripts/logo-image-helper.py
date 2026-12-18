@@ -2,10 +2,17 @@
 """Fetch one approved team logo and emit a validated local data URL."""
 
 import base64
+from contextlib import contextmanager
+import fcntl
+import hashlib
 import http.client
+import os
 from pathlib import Path
+import re
 import runpy
+import secrets
 import socket
+import stat
 import sys
 import time
 from urllib.parse import urlsplit
@@ -16,6 +23,13 @@ MAX_WIDTH = 1024
 MAX_HEIGHT = 1024
 MAX_PIXELS = MAX_WIDTH * MAX_HEIGHT
 DEADLINE_SECONDS = 10
+MAX_CACHE_ENTRIES = 192
+CACHE_LIFETIME_SECONDS = 30 * 24 * 60 * 60
+CACHE_LOCK_WAIT_SECONDS = 2
+CACHE_PARTS = (".cache", "sportray", "logos")
+CACHE_NAME = re.compile(r"[0-9a-f]{64}\.img\Z")
+CACHE_TEMP_NAME = re.compile(r"\.logo-[0-9a-f]{32}\.tmp\Z")
+DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 PACING = runpy.run_path(str(Path(__file__).with_name("provider-pacing.py")))
 ALLOWED_HOSTS = PACING["LOGO_HOSTS"]
 
@@ -28,6 +42,9 @@ class ImageError(Exception):
 
 
 def validate_url(value):
+    if (not isinstance(value, str) or not value or len(value) > 4096 or not value.isascii()
+            or any(ord(character) < 33 or ord(character) == 127 or character == "\\" for character in value)):
+        raise ImageError("invalid URL")
     try:
         parsed = urlsplit(value)
         port = parsed.port
@@ -155,25 +172,200 @@ def fetch(value, connection_factory=http.client.HTTPSConnection):
 
 
 def data_url(value, connection_factory=http.client.HTTPSConnection):
-    data = fetch(value, connection_factory)
+    return encode_image(fetch(value, connection_factory))
+
+
+def encode_image(data):
     return "data:" + validate_image(data) + ";base64," + base64.b64encode(data).decode("ascii")
 
 
-def main(argv):
-    if len(argv) != 2:
-        raise ImageError("one URL is required")
-    url = argv[1]
-    host = validate_url(url).hostname
+@contextmanager
+def paced_logo(host):
     try:
         with PACING["reserve"](host) as reservation:
             try:
-                value = data_url(url)
+                yield
             except ImageError as error:
                 reservation.pause(error.status, error.retry_after_ms)
                 raise
     except PACING["PacingError"] as error:
         raise ImageError(str(error)) from error
-    sys.stdout.write(value)
+
+
+def download(url, host, connection_factory):
+    with paced_logo(host):
+        data = fetch(url, connection_factory)
+        return data, encode_image(data)
+
+
+@contextmanager
+def cache_directory():
+    home = os.environ.get("HOME", "")
+    parts = tuple(filter(None, home.split("/")))
+    if not home.startswith("/") or not parts or any(part in (".", "..") for part in parts):
+        raise OSError("invalid logo cache HOME")
+    uid = os.getuid()
+    directory = os.open("/", DIRECTORY_FLAGS)
+    try:
+        system_uid = os.fstat(directory).st_uid
+        for index, part in enumerate(parts + CACHE_PARTS):
+            try:
+                child = os.open(part, DIRECTORY_FLAGS, dir_fd=directory)
+            except FileNotFoundError:
+                if index < len(parts):
+                    raise
+                try:
+                    os.mkdir(part, 0o700, dir_fd=directory)
+                except FileExistsError:
+                    pass
+                child = os.open(part, DIRECTORY_FLAGS, dir_fd=directory)
+            os.close(directory)
+            directory = child
+            info = os.fstat(directory)
+            trusted_sticky = info.st_uid == system_uid and info.st_mode & stat.S_ISVTX
+            if info.st_uid not in (uid, system_uid) or (info.st_mode & 0o022 and not trusted_sticky):
+                raise OSError("unsafe logo cache parent")
+            if index >= len(parts) - 1 and (info.st_uid != uid or info.st_mode & 0o022):
+                raise OSError("unsafe logo cache directory")
+        if stat.S_IMODE(info.st_mode) != 0o700:
+            raise OSError("logo cache directory is not private")
+        yield directory
+    finally:
+        os.close(directory)
+
+
+def owned_cache_file(info):
+    return (stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_nlink == 1
+            and stat.S_IMODE(info.st_mode) == 0o600)
+
+
+def cached_image(directory, name):
+    try:
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+        with os.fdopen(os.open(name, flags, dir_fd=directory), "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not owned_cache_file(info) or not 0 < info.st_size <= MAX_BYTES:
+                return "", False
+            data = stream.read(MAX_BYTES + 1)
+        if len(data) != info.st_size or len(data) > MAX_BYTES:
+            return "", False
+        return encode_image(data), 0 <= time.time() - info.st_mtime < CACHE_LIFETIME_SECONDS
+    except (OSError, ImageError):
+        return "", False
+
+
+def lock_cache(directory):
+    until = time.monotonic() + CACHE_LOCK_WAIT_SECONDS
+    while True:
+        try:
+            fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            remaining_time = until - time.monotonic()
+            if remaining_time <= 0:
+                return False
+            time.sleep(min(remaining_time, 0.05))
+
+
+def same_cache_file(directory, name, original):
+    try:
+        current = os.stat(name, dir_fd=directory, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    return (owned_cache_file(current) and current.st_dev == original.st_dev
+            and current.st_ino == original.st_ino)
+
+
+def plan_cache_write(directory, name):
+    # The directory lock is held, so a safe temporary from another helper is
+    # left over from an interrupted write. Leave unrelated files untouched.
+    names = []
+    abandoned = []
+    with os.scandir(directory) as entries:
+        for index, entry in enumerate(entries):
+            if index > MAX_CACHE_ENTRIES + 16:
+                raise OSError("logo cache directory exceeds its entry budget")
+            if CACHE_NAME.fullmatch(entry.name) and entry.name != name:
+                info = entry.stat(follow_symlinks=False)
+                names.append((info.st_mtime_ns, entry.name, info))
+            elif CACHE_TEMP_NAME.fullmatch(entry.name):
+                info = entry.stat(follow_symlinks=False)
+                if owned_cache_file(info) and info.st_size <= MAX_BYTES:
+                    abandoned.append((entry.name, info))
+    for key, info in abandoned:
+        if same_cache_file(directory, key, info):
+            os.unlink(key, dir_fd=directory)
+    return sorted(names)[:max(0, len(names) - MAX_CACHE_ENTRIES + 1)]
+
+
+def save_image(directory, name, data):
+    evictions = plan_cache_write(directory, name)
+    pending = ".logo-" + secrets.token_hex(16) + ".tmp"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+    fd = os.open(pending, flags, 0o600, dir_fd=directory)
+    temporary = None
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            temporary = os.fstat(stream.fileno())
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if not same_cache_file(directory, pending, temporary):
+            raise OSError("logo cache temporary changed before publication")
+        for _, key, info in evictions:
+            if not same_cache_file(directory, key, info):
+                raise OSError("unsafe logo cache eviction candidate")
+            os.unlink(key, dir_fd=directory)
+        os.replace(pending, name, src_dir_fd=directory, dst_dir_fd=directory)
+        pending = None
+        os.fsync(directory)
+    finally:
+        if pending is not None and temporary is not None and same_cache_file(directory, pending, temporary):
+            os.unlink(pending, dir_fd=directory)
+
+
+def warm_data_url(value, connection_factory=http.client.HTTPSConnection):
+    host = validate_url(value).hostname
+    name = hashlib.sha256(value.encode("ascii")).hexdigest() + ".img"
+    try:
+        with cache_directory() as directory:
+            cached, fresh = cached_image(directory, name)
+            if fresh:
+                return cached
+            if not lock_cache(directory):
+                if cached:
+                    return cached
+                raise ImageError("logo cache is busy")
+            # Another helper may have published this logo while we waited.
+            cached, fresh = cached_image(directory, name)
+            if fresh:
+                return cached
+            try:
+                data, result = download(value, host, connection_factory)
+            except ImageError:
+                if cached:
+                    return cached
+                raise
+            try:
+                save_image(directory, name, data)
+            except OSError:
+                pass
+            return result
+    except OSError:
+        # A misconfigured or read-only cache does not disable safe logo loading.
+        return download(value, host, connection_factory)[1]
+
+
+def main(argv):
+    if len(argv) == 3 and argv[1] == "--warm":
+        sys.stdout.write(warm_data_url(argv[2]))
+    elif len(argv) == 2:
+        url = argv[1]
+        with paced_logo(validate_url(url).hostname):
+            sys.stdout.write(data_url(url))
+    else:
+        raise ImageError("one URL is required")
 
 
 if __name__ == "__main__":

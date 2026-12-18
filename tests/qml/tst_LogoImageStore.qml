@@ -49,13 +49,19 @@ TestCase {
     return item
   }
 
-  function test_bindingDefersAdmissionAndDeduplicates() {
+  function test_bindingOnlyLooksUpCachedSources() {
+    var process = findChild(store, "fixtureProcess")
+    store.activeUrl = ""
     var first = consumer(firstUrl)
     var second = consumer(first.url)
     compare(first.source, "")
     compare(second.source, "")
+    wait(200)
     compare(store.queuedUrls.length, 0)
-    tryCompare(store, "queuedUrls", [first.url])
+    compare(process.starts, 0)
+    store.setResult(firstUrl, imageData)
+    compare(first.source, imageData)
+    compare(second.source, imageData)
   }
 
   function test_helperSerializesRepeatedRequests() {
@@ -64,9 +70,10 @@ TestCase {
     var first = consumer(firstUrl)
     var duplicate = consumer(firstUrl)
     var second = consumer(secondUrl)
+    store.warmUrls = [firstUrl, firstUrl, secondUrl, "https://example.invalid/logo.png"]
     compare(process.starts, 0)
     tryCompare(process, "starts", 1)
-    compare(process.command[process.command.length - 1], firstUrl)
+    compare(process.command.slice(-2), ["--warm", firstUrl])
     // A cache update reevaluates the still-pending bindings. Neither an active
     // request nor the queued URL may be admitted a second time.
     store.setResult("test:unrelated", "")
@@ -84,7 +91,22 @@ TestCase {
     compare(process.starts, 2)
     compare(store.queuedUrls.length, 0)
     compare(store.sourceFor(secondUrl), "")
-    compare(store.requests.scheduled, false)
+    store.warmUrls = [secondUrl, firstUrl]
+    wait(200)
+    compare(process.starts, 2)
+  }
+
+  function test_newPlanReplacesQueuedLogos() {
+    var process = findChild(store, "fixtureProcess")
+    store.activeUrl = ""
+    store.warmUrls = [firstUrl, secondUrl]
+    tryCompare(process, "starts", 1)
+    var replacement = "https://a.espncdn.com/i/teamlogos/nhl/500/tor.png"
+    store.warmUrls = [firstUrl, replacement]
+    process.finish(0, imageData)
+    compare(process.starts, 1)
+    tryCompare(process, "starts", 2)
+    compare(process.command.slice(-2), ["--warm", replacement])
   }
 
   function test_result_data() {
@@ -101,13 +123,13 @@ TestCase {
     var process = findChild(store, "fixtureProcess")
     store.activeUrl = ""
     var item = consumer(firstUrl)
+    store.warmUrls = [firstUrl]
     tryCompare(process, "starts", 1)
     process.finish(data.exitCode, data.output)
     compare(item.source, data.expected)
     compare(store.sources[firstUrl], data.expected)
     // Empty strings are negative cache entries, not another request.
     for (var i = 0; i < 10; i++) compare(store.sourceFor(firstUrl), data.expected)
-    compare(store.requests.scheduled, false)
     wait(0)
     compare(process.starts, 1)
   }
@@ -131,37 +153,33 @@ TestCase {
 
   function test_pendingQueueAndCacheStayBounded() {
     var process = findChild(store, "fixtureProcess")
+    var urls = []
     for (var i = 0; i < store.maxEntries * 3; i++) {
-      store.sourceFor("test:logo-" + i)
-      store.sourceFor("test:logo-" + i)
+      var url = "https://a.espncdn.com/i/teamlogos/test/" + i + ".png"
+      urls.push(url, url)
     }
-    compare(store.requests.urls.length, store.maxEntries)
-    compare(store.queuedUrls.length, 0)
+    store.warmUrls = urls
     tryVerify(function() { return store.queuedUrls.length === store.maxEntries })
-    compare(store.requests.urls.length, 0)
     compare(process.starts, 0)
+    store.setResult(urls[0], imageData)
+    for (var j = 0; j < store.maxEntries + 10; j++) store.setResult("test:cache-" + j, "")
+    compare(Object.keys(store.sources).length, store.maxEntries)
+    compare(store.sourceFor(urls[0]), imageData)
+    store.warmUrls = [urls[0], urls[2]]
+    tryCompare(store, "queuedUrls", [urls[2]])
     store.activeUrl = ""
     store.startNext()
     compare(process.starts, 1)
-    for (var j = 0; j < store.maxEntries + 10; j++) store.setResult("test:cache-" + j, "")
-    compare(Object.keys(store.sources).length, store.maxEntries)
-    process.finish(4, "")
+    process.finish(0, imageData)
     compare(store.queuedUrls.length, 0)
-    compare(process.starts, 1)
-    store.sourceFor("test:beyond-cache")
-    compare(store.requests.urls.length, 0)
-    compare(store.requests.scheduled, false)
+    compare(store.sourceFor(urls[2]), imageData)
+    compare(Object.keys(store.sources).length, store.maxEntries)
   }
 
-  function test_destroyBeforeDeferredFlush() {
-    consumer(firstUrl)
-    var owner = store.requests
-    compare(owner.scheduled, true)
+  function test_destroyBeforeWarmTimer() {
+    store.warmUrls = [firstUrl]
     store.destroy()
     store = null
-    wait(0)
-    verify(!owner.alive)
-    compare(owner.urls.length, 0)
-    wait(0)
+    wait(200)
   }
 }

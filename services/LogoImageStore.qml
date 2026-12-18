@@ -1,75 +1,80 @@
 import QtQuick
 import Quickshell.Io
+import "../model/AssetUrlPolicy.js" as AssetUrlPolicy
 
-// Logo URLs remain provider data, but views only receive this bounded local
-// data URL. One owner serializes requests and retains a small session cache.
+// Views read the session cache. Only the shared data owner can warm it, through
+// one helper that checks the persistent cache before opening a connection.
 Item {
   id: root
 
-  property var sources: ({})
+  property var warmUrls: []
+  property var sources: Object.create(null)
+  property var sourceOrder: []
+  property var plannedUrls: []
   property var queuedUrls: []
   property string activeUrl: ""
   property string output: ""
+  property bool ownerDestroyed: false
   readonly property int maxEntries: 96
   readonly property int maxDataUrlChars: 350000
-  // Mutate this plain JS object's fields in place: sourceFor runs inside QML
-  // bindings, so it must not emit queue/active-property changes while they run.
-  readonly property var requests: ({alive: true, scheduled: false, urls: []})
   readonly property string helperPath: decodeURIComponent(
     Qt.resolvedUrl("../scripts/logo-image-helper.py").toString().replace("file://", ""))
 
   function sourceFor(url) {
     if (typeof url !== "string" || url.length === 0) return ""
     var current = root.sources[url]
-    if (typeof current === "string") return current
-    if (Object.keys(root.sources).length >= root.maxEntries) return ""
-    var pending = root.requests
-    if (pending.urls.indexOf(url) === -1 && pending.urls.length < root.maxEntries)
-      pending.urls.push(url)
-    if (!pending.scheduled && pending.urls.length > 0) {
-      pending.scheduled = true
-      Qt.callLater(function() {
-        // A deferred callback may outlive the store. Check only the captured
-        // plain owner state before touching the QML object again.
-        if (pending.alive) root.flushRequests()
-      })
-    }
-    return ""
+    return typeof current === "string" ? current : ""
   }
 
-  function flushRequests() {
-    var urls = root.requests.urls
-    root.requests.urls = []
-    root.requests.scheduled = false
-    var queue = root.queuedUrls.slice()
-    for (var i = 0; i < urls.length && queue.length < root.maxEntries; i++) {
-      var url = urls[i]
-      if (typeof root.sources[url] !== "string" && root.activeUrl !== url
-          && queue.indexOf(url) === -1) queue.push(url)
+  function warm(urls) {
+    var plan = []
+    for (var i = 0; i < urls.length && plan.length < root.maxEntries; i++) {
+      var url = AssetUrlPolicy.safeLogoUrl(urls[i])
+      if (url && plan.indexOf(url) === -1) plan.push(url)
     }
-    root.queuedUrls = queue
+    root.plannedUrls = plan
+    root.queuedUrls = plan.filter(function(url) {
+      return root.activeUrl !== url && typeof root.sources[url] !== "string"
+    })
     root.startNext()
   }
 
   function setResult(url, value) {
-    var next = {}
-    for (var key in root.sources) next[key] = root.sources[key]
-    if (Object.keys(next).length >= root.maxEntries) return
+    var next = Object.assign(Object.create(null), root.sources)
+    var order = root.sourceOrder.filter(function(key) { return key !== url })
+    if (order.length >= root.maxEntries) {
+      var evicted = order.findIndex(function(key) { return root.plannedUrls.indexOf(key) === -1 })
+      if (evicted < 0) return
+      delete next[order[evicted]]
+      order.splice(evicted, 1)
+    }
     next[url] = value
+    order.push(url)
+    root.sourceOrder = order
     root.sources = next
   }
 
   function startNext() {
-    if (logoHelper.running || root.activeUrl !== "" || root.queuedUrls.length === 0) return
-    if (Object.keys(root.sources).length >= root.maxEntries) {
-      root.queuedUrls = []
-      return
-    }
+    if (root.ownerDestroyed || logoHelper.running || root.activeUrl !== "" || root.queuedUrls.length === 0) return
     root.activeUrl = root.queuedUrls[0]
     root.queuedUrls = root.queuedUrls.slice(1)
     root.output = ""
-    logoHelper.command = ["/usr/bin/python3", "-I", "-S", root.helperPath, root.activeUrl]
+    logoHelper.command = ["/usr/bin/python3", "-I", "-S", root.helperPath, "--warm", root.activeUrl]
     logoHelper.running = true
+  }
+
+  // Settings and independently finishing league requests can update the plan
+  // together. Give the newest snapshot a chance to replace stale queued URLs.
+  onWarmUrlsChanged: {
+    root.queuedUrls = []
+    warmDelay.restart()
+  }
+  Component.onCompleted: warmDelay.restart()
+
+  Timer {
+    id: warmDelay
+    interval: 150
+    onTriggered: root.warm(root.warmUrls)
   }
 
   Process {
@@ -87,9 +92,10 @@ Item {
       }
     }
     onExited: function(exitCode) {
+      if (root.ownerDestroyed) return
       var url = root.activeUrl
       root.activeUrl = ""
-      if (exitCode === 0 && root.output.indexOf("data:image/") === 0
+      if (exitCode === 0 && /^data:image\/(png|jpeg|webp);base64,/.test(root.output)
           && root.output.length <= root.maxDataUrlChars)
         root.setResult(url, root.output)
       else root.setResult(url, "")
@@ -99,8 +105,8 @@ Item {
   }
 
   Component.onDestruction: {
-    root.requests.alive = false
-    root.requests.urls = []
+    root.ownerDestroyed = true
+    warmDelay.stop()
     if (logoHelper.running) logoHelper.running = false
   }
 }

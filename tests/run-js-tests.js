@@ -49,6 +49,7 @@ const pointerInteraction = require(path.join(root, "model/PointerInteractionPoli
 const keyboardRouting = require(path.join(root, "model/KeyboardRoutingPolicy.js"));
 const lifecycle = require(path.join(root, "model/LifecyclePolicy.js"));
 const assetUrlPolicy = require(path.join(root, "model/AssetUrlPolicy.js"));
+const logoWarmPlan = require(path.join(root, "model/LogoWarmPlan.js"));
 const responsePolicy = require(path.join(root, "model/ResponsePolicy.js"));
 const liveFavoriteRotation = require(path.join(root, "model/LiveFavoriteRotationPolicy.js"));
 const countdownProjection = require(path.join(root, "model/CountdownProjectionPolicy.js"));
@@ -254,6 +255,24 @@ function readTeamPickerDiscoveryFixture() {
 function readTicketPresentationFixture() {
   return JSON.parse(fs.readFileSync(path.join(root, "fixtures/bar-presentation/ticket-strip.json"), "utf8"));
 }
+
+test("background logo warming prioritizes favorite and ticker assets and bounds secondary data", () => {
+  const asset = (name) => "https://a.espncdn.com/i/teamlogos/fixture/" + name + ".png";
+  const game = (name) => ({awayTeam: {logoUrl: asset(name)}, homeTeam: {logoUrl: asset("slate-favorite")}});
+  const favorites = [{id: "nhl:6", logoUrl: asset("catalog-favorite")},
+    {id: "nhl:13", logoUrl: asset("favorite-without-game")}];
+  const entries = [{game: game("ticker")}, {game: game("ticker")}];
+  const scores = Array.from({length: 20}, (_, i) => game("score-" + i));
+  assert.deepEqual(logoWarmPlan.build(favorites, {}, [{leagueId: "nhl", hasData: false}], [], [], [], []), []);
+  const plan = logoWarmPlan.build(favorites, {"nhl:6": asset("slate-favorite")}, [{leagueId: "nhl", hasData: true}], entries,
+    scores, [{team: {logoUrl: asset("standings")}}], [{game: game("schedule")}]);
+  assert.deepEqual(plan.slice(0, 5), ["slate-favorite", "favorite-without-game",
+    "ticker", "standings", "schedule"].map(asset));
+  assert.equal(plan.length, 17);
+  assert.equal(plan.at(-1), asset("score-11"));
+  assert.equal(new Set(plan).size, plan.length);
+  assert.equal(assetUrlPolicy.safeLogoUrl("https://constructor/team.png"), null);
+});
 
 test("ticker orders live and upcoming games ahead of recent finals", () => {
   const fixture = readTicketPresentationFixture();
