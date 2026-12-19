@@ -2,6 +2,15 @@
 
 All notable changes to Sportray are documented here.
 
+## 1.1.1
+
+- Keep NHL games labeled **Live** when the clock stops during play. Confirmed
+  breaks still show **Intermission**.
+- Wait for the selected league to settle before looking up the next game on an
+  empty slate, reducing provider requests during rapid tab switching.
+- Improve the reliability of native UI validation by limiting longer layout
+  waits to the steps that need them.
+
 ## 1.1.0
 
 - Open the right matchup and date from a game alert. Choose how early pregame
