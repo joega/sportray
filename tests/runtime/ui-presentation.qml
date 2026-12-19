@@ -390,13 +390,14 @@ ShellRoot {
         tryVerify(function() { return done }, 5000)
         check(saved, "Could not save " + name)
       }
-      function settle(panel) {
+      function settle(panel, openingPanel) {
         panel.testClock.stop()
         panel.nowMs = root.demoNow
         if (Quickshell.env("SPORTRAY_UI_FLOW") === "first-run") { wait(340); return }
         panel.panelHeightRecalculationPending = false
-        wait(300)
-        // Keep the fixture viewport fixed while exercising production content.
+        // Let the initial layout finish before fixing the viewport height.
+        if (openingPanel) wait(300)
+        // Keep the fixture viewport fixed and process queued focus and layout work.
         panel.testHost.contentHeight = 640
         wait(40)
       }
@@ -448,6 +449,9 @@ ShellRoot {
         panel.setSelectedRow(index)
         panel.testCatcher.forceActiveFocus()
         settle(panel)
+        // Measure the feedback overlay after the virtualized score list
+        // has updated its estimated height for the replacement scores.
+        wait(300)
         var rowId = panel.selectedRowId, beforeY = rowViewportY(panel, rowId)
         var height = panel.testList.height, contentHeight = panel.testList.contentHeight
         var focus = window.activeFocusItem
@@ -2952,7 +2956,7 @@ ShellRoot {
           check(panel !== null, component.errorString())
           panel.open()
           panel.observedTodayDateKey = root.sample.dateKey
-          settle(panel)
+          settle(panel, true)
           same(panel.activeDestination, "following")
           if (flow === "diagnostics") {
             checkDiagnostics(panel)
