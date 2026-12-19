@@ -152,8 +152,8 @@ system’s regional format and time zone. A date-only clock or a bar without a
 clock uses the system’s time format.
 The league dropdown below the dates chooses Following or a league. The five-day date
 carousel, previous/next arrows, and Today reset let you browse completed and
-upcoming slates. On an empty league day, **View day** jumps to its next scheduled
-game.
+upcoming slates. On an empty league day, Sportray checks for the next scheduled
+game after the league selection settles. **View day** opens that game's date.
 
 Open the **calendar button** beside the dates, or press **G**, for **All followed
 leagues**. Calendar opens as its own page in the same panel, with one header and

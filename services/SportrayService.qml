@@ -28,7 +28,9 @@ Item {
   property int nextPanelToken: 0
   property var panelContexts: MonitorOwnership.emptyContexts()
   readonly property bool panelOpen: MonitorOwnership.anyPanelOpen(root.panelContexts)
-  readonly property string lookaheadLeagueId: MonitorOwnership.lookaheadLeagueId(root.panelContexts)
+  readonly property string requestedLookaheadLeagueId: root.active
+    ? MonitorOwnership.lookaheadLeagueId(root.panelContexts) : ""
+  property string lookaheadLeagueId: ""
   property var widgetTokens: ({})
   property int nextWidgetToken: 0
   property bool drainingSettings: false
@@ -170,6 +172,20 @@ Item {
     root.overnightDateKey = ""
     root.ambientGameSnapshot = []
     root.selectedDateKey = today
+  }
+
+  // Arrow navigation can visit several empty leagues. Admit only the settled
+  // selection and leave the ordinary panel-open score cadence independent.
+  onRequestedLookaheadLeagueIdChanged: {
+    root.lookaheadLeagueId = ""
+    if (root.requestedLookaheadLeagueId) lookaheadSettle.restart()
+    else lookaheadSettle.stop()
+  }
+
+  Timer {
+    id: lookaheadSettle
+    interval: 750
+    onTriggered: root.lookaheadLeagueId = root.requestedLookaheadLeagueId
   }
 
   Timer {

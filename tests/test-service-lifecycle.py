@@ -66,6 +66,31 @@ else:
 '''
 
 
+LEAGUE_LOOKAHEAD_TRANSPORT = r'''import json, os, re, sys
+from pathlib import Path
+home = Path(os.environ["HOME"])
+url = sys.argv[1]
+if match := re.fullmatch(r"https://api-web\.nhle\.com/v1/score/(\d{4}-\d{2}-\d{2})", url):
+    target, body = "daily:nhl", {"currentDate": match[1], "games": []}
+elif match := re.fullmatch(r"https://site\.api\.espn\.com/apis/site/v2/sports/(basketball/nba|football/nfl|soccer/eng\.1)/scoreboard\?dates=(\d{8})(-\d{8})?", url):
+    league = match[1].split("/")[1]
+    target, body = ("ahead:" if match[3] else "daily:") + league, {"events": []}
+    if target == "ahead:nba":
+        body = json.loads((home / "nba-scheduled.json").read_text())
+        day = match[2]
+        body["events"][0]["date"] = f"{day[:4]}-{day[4:6]}-{day[6:]}T19:00:00Z"
+    elif target == "ahead:nfl":
+        body = {"sportrayTransport": 1, "code": "rate-limited", "status": 429, "retryAfterMs": 60000}
+else:
+    raise SystemExit(f"Unexpected fixture request: {url}")
+with (home / "league-requests.log").open("a") as output:
+    print(target, file=output)
+print(json.dumps(body))
+if target == "ahead:nfl":
+    raise SystemExit(4)
+'''
+
+
 class ServiceLifecycleTests(unittest.TestCase):
     def test_shared_workers_stop_and_settings_survive_reenable(self):
         self.exercise(stalled=False)
@@ -123,6 +148,40 @@ class ServiceLifecycleTests(unittest.TestCase):
             self.assertEqual([phase for phase, url in requests if "/score/" in url], ["cold", "warm"])
             self.assertEqual([phase for phase, url in requests if "/club-schedule/" in url], ["cold"])
             self.assertEqual(len(requests), 3)
+
+    def test_league_cycling_defers_lookahead_and_preserves_score_polling(self):
+        with tempfile.TemporaryDirectory(prefix="sportray-league-nav-") as temporary:
+            base = Path(temporary)
+            home, runtime, config, captures = (base / name for name in ("home", "run", "config", "captures"))
+            for directory in (home, runtime, config, captures):
+                directory.mkdir(mode=0o700)
+            for name in ("services", "model", "providers", "scripts"):
+                shutil.copytree(ROOT / name, config / name)
+            harness = (ROOT / "tests/runtime/league-lookahead.qml").read_text().replace('"../../', '"')
+            (config / "shell.qml").write_text(harness)
+            (config / "scripts/provider-transport-helper.py").write_text(LEAGUE_LOOKAHEAD_TRANSPORT)
+            (config / "scripts/logo-image-helper.py").write_text("raise SystemExit(4)\n")
+            settings = home / ".local/state/omarchy/settings"
+            settings.mkdir(parents=True, mode=0o700)
+            (settings / "sportray.json").write_text(json.dumps({"schemaVersion": 3,
+                "enabledLeagues": ["nhl", "nba", "nfl", "eng.1"], "favoriteTeamIds": []}))
+            shutil.copy2(ROOT / "fixtures/espn/raw/nba-scheduled.json", home / "nba-scheduled.json")
+            env = {"HOME": str(home), "PATH": "/usr/bin:/bin", "XDG_RUNTIME_DIR": str(runtime),
+                   "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software",
+                   "QS_DISABLE_FILE_WATCHER": "1", "TZ": "America/New_York", "LANG": "C.UTF-8"}
+            artifacts = NativeArtifacts(captures, subdirectory="league-lookahead", log_name="runtime.log")
+            requests_log = home / "league-requests.log"
+            try:
+                result = artifacts.run(["/usr/bin/quickshell", "-n", "--no-color", "-p", str(config)],
+                                       env=env, timeout=20)
+            finally:
+                artifacts.preserve_file(requests_log)
+            self.assertEqual(result.returncode, 0, artifacts.transcript)
+            self.assertIn("LEAGUE_LOOKAHEAD_PASS", artifacts.transcript)
+            self.assertNotIn("LEAGUE_LOOKAHEAD_FAIL", artifacts.transcript)
+            requests = requests_log.read_text().splitlines()
+            self.assertCountEqual(requests[:4], ["daily:nhl", "daily:nba", "daily:nfl", "daily:eng.1"])
+            self.assertEqual(requests[4:], ["ahead:nba", "ahead:nfl", "daily:nhl"])
 
     def exercise(self, stalled, alert_preferences=""):
         with tempfile.TemporaryDirectory(prefix="sportray-lifecycle-test-") as temporary:
