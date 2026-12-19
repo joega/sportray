@@ -171,7 +171,15 @@ function normalizeStatus(event) {
   if (gameState === "FINAL" || gameState === "OFF" || gameState === "COMPLETED") return "final";
   if (gameState === "INTERMISSION" || gameState === "BREAK") return "intermission";
   if (gameState === "LIVE" || gameState === "CRIT" || gameState === "IN_PROGRESS" || gameState === "PLAYING") {
-    if (isRecord(event.clock) && event.clock.running === false) return "intermission";
+    var clock = event.clock;
+    if (isRecord(clock)) {
+      if (clock.inIntermission === true) return "intermission";
+      // Older snapshots may omit the marker. A stopped clock alone could be a whistle.
+      var periodExpired = clock.secondsRemaining === 0
+        || (clock.secondsRemaining == null && clock.timeRemaining === "00:00");
+      if (clock.inIntermission !== false && clock.running === false && periodExpired
+          && periodLabel(event.periodDescriptor) !== "Shootout") return "intermission";
+    }
     return "live";
   }
   if (gameState === "PPD" || gameState === "POST" || gameState === "POSTPONED" || gameState === "DELAYED")

@@ -3778,6 +3778,23 @@ test("NHL provider maps live and intermission clock states", () => {
   assert.equal(intermission.clock, "00:00");
 });
 
+test("NHL provider distinguishes clock stoppages from intermissions", () => {
+  const [live] = readRawFixture("live").games;
+  const parse = (clock, overrides) =>
+    nhl.parseScoreResponse({games: [{...live, clock, ...overrides}]}).games[0].status;
+  const stopped = {running: false, secondsRemaining: 819, timeRemaining: "13:39"};
+  const expired = {running: false, secondsRemaining: 0, timeRemaining: "00:00"};
+
+  assert.equal(parse(stopped), "live");
+  assert.equal(parse({...stopped, inIntermission: false}), "live");
+  assert.equal(parse({...stopped, inIntermission: true}), "intermission");
+  assert.equal(parse({...expired, inIntermission: false}), "live");
+  assert.equal(parse({running: false, timeRemaining: "00:00"}), "intermission");
+  assert.equal(parse({running: false}), "live");
+  assert.equal(parse(expired, {periodDescriptor: {number: 5, periodType: "SO"}}), "live");
+  assert.equal(parse({...stopped, inIntermission: false}, {gameState: "BREAK"}), "intermission");
+});
+
 test("NHL scoreboard projects complete snapshots and distinguishes overtime from shootouts", () => {
   const [final] = readRawFixture("goal-summary").games;
   const summary = (event) => nhl.parseScoreResponse({games: [event]}).games[0].goalSummary;
